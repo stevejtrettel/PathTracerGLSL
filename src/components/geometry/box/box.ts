@@ -14,4 +14,9 @@ export const boxDescriptor: PrimitiveDescriptor = {
     ],
     glsl: boxGLSL,
     provides: { sdf: true, analytic: false },
+    bounds(v) {
+        const c = (v.center as number[] | undefined) ?? [0, 0, 0];
+        const h = v.halfSize as number[];
+        return { min: [c[0] - h[0], c[1] - h[1], c[2] - h[2]], max: [c[0] + h[0], c[1] + h[1], c[2] + h[2]] };
+    },
 };

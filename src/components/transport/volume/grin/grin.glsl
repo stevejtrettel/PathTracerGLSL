@@ -29,30 +29,29 @@
 // scene_region_at (generated — exit test), MediumSample (structs_media), spectrum_exp (core
 // math), EPSILON (core math — the exit pull-back is keyed to the primitives' t > EPSILON
 // floor). The step is ADAPTIVE
-// (the DS_MAX/DTOL limiters below — strong fields, e.g. black holes) with GRIN_STEP as its smooth-
+// (the DS_MAX/DTOL limiters below — strong fields, e.g. black holes) with gk.x as its smooth-
 // field ceiling; analytic ∇n (autodiff the ior formula) is the remaining declared polish.
 
 #ifndef MAX_ODE_STEPS
 #define MAX_ODE_STEPS 512       // exit-bound, not cost-bound (smooth media leave in ~100 steps);
 #endif                          // the headroom is for strong-field orbits under the adaptive limiters
-#ifndef GRIN_STEP
-#define GRIN_STEP 0.02          // Verlet parameter step ceiling (coordinate length ≈ n·h)
-#endif
 #ifndef GRIN_GRAD_EPS
 #define GRIN_GRAD_EPS 0.001     // central-difference epsilon for ∇n
 #endif
 #ifndef GRIN_BISECT_ITERS
 #define GRIN_BISECT_ITERS 8     // exit refinement: crossing bracketed to n·h/2^8 before the pull-back
 #endif
+// THE STEP KNOBS ARE PER-REGION (impl-plan-grin-media, derived steps): `grin_knobs(med)` is a
+// GENERATED accessor — x = the Verlet parameter-step ceiling (region scale / 50), y = the max
+// COORDINATE step h·n (region scale / 20). Scale-1 regions reproduce the historical 0.02/0.05;
+// the Planner derives the scale from the carrying objects' bounds. (The exit pull-back stays
+// keyed to the GLOBAL intersection EPSILON — it serves the hit floor, not the region.)
 // Strong-field limiters + capture (transcribed from the reference odeMarch — PathTracer
 // docs/curved-light-blackhole.md; pulled by the Majumdar–Papapetrou demo). With |T| = n a FIXED
 // parameter step makes the coordinate jump h·n blow up near a black-hole point (n → ∞ there):
 // the ray leaps over the strong field, samples ∇n at garbage points, and diverges — rendering
 // as concentric black rings. The per-step h is bounded by two limiters (far from mass neither
-// binds and h = GRIN_STEP, so smooth/weak media are unchanged):
-#ifndef GRIN_DS_MAX
-#define GRIN_DS_MAX 0.05        // max COORDINATE step h·n — caps the |T| = n blow-up near a hole
-#endif
+// binds and h = the gk.x ceiling, so smooth/weak media are unchanged):
 #ifndef GRIN_DTOL
 #define GRIN_DTOL 0.05          // max change of n per step: h·|∇n| ≤ DTOL (strong-field accuracy)
 #endif
@@ -106,6 +105,7 @@ MediumSample medium_sample_grin(int med, Ray ray, float t_max, vec2 xi) {
     ms.radiance = SPECTRUM_ZERO;
 
     float n0 = grin_n(med, ray.origin);
+    vec2 gk = grin_knobs(med);   // x: parameter-step ceiling; y: coordinate cap DS_MAX (per-region)
 
     // THE t_max GUARD: the straight-line boundary (scene_intersect's hit.t) is within one step
     // — fly straight instead of relaunching the walker on a sub-resolution segment (this is
@@ -114,7 +114,7 @@ MediumSample medium_sample_grin(int med, Ray ray, float t_max, vec2 xi) {
     // resolution anyway — declared, consistent truncation. Transmitted outcome: the walk falls
     // through to the surface hit and the wall material fires there. Emission over the
     // micro-segment rides the E1.5 closed form (n change is sub-resolution — factor 1).
-    if (t_max <= min(n0 * GRIN_STEP, GRIN_DS_MAX)) {
+    if (t_max <= min(n0 * gk.x, gk.y)) {
         MediumProperties mg = scene_medium_properties(med, ray.origin);
         Spectrum sag = max(mg.sigma_a, Spectrum(1e-6));
         ms.deflected = false;
@@ -152,8 +152,8 @@ MediumSample medium_sample_grin(int med, Ray ray, float t_max, vec2 xi) {
         }
 
         // The adaptive step: h·n ≤ DS_MAX (coordinate cap) and h·|∇n| ≤ DTOL (field-change
-        // cap, |∇n| = |F|/n). Far from mass neither binds and h = GRIN_STEP.
-        float h = min(GRIN_STEP, GRIN_DS_MAX / n);
+        // cap, |∇n| = |F|/n). Far from mass neither binds and h = the gk.x ceiling.
+        float h = min(gk.x, gk.y / n);
         h = min(h, GRIN_DTOL * n / max(length(F), 1e-6));
 
         // Velocity Verlet for r'' = F(r): half-kick → drift → half-kick.
@@ -233,6 +233,7 @@ MediumSample medium_sample_grin_scatter(int med, Ray ray, float t_max, vec2 xi) 
     MediumProperties m0 = scene_medium_properties(med, ray.origin);
     Spectrum sigma_t = m0.sigma_a + m0.sigma_s;       // constant over the region (Validator)
     float n0 = grin_n(med, ray.origin);
+    vec2 gk = grin_knobs(med);   // x: parameter-step ceiling; y: coordinate cap DS_MAX (per-region)
 
     // Channel-MIS draw, up front: uniform channel, exponential target arc s*.
     int   c  = min(int(xi.x * 3.0), 2);
@@ -241,7 +242,7 @@ MediumSample medium_sample_grin_scatter(int med, Ray ray, float t_max, vec2 xi) 
 
     // t_max guard (the near-wall handoff terminator, as in the deterministic arm): resolve
     // the analytic decision directly on the straight micro-segment.
-    if (t_max <= min(n0 * GRIN_STEP, GRIN_DS_MAX)) {
+    if (t_max <= min(n0 * gk.x, gk.y)) {
         ms.deflected = false;
         ms.eta_scale = 1.0;
         if (s_star < t_max) {
@@ -278,7 +279,7 @@ MediumSample medium_sample_grin_scatter(int med, Ray ray, float t_max, vec2 xi) 
             ms.weight = SPECTRUM_ZERO;
             return ms;
         }
-        float h = min(GRIN_STEP, GRIN_DS_MAX / n);
+        float h = min(gk.x, gk.y / n);
         h = min(h, GRIN_DTOL * n / max(length(F), 1e-6));
 
         vec3 T_half = T + 0.5 * h * F;

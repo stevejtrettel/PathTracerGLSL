@@ -15,4 +15,9 @@ export const cylinderDescriptor: PrimitiveDescriptor = {
     ],
     glsl: cylinderGLSL,
     provides: { sdf: true, analytic: false },
+    bounds(v) {
+        const c = (v.center as number[] | undefined) ?? [0, 0, 0];
+        const r = v.radius as number, h = v.halfHeight as number;   // canonical axis = y (orientation is placement)
+        return { min: [c[0] - r, c[1] - h, c[2] - r], max: [c[0] + r, c[1] + h, c[2] + r] };
+    },
 };

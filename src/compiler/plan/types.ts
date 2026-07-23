@@ -397,6 +397,13 @@ export interface PlannedMedium {
     /** Refractive index n(x) — present iff this is a DEFLECTING (GRIN) medium
      *  (fable-variable-ior.md); a scalar constant/{param}/formula over `p`. */
     ior?: number | GlslExpression | ValueParam<number>;
+    /** GRIN characteristic scale (impl-plan-grin-media, per-region derived steps):
+     *  the min half-extent of the bounds of the objects carrying this medium (min across
+     *  shared regions — conservative), 1.0 when underivable (driven params, meshes,
+     *  boundless SDFs). The materials feature emits the walker's knobs from it as
+     *  literals — step ceiling scale/50, coordinate cap scale/20 — so scale-1 regions
+     *  reproduce the historical 0.02/0.05 exactly. Set by the Planner iff deflecting. */
+    grinScale?: number;
 }
 
 /**

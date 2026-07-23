@@ -356,6 +356,27 @@ export function plan(features: SceneFeatures, scene: SceneDescription, strategy:
         };
     }
 
+    // --- GRIN per-region derived step knobs (impl-plan-grin-media, owner-approved) ---
+    // Each deflecting medium gets a characteristic SCALE = the min half-extent of the
+    // bounds of the objects carrying it (min across shared regions — conservative; the
+    // primitive descriptors' bounds() fact, backend-agnostic). 1.0 when underivable
+    // (meshes, boundless SDFs, driven parameters) — reproducing the historical knobs.
+    for (const mat of materials) {
+        if (mat.medium === null || mat.medium.ior === undefined) continue;
+        let scale = Infinity;
+        const consider = (shapeType: string, params: Record<string, number | number[]>) => {
+            try {
+                const b = primitive(shapeType)?.bounds?.(params);
+                if (!b) return;
+                const half = Math.min(...b.max.map((x, i) => (x - b.min[i]) / 2));
+                if (Number.isFinite(half) && half > 0) scale = Math.min(scale, half);
+            } catch { /* driven/exotic params: fall through to the default scale */ }
+        };
+        for (const o of analyticObjects) if (o.materialId === mat.id) consider(o.shapeType, o.parameters);
+        for (const o of objects) if (o.materialId === mat.id) consider(o.sdfType, o.parameters);
+        mat.medium.grinScale = Number.isFinite(scale) ? scale : 1.0;
+    }
+
     // --- Build program description ---
     const program = planProgram(features, scene, strategy, lights, materials, objects, analyticObjects, meshes, instanceBatches);
     const pipeline = planPipeline(program);

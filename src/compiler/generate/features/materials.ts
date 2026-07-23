@@ -120,6 +120,7 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
         // bundles the value-consumed σ_a/σ_s/ε, read once per collision). fable-variable-ior.
         if (media.deflecting) {
             blocks.push({ origin: 'generated:ior-at', source: generateIorAt(plan.materials) });
+            blocks.push({ origin: 'generated:grin-knobs', source: generateGrinKnobs(plan.materials) });
         }
         // The 'analytic' strategy bodies (volumetric-component §4) — needed by the scattering
         // arms (seam 1) and by the spectral shadow walker's per-segment form (seam 2).
@@ -258,9 +259,11 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
         );
         if (media.deflecting) {
             // The GRIN arm (grin.glsl) calls ior_at (self-provided) + scene_region_at (its own
-            // exit test) — honest linkage (fable-variable-ior).
+            // exit test) + grin_knobs (the per-region derived step knobs) — honest linkage
+            // (fable-variable-ior / impl-plan-grin-media).
             provides.push({ name: 'ior_at', signature: 'float ior_at(int med, vec3 p)' });
-            requires.push('ior_at', 'scene_region_at');
+            provides.push({ name: 'grin_knobs', signature: 'vec2 grin_knobs(int med)' });
+            requires.push('ior_at', 'grin_knobs', 'scene_region_at');
         }
         if (wantsNullTable) {
             provides.push({ name: 'is_null_interface', signature: 'bool is_null_interface(int mat)' });
@@ -608,6 +611,26 @@ function generateIorAt(materials: PlannedMaterial[]): string {
         lines.push(`    ${cond} (med == ${mat.id}) return ${emitValue(mat.medium!.ior as ParamValue, formatFloat)};   // '${mat.name}'`);
     });
     lines.push('    return 1.0;   // vacuum / non-deflecting');
+    lines.push('}');
+    return lines.join('\n');
+}
+
+// Generated GRIN step knobs (impl-plan-grin-media, per-region derived steps): x = the Verlet
+// parameter-step ceiling (scale/50), y = the coordinate cap DS_MAX (scale/20) — scale-1 regions
+// reproduce the historical 0.02/0.05 exactly. Per-MEDIUM literals (not #defines) so deflecting
+// regions of different scale coexist in one program; the scale is the Planner's derivation
+// from the carrying objects' bounds (PlannedMedium.grinScale). GRIN_DTOL stays a global define
+// (it caps Δn per step — dimensionless, not a length).
+function generateGrinKnobs(materials: PlannedMaterial[]): string {
+    const deflecting = materials.filter((m) => m.medium !== null && m.medium.ior !== undefined);
+    const lines: string[] = ['// Generated GRIN step knobs (impl-plan-grin-media): per-region scale-derived'];
+    lines.push('vec2 grin_knobs(int med) {');
+    deflecting.forEach((mat, i) => {
+        const scale = mat.medium!.grinScale ?? 1.0;
+        const cond = i === 0 ? 'if' : 'else if';
+        lines.push(`    ${cond} (med == ${mat.id}) return vec2(${formatFloat(scale / 50)}, ${formatFloat(scale / 20)});   // '${mat.name}' — scale ${scale}`);
+    });
+    lines.push('    return vec2(0.02, 0.05);   // non-deflecting / fallback (the scale-1 knobs)');
     lines.push('}');
     return lines.join('\n');
 }

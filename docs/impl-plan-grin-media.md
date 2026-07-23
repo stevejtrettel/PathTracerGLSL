@@ -83,7 +83,21 @@ haze is ambient AROUND the lens.
   'none' wall), perfect antipodal imaging, the closed-photon-orbit field the walk's bounce
   budget was designed around.
 
-## PLANNED (awaiting owner go) — per-region derived step knobs
+## BUILT (Jul 22 2026, owner go same day) — per-region derived step knobs
+
+As planned below, with two deltas found at build: the knobs ride ONE generated accessor
+`vec2 grin_knobs(int med)` (x = step ceiling scale/50, y = DS_MAX scale/20; per-medium
+literals, `PlannedMedium.grinScale` the Planner truth) — and the **box + cylinder
+descriptors gained the `bounds()` fact** (only sphere/quad/disk had it; the blackhole
+block silently fell back to scale 1 until then — the same fact instancing prototypes
+use, so this widens that door too). `GRIN_DTOL`/`GRIN_CAPTURE`/`MAX_ODE_STEPS` stay
+global defines (dimensionless / policy). Verified in dumps: grin demo (R=1) emits
+exactly vec2(0.02, 0.05); grin-furnace (R=0.35) 0.007/0.0175; accretion (R=1.2)
+0.024/0.06; blackhole (half 1.1) 0.022/0.055. Gates: tsc, 1334 vitest (204 glslang
+pairs), snapshots unchanged (no snapshot case carries a deflecting medium — the dump
+check stands in). No authored override — the door stays closed until a scene needs it.
+
+### The original plan (as approved)
 
 The walker's knobs (`GRIN_STEP`/`GRIN_DS_MAX`/`GRIN_DTOL`, all `#ifndef`-guarded since the MP
 batch) are global and scale-naive: a 0.05-radius lens marches at the same h as a 5-unit
