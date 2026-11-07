@@ -1,8 +1,18 @@
 # volume_scattering/ — medium phase functions
 
 **Taxonomy:** scene (the RTE's angular scattering kernel). **Kind:** mix-many by
-design (one occupant today — HG serves every scattering medium; Mie/Rayleigh arrive
-as new occupants).
+design. **Three occupants:** `hg`, `rayleigh`, `draine`.
+
+**`draine` contains the other two as parameter points** (Draine 2003; α = 0 → HG,
+α = 1 → Cornette–Shanks, and g = 0, α = 1 → Rayleigh), which is what makes its gates
+sharp: `draine/draine.test.ts` asserts both equivalences EXACTLY against the older
+occupants' own expressions rather than against fresh arithmetic. `hg` and `rayleigh`
+stay as separate occupants regardless — they are the cheap exact-sampler paths, and
+every witness in the suite is built on them.
+
+That file is also the family's first **§11.3 pdf-histogram harness** (χ² of the
+sampler against the density, ggx.test.ts's shape transposed to a phase function: no
+cosine Jacobian, full sphere). HG's own instance is still unbuilt.
 
 **Unification (see also `materials/README.md`):** a phase function and a surface BRDF are
 the SAME mathematical object — the angular scattering kernel — with two differences that
@@ -38,9 +48,16 @@ Conventions:
 
 ## How the compiler consumes it
 
-Included when scattering arms are live; medium events call `hg_*` directly (v1 —
-a generated phase dispatch arrives with the second occupant). `MediumProperties` =
-RTE extinction fields (σ_a, σ_s — every medium has them) + the union of phase schemas.
+Included when scattering arms are live; medium events call the GENERATED
+`interaction_medium_sample`/`_pdf` dispatch over the models present in the plan.
+`MediumProperties` = RTE extinction fields (σ_a, σ_s — every medium has them) + the
+union of the present models' phase schemas — so a scene with no `draine` medium never
+sees `phase_alpha`, and its emitted GLSL is byte-unchanged by that occupant existing.
+
+**Rows are shared when the quantity is the same.** `hg` and `draine` both declare
+`phase_g` with the same name, source and default, so the union carries ONE field
+rather than two spellings of one parameter (the §3.4 dedupe, as mirror/ggx share
+`f0`). A second name would be the drift, not the sharing.
 
 ## Invariants & witnesses
 

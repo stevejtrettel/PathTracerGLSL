@@ -11,7 +11,7 @@
 
 import type { SceneDescription, RenderStrategy } from '../src/compiler/types.js';
 import type { AsyncSceneSuiteEntry } from '../tests/witnesses/types.js';
-import { loadInstances } from '../src/authoring/loadInstances.js';
+import { loadInstances, type InstanceTable } from '../src/authoring/loadInstances.js';
 import { instanceCloud, type InstanceCloudOptions } from '../src/authoring/instance.js';
 import { withPose } from '../src/authoring/strategy.js';
 
@@ -177,6 +177,82 @@ async function buildGlowScene(id: string, cfg: CloudSceneConfig, glowScale: numb
     };
 }
 
+/** Split an instance table by a per-index predicate (CPU, authoring layer — pin 3: laws
+ *  never run on the GPU). The halves become SEPARATE batches so each can carry its own
+ *  material — the route around "a batch is ONE glass" (per-instance ior/absorption is
+ *  the containment plan's deferred item). The positions-only aabb is a superset bound
+ *  for both halves, so it stays valid; scalar columns are subset so hooks keep working. */
+function splitTable(table: InstanceTable, pred: (i: number) => boolean): [InstanceTable, InstanceTable] {
+    const yes: number[] = [], no: number[] = [];
+    for (let i = 0; i < table.count; i++) (pred(i) ? yes : no).push(i);
+    const take = (idx: number[]): InstanceTable => {
+        const sub = (src: Float32Array | undefined, w: number): Float32Array | undefined => {
+            if (src === undefined) return undefined;
+            const out = new Float32Array(w * idx.length);
+            for (let k = 0; k < idx.length; k++) for (let c = 0; c < w; c++) out[w * k + c] = src[w * idx[k] + c];
+            return out;
+        };
+        return {
+            count: idx.length,
+            aabb: table.aabb,
+            provenance: table.provenance,
+            positions: sub(table.positions, 3)!,
+            ...(table.sizes !== undefined ? { sizes: sub(table.sizes, 1) } : {}),
+            ...(table.colors !== undefined ? { colors: sub(table.colors, 3) } : {}),
+            ...(table.orientations !== undefined ? { orientations: sub(table.orientations, 4) } : {}),
+            scalars: Object.fromEntries(Object.entries(table.scalars).map(([k, v]) => [k, sub(v, 1)!])),
+        };
+    };
+    return [take(yes), take(no)];
+}
+
+/** The GLASS variant (impl-plan-instanced-containment at DATA scale): the cloud's beads
+ *  are DIELECTRIC — each batch claims an INTERIOR via the TLAS point descent, so the
+ *  beads genuinely refract (the pre-containment behavior was η = 1 air). A batch is ONE
+ *  glass, so the two Galois classes become TWO batches split by the baked radius law:
+ *  the 370 rationals (r = 0.15 exactly) as clear crystal, the quadratics as AMBER glass
+ *  whose colour is an interior ABSORBING medium — tint-at-depth, so the size law turns
+ *  into a colour law for free (big low-height beads soak deep amber, tiny high-height
+ *  beads stay pale). The .inst colours column is deliberately DROPPED: per-instance
+ *  attributes drive schema rows, and a dielectric has no colour row — the classes carry
+ *  identity through MATERIAL, not albedo. */
+async function buildGlassScene(id: string, cfg: CloudSceneConfig): Promise<SceneDescription> {
+    const scene = await buildCloudScene(id, cfg);
+    const table = await loadInstances(cfg.url);   // browser-cached — same URL as the line above
+    const sizes = table.sizes;
+    // Rationals are the max-size class: r = 0.15 baked; quadratics 0.15/√h < 0.15 (h ≥ 2).
+    const [rational, quadratic] = splitTable(table, (i) => (sizes?.[i] ?? 0) >= 0.149);
+    const beads = [
+        ...(rational.count > 0
+            ? [instanceCloud({ ...rational, colors: undefined }, { shape: 'sphere', material: 'crystal', name: 'beads_rational' })]
+            : []),
+        instanceCloud({ ...quadratic, colors: undefined }, { shape: 'sphere', material: 'amber', name: 'beads_quadratic' }),
+    ];
+    return {
+        ...scene,
+        id,
+        name: `${id} — ${table.count} glass beads`,
+        objects: [...scene.objects.filter((o) => !('kind' in o && o.kind === 'instanced')), ...beads],
+        materials: {
+            ...scene.materials,
+            crystal: { model: 'dielectric', ior: 1.52 },
+            // Amber = tint-at-depth: σ_a chosen so a mid-size bead (path ~0.06 units)
+            // transmits [0.92, 0.62, 0.25] — NOT a reflection albedo (the porcelain
+            // category-error lesson): σ_a = −ln(tint)/0.06.
+            amber: { model: 'dielectric', ior: 1.5, medium: { sigma_a: [1.4, 8.0, 23.0] } },
+        },
+        // The lamp works harder here: glass shadow rays are opaque by declared truncation
+        // (measurement.shadows), so the cloud self-shadows more than the lambert variant.
+        lights: [{
+            kind: 'quad',
+            corner: [-cfg.room.lampHalf, cfg.room.ceilingY - 0.1, -cfg.room.lampHalf],
+            edge1: [2 * cfg.room.lampHalf, 0, 0],
+            edge2: [0, 0, 2 * cfg.room.lampHalf],
+            emission: cfg.room.lampEmission * 1.4,
+        }],
+    };
+}
+
 function cloudStrategy(id: string, cfg: CloudSceneConfig): RenderStrategy {
     const base: RenderStrategy = {
         id: `pt-nee-${id}`,
@@ -220,6 +296,41 @@ export const dataScenes: Record<string, AsyncSceneSuiteEntry> = {
             + 'instance is its own tree light (194k-leaf tree, element-indexed bit trails), no other light in the scene. '
             + 'Keys 1/2 = nee/mis under the tree; key 3 = plain pt (path-found — the "before" picture). glowScale in '
             + 'dataScenes.ts is the brightness dial: edit + reload.',
+    },
+    'clebsch-glass': {
+        scene: () => buildGlassScene('clebsch-glass', CONFIGS.clebsch),
+        name: 'clebsch glass (194k dielectric beads)',
+        strategies: [
+            // Glass chains need headroom: enter+exit per bead is 2 bounces, a sightline
+            // through the cloud crosses MANY beads, and TIR loops add more — 48, not the
+            // suite's usual 6 (owner-tuned by eye: 12 and 24 both starved the deep-cloud
+            // sightlines; RR + the eta_scale metric keep the tail affordable).
+            {
+                ...withPose({
+                    id: 'nee', measurement: { camera: { type: 'pinhole', fov: CONFIGS.clebsch.fov }, maxBounces: 48 },
+                    estimator: { directLighting: 'nee', russianRoulette: { startDepth: 3 }, instanceAccel: 'tlas', accumulation: { type: 'average' } },
+                    view: { tonemap: { type: 'reinhard' } },
+                }, CONFIGS.clebsch.pose.position, CONFIGS.clebsch.pose.target),
+            },
+            // Key 2 = plain pt: no shadow rays, so light reaches the floor THROUGH the
+            // beads by chance-hit delta chains — the picture nee's opaque-dielectric
+            // shadow truncation cannot draw (the X-GLASS comparison, at 194k beads).
+            {
+                ...withPose({
+                    id: 'pt', measurement: { camera: { type: 'pinhole', fov: CONFIGS.clebsch.fov }, maxBounces: 48 },
+                    estimator: { directLighting: 'none', russianRoulette: { startDepth: 3 }, instanceAccel: 'tlas', accumulation: { type: 'average' } },
+                    view: { tonemap: { type: 'reinhard' } },
+                }, CONFIGS.clebsch.pose.position, CONFIGS.clebsch.pose.target),
+            },
+        ],
+        exercises:
+            'DATA — instanced dielectrics at DATA scale (impl-plan-instanced-containment): the Clebsch cubic\'s 194k '
+            + 'points as GLASS BEADS — params-tier sphere batches CLAIMING INTERIORS via the TLAS point descent, so every '
+            + 'bead genuinely refracts (pre-containment this rendered as clear air, the η = 1 bug). A batch is ONE glass, '
+            + 'so the Galois classes are TWO batches split by the baked radius law: 370 rationals (r = 0.15) as clear '
+            + 'crystal, quadratics as amber whose colour is an interior ABSORBING medium — tint-at-depth, the size law '
+            + 'becoming a colour law (big beads soak deeper amber). Key 1 = nee (glass shadows opaque by declared '
+            + 'truncation); key 2 = plain pt (chance-hit delta chains light the floor through the beads).',
     },
     croissant: cloudEntry('croissant',
         'DATA — the 289k-point arm (fable-instance-clouds): the S4-quartic torus shell + the rational skewer along z.'),

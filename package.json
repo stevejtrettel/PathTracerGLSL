@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "test": "vitest",
     "dump:shaders": "vite-node scripts/dump-shaders.ts",
+    "probe:dwivedi": "vite-node scripts/probe-dwivedi.ts",
     "witness": "node tools/witness.mjs"
   },
   "devDependencies": {

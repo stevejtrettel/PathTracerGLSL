@@ -7,10 +7,12 @@
 import type { VolumeScatteringModelDescriptor } from '../descriptors.js';
 import { hgDescriptor } from './hg/hg.js';
 import { rayleighDescriptor } from './rayleigh/rayleigh.js';
+import { draineDescriptor } from './draine/draine.js';
 
 export const VOLUME_SCATTERING_MODELS: Record<string, VolumeScatteringModelDescriptor> = {
     hg: hgDescriptor,
     rayleigh: rayleighDescriptor,
+    draine: draineDescriptor,
 };
 
 /** True iff the volume scattering model has a live occupant — the Validator's gate. */

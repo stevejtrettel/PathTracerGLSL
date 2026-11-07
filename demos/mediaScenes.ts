@@ -102,6 +102,109 @@ export const rayleighScene: SceneDescription = {
     lights: [],
 };
 
+// ---------------------------------------------------------------------------
+// phase-lab — the DRAINE card, and a containment test you can perform by dragging.
+//
+// Draine (2003) is a two-parameter family that CONTAINS two occupants this suite
+// already ships. `draine.test.ts` asserts that on the CPU to 1e-12; this card is
+// the same claim on the GPU, in a form you check by eye:
+//
+//     α → 0            the CENTER box must become the LEFT box   (Henyey–Greenstein)
+//     α → 1 with g → 0 the CENTER box must become the RIGHT box  (Rayleigh)
+//     α = 1, g ≠ 0     Cornette–Shanks — new territory, no neighbour to match
+//
+// If the centre never matches its neighbours, either the generated phase dispatch
+// is not selecting the model or draine's sampler disagrees with its own eval.
+//
+// THE THREE BOXES ARE LIT IDENTICALLY BY CONSTRUCTION, which is what makes the
+// comparison worth making: a DIRECTIONAL light has no 1/r² falloff, so all three
+// receive exactly the same irradiance from exactly the same direction. (A point light
+// behind the row would have lit the outer boxes ~10% dimmer than the centre and
+// quietly wrecked the whole claim.) The residual difference between the three is
+// perspective alone, so if the centre reads differently at α = 0, that is the phase
+// function talking. The EXACT gate belongs in a witness, where an orthographic camera
+// removes the perspective term too.
+//
+// σ_a and σ_s are IDENTICAL and neutral across all three — deliberately unlike the
+// `rayleigh` card, which varies σ_s to show off λ⁻⁴ colour. Here any difference in
+// colour or brightness must come from the phase function alone.
+//
+// WHY THE LIGHT IS BEHIND, AND WHY THE MEDIA ARE THIN. The first version of this card
+// lit the boxes from a large emissive checker floor and made them optically thick. It
+// rendered, and it was USELESS: near-uniform illumination plus heavy multiple
+// scattering washes the phase function out completely, and all three boxes measured
+// within 0.6% of each other at EVERY α. A containment test that cannot fail is not a
+// test. Backlighting at near-forward geometry (u ≈ 1) with σ_t·L ≈ 1 keeps single
+// scattering dominant, which is the only regime where the angular kernel is legible —
+// the same reason the `haze` witness backlights its g-drag.
+// ---------------------------------------------------------------------------
+
+export const phaseLabScene: SceneDescription = {
+    id: 'phase-lab',
+    name: 'Phase lab: draine contains hg and rayleigh',
+    ambientSpace: { type: 'euclidean' },
+    objects: [
+        { type: 'plane', parameters: { normal: [0, 1, 0], offset: 0.0 }, material: 'floor', name: 'floor' },
+        // SPHERES, not boxes, and that is a correctness choice rather than a stylistic
+        // one. Boxes were the first try: the outer two present a side face to an
+        // off-axis camera while the centre presents only its front, so their chord
+        // distributions differ and the three measured 3% apart even where the physics
+        // says they must agree. A sphere looks the same from every direction — the only
+        // remaining asymmetry is the scattering cosine itself (u = 0.99 at the centre vs
+        // 0.96 at the ends), which is the thing being measured.
+        { type: 'sphere', parameters: { center: [-1, 1.7, 0], radius: 0.42 }, material: 'hg_fog', name: 'hg' },
+        { type: 'sphere', parameters: { center: [0, 1.7, 0], radius: 0.42 }, material: 'draine_fog', name: 'draine' },
+        { type: 'sphere', parameters: { center: [1, 1.7, 0], radius: 0.42 }, material: 'rayleigh_fog', name: 'rayleigh' },
+    ],
+    materials: {
+        // A plain dim floor for ground context only. It is NOT the light: an emissive
+        // floor was the first version's mistake (see the header) — a large near-uniform
+        // source is precisely what a phase function cannot show through.
+        floor: { model: 'lambert', albedo: [0.22, 0.22, 0.24] },
+        // The CONTROL on the left: hg, driven by the same g slider as the centre box, so
+        // dragging g moves both together and only α can separate them.
+        hg_fog: {
+            model: 'none',
+            medium: {
+                sigma_a: [0.02, 0.02, 0.02], sigma_s: [1.1, 1.1, 1.1], model: 'hg',
+                phase_g: { param: 'phase.g', default: 0.0, min: -0.9, max: 0.9 },
+            },
+        },
+        // The SUBJECT. Two live sliders, zero recompiles — phase rows ride the same
+        // mintValueUniform path as every other {param} (materials.ts, "Phase params follow
+        // the schemas"), so the occupant's descriptor row was the whole cost of the dial.
+        draine_fog: {
+            model: 'none',
+            medium: {
+                sigma_a: [0.02, 0.02, 0.02], sigma_s: [1.1, 1.1, 1.1], model: 'draine',
+                phase_g: { param: 'phase.g', default: 0.0, min: -0.9, max: 0.9 },
+                // Default 1 = Cornette–Shanks, so the card opens on the interesting case
+                // rather than on a copy of its left neighbour. Floor is 0 (α < 0 NaNs the
+                // sampler's quartic — the Validator rejects it); the fog fit reaches ~37.
+                phase_alpha: { param: 'phase.alpha', default: 1.0, min: 0.0, max: 20.0 },
+            },
+        },
+        // The CONTROL on the right: rayleigh is parameter-free, so this box never moves.
+        // At g = 0, α = 1 the centre box must land exactly on it.
+        rayleigh_fog: {
+            model: 'none',
+            medium: { sigma_a: [0.02, 0.02, 0.02], sigma_s: [1.1, 1.1, 1.1], model: 'rayleigh' },
+        },
+    },
+    // BACKLIT, and DIRECTIONAL so all three boxes get identical irradiance from an
+    // identical direction (no 1/r²). Travelling toward +z and slightly down, i.e. from
+    // behind the row toward the camera: the scattering cosine into the lens is u ≈ 1,
+    // the forward limb where the phase functions differ most.
+    lights: [{ kind: 'directional', direction: [0, -0.18, 1], emission: 3.2 }],
+};
+
+export const phaseLabStrategy: RenderStrategy = {
+    id: 'nee',
+    measurement: { camera: { type: 'pinhole', fov: 0.8 }, maxBounces: 8 },
+    estimator: { directLighting: 'nee', russianRoulette: { startDepth: 4 }, accumulation: { type: 'average' } },
+    view: { tonemap: { type: 'reinhard' } },
+};
+
 export const rayleighStrategy: RenderStrategy = {
     id: 'pathtracer',
     measurement: { camera: { type: 'pinhole', fov: 0.8 }, maxBounces: 8 },

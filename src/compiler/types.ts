@@ -453,8 +453,14 @@ export interface MediumDescription {
      *  σ_s (no scattering-in-GRIN yet). Spectral-ready: the accessor gains `λ` under a future
      *  spectral axis. Absent = a normal (straight-ray) scattering/absorbing medium. */
     ior?: ScalarProperty;
-    /** Henyey–Greenstein anisotropy g ∈ (−1, 1). Default 0 (isotropic). Read only by 'hg'. */
+    /** Anisotropy g ∈ (−1, 1). Default 0 (isotropic). Read by 'hg' AND 'draine' — the same
+     *  physical parameter with the same meaning, so it is ONE schema row shared by both
+     *  (the §3.4 union dedupe, as mirror/ggx share `f0`). */
     phase_g?: ScalarProperty;
+    /** Draine's shape parameter α ≥ 0. Default 0. Read only by 'draine', where it turns the
+     *  family: 0 → Henyey–Greenstein, 1 → Cornette–Shanks, and (with g = 0) 1 → Rayleigh.
+     *  Validator floors it at 0 — the sampler's quartic returns NaN below. */
+    phase_alpha?: ScalarProperty;
     /** The volume's scattering model (which phase function). Default 'hg'. 'rayleigh' is
      *  parameter-free (molecular/sky; its λ⁻⁴ color is σ_s). Registry: volume_scattering/. */
     /** Volume scattering model — registry-validated (A2: unknown models get a

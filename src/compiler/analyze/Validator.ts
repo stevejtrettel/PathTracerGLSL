@@ -409,6 +409,27 @@ export function validate(
                     `Material '${name}': medium.phase_g parameter range exceeds ±${MAX_PHASE_G} — runtime values near |g| = 1 produce NaN`)
                     .add();
             }
+            // Draine's α (draine.glsl). MEASURED, not assumed: the quartic's radicand is
+            // T4a² − 4·T4b³ with T4b = −144αg²(1−g²)². For α ≥ 0 that is T4a² plus a non-negative
+            // term, so the root is always real; for α < 0 the term flips sign and the sampler
+            // returns NaN (checked at α = −0.5 and −1). The density itself only needs α ≥ −1, so
+            // this floor is the SAMPLER's requirement and is stated as such. No upper bound: the
+            // paper's own fog fit reaches α ≈ 37, and the endpoints stay accurate to 1e-14 at
+            // α = 10⁴.
+            const alpha = mat.medium.phase_alpha;
+            const aParam = alpha !== undefined && !isGlslExpression(alpha) && isValueParam(alpha) ? alpha : undefined;
+            const aConst = typeof alpha === 'number' ? alpha
+                : aParam !== undefined && typeof aParam.default === 'number' ? aParam.default : undefined;
+            if (aConst !== undefined && aConst < 0) {
+                bag.error('invalid-setting',
+                    `Material '${name}': medium.phase_alpha = ${aConst} — Draine's α must be >= 0 (the sampler's quartic radicand goes negative below 0 and returns NaN)`)
+                    .add();
+            }
+            if (aParam !== undefined && aParam.min !== undefined && aParam.min < 0) {
+                bag.warning('invalid-setting',
+                    `Material '${name}': medium.phase_alpha parameter range dips below 0 — runtime values there NaN-poison the frame (draine.glsl's quartic)`)
+                    .add();
+            }
         }
         if (mat.model === 'none' && mat.medium === undefined) {
             bag.error('invalid-setting',

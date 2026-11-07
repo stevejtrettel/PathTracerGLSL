@@ -12,7 +12,7 @@ import { cornellBox, cornellStrategy } from '../tests/witnesses/scenes/cornellBo
 import { cornellThinlensStrategy, cornellEquirectStrategy, cornellOrthoStrategy, cornellCylindricalStrategy, fisheyeStrategy } from './cameraScenes.js';
 import { mixedScene, analyticStrategy } from './analyticScenes.js';
 import { submergedScene, submergedStrategy } from './dielectricScenes.js';
-import { fogcubeScene, fogcubeStrategy, rayleighScene, rayleighStrategy, groundfogScene, groundfogStrategy, fogblobsScene, fogblobsStrategy, glowblobsScene, glowblobsStrategy, glowblobsPtStrategy } from './mediaScenes.js';
+import { fogcubeScene, fogcubeStrategy, rayleighScene, rayleighStrategy, phaseLabScene, phaseLabStrategy, groundfogScene, groundfogStrategy, fogblobsScene, fogblobsStrategy, glowblobsScene, glowblobsStrategy, glowblobsPtStrategy } from './mediaScenes.js';
 import {
     marbleScene,
     marbleStrategy,
@@ -498,6 +498,14 @@ export const demoSuite: Record<string, AnySceneSuiteEntry> = {
             'DEMO — bounded ground-fog layer (null interfaces at world scale), camera INSIDE the volume (classification-init, §4.4), medium NEE shafts from a warm sun, aerial perspective; {param} mist.density',
         expected:
             'warm crepuscular shadow-lanes between backlit stones, far monoliths fading into the haze, cool clear sky above the fog layer; expect halo spike-noise near the sun direction (equiangular is deferred)',
+    },
+    'phase-lab': {
+        scene: phaseLabScene,
+        strategies: posed([0, 1.0, 3.8], [0, 1.6, 0], phaseLabStrategy),
+        exercises:
+            'DEMO — the draine occupant and its CONTAINMENT claim, live: three backlit scattering spheres, identical σ_a/σ_s, lit by ONE DIRECTIONAL light (no 1/r², so all three get identical irradiance from an identical direction) — L hg · C draine · R rayleigh. Two sliders drive the centre with zero recompiles: phase.g (shared with L, so only α can separate them) and phase.alpha. Thin media + near-forward geometry (u ≈ 0.99) on purpose: multiple scattering under uniform light washes a phase function out entirely',
+        expected:
+            'three glowing orbs backlit against black. Drag phase.alpha 1 → 0: the CENTRE must fall to match the LEFT (draine at α=0 IS hg). Put phase.g at 0 with alpha at 1 and it must match the RIGHT (g=0, α=1 IS rayleigh). MEASURED headless at ~200spp: the centre moves 11.6% between the two settings while the left control moves 0.12%, and lands within ~1.9% of whichever neighbour it should match — that residual is geometric (the end spheres sit at u≈0.96 vs 0.99, and it is the same ~1.9% in both directions), not a disagreement. The exact form of this gate wants an orthographic camera and belongs in a witness',
     },
     rayleigh: {
         scene: rayleighScene,

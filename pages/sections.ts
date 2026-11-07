@@ -34,7 +34,7 @@ export const gallerySections: GallerySection[] = [
     {
         title: 'Instance clouds',
         blurb: 'external .inst datasets — hundreds of thousands of instanced spheres per scene (untracked data files, async load)',
-        entries: [e('clebsch'), e('clebsch-glow'), e('croissant'), e('steiner'), e('crixxi'), e('octic'), e('c32')],
+        entries: [e('clebsch'), e('clebsch-glow'), e('clebsch-glass'), e('croissant'), e('steiner'), e('crixxi'), e('octic'), e('c32')],
     },
     {
         title: 'GRIN & curved light',
@@ -96,7 +96,7 @@ export const gallerySections: GallerySection[] = [
         blurb: 'constant media: Beer–Lambert, chromatic scattering, medium NEE + equiangular placement, shadow media, and random-walk subsurface scattering (a refractive boundary around a scattering interior — no subsurface model)',
         entries: [
             e('slab'), e('furnace-scatter'), e('sss-furnace'), e('slab-albedo', 'slab-albedo-ref'), e('slab-albedo-sparse'), e('slab-albedo-aniso'), e('haze'), e('shadow-medium'), e('fog-panel'),
-            e('fogcube'), e('fogblobs'), e('rayleigh'), e('marble'), e('sss-lab'), e('sss-presets'), e('porcelain'), e('porcelain-array'), e('mist'),
+            e('fogcube'), e('fogblobs'), e('rayleigh'), e('phase-lab'), e('marble'), e('sss-lab'), e('sss-presets'), e('porcelain'), e('porcelain-array'), e('mist'),
         ],
     },
     {
