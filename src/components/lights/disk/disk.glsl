@@ -10,7 +10,7 @@
 // Pitfall 2: back-face samples/queries return pdf = 0 (pdf=1,radiance=0 poisons MIS).
 // METRIC EXEMPTION (trace-loop contract): raw dot() on world-space physical directions is
 // deliberate — light samplers are Euclidean closed forms; curved spaces get new bodies (§5.3).
-// Provides (struct GENERATED from descriptor rows — A1): disk_light_sample(), disk_light_pdf().
+// Provides (struct GENERATED from descriptor rows): disk_light_sample(), disk_light_pdf().
 // Depends on: concentric_disk + build_basis (core math).
 
 LightSample disk_light_sample(DiskLight l, Point p, vec2 xi) {

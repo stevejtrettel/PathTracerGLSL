@@ -49,12 +49,9 @@ export const AppEvents = {
 export type AppEventName = typeof AppEvents[keyof typeof AppEvents];
 
 /**
- * Fallback reset heuristic (E4): used ONLY when a parameter carries no compiled
+ * Fallback reset heuristic: used ONLY when a parameter carries no compiled
  * ParameterMetadata (App._triggersReset prefers metadata.triggersReset). ONE prefix
- * vocabulary — the compiler's RESERVED_PARAM_PREFIXES — replaces the app's drifted
- * private list (which predated the current architecture: 'developer.'/'scene.'/
- * 'material.'/'light.' matched nothing, and missing 'env.' spammed a bogus warning
- * on every HDR-environment scene load).
+ * vocabulary — the compiler's RESERVED_PARAM_PREFIXES.
  *   debug./renderer. — developer surfaces: never reset.
  *   engine./env.     — compiler-owned plumbing (sizes, table totals): their metadata-less
  *                      members are load-time data; resets ride renderer loads instead.

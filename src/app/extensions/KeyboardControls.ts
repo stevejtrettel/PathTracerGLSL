@@ -283,7 +283,7 @@ export class KeyboardControls implements Extension {
     }
 
     private updateParameters(): void {
-        // Compute target from position + forward; ONE batched write (E3: one reset per tick).
+        // Compute target from position + forward; ONE batched write (one reset per tick).
         const target: Vec3 = [
             this.position[0] + this.frame.forward[0] * 5,
             this.position[1] + this.frame.forward[1] * 5,

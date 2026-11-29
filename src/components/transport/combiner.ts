@@ -1,9 +1,9 @@
 // components/transport/combiner.ts
-// The COMBINER (fable-components §7 pinned; emitted shape per fable-transport-glsl-target.md).
+// The COMBINER (fable-components §7; emitted shape per fable-transport-glsl-target.md).
 //
 // Two techniques (kernel sampling T1, light sampling T2) estimate the SAME direct-
-// lighting term; the combiner is the partition of unity that keeps them honest. It now
-// emits GENERATED GLSL FUNCTIONS — the static technique files call them by pinned name,
+// lighting term; the combiner is the partition of unity that keeps them honest. It
+// emits GENERATED GLSL FUNCTIONS — the static technique files call them by fixed name,
 // and the three directLighting strategies are three sets of function bodies:
 //
 //   strategy | combiner_w_light[_medium] (T2)  | combiner_w_emitter / combiner_w_env (T1)
@@ -15,8 +15,8 @@
 // Every existence-dependent call (light_of, lighting_pdf, environment_pdf,
 // interaction_surface_pdf, interaction_medium_pdf, u_envSelectProb) lives INSIDE these
 // generated bodies — that is what lets the static files stay static (the flexibility rule).
-// Deferred (owner-ratified): an identity-weight elision pass may later fold trivial
-// bodies out of the emitted text entirely; uniform emission is the deliberate v1.
+// Every body is emitted, trivial ones included; an identity-weight elision pass that
+// folds them out of the emitted text is deferred.
 
 import type { ShaderBlock } from '../../compiler/generate/ShaderIR.js';
 import type { Flags } from './flags.js';
@@ -94,8 +94,8 @@ export function combinerFns(f: Flags): ShaderBlock {
                 lines.push(
                     '    // Balances against the phase density — no cosine anywhere (§2.2).',
                     '    if ((ls.flags & LIGHT_DELTA) != 0u) return 1.0;',
-                    // The DISPATCH is the seam (matches light.ts's requires) — calling a
-                    // per-model pdf here broke any non-hg medium under mis (unlinkable).
+                    // The DISPATCH is the seam (matches light.ts's requires) — a per-model
+                    // pdf here would leave any non-hg medium unlinkable under mis.
                     '    return power_heuristic(ls.pdf, interaction_medium_pdf(ls.wi, wo_med, p_evt, m_evt));',
                 );
             } else {

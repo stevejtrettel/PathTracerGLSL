@@ -25,7 +25,7 @@ export interface HDREnvironmentData {
     height: number;
     /** Total luminance weight (for importance sampling normalization) */
     totalWeight: number;
-    /** Parsed linear RGB (W*H*3) — kept so the app can build variant tables (T5). */
+    /** Parsed linear RGB (W*H*3) — kept so the app can build variant tables. */
     data: Float32Array;
 }
 
@@ -115,7 +115,7 @@ export class HDREnvironmentLoader {
 
             this.textureRegistry.register(names.map, envTex);
 
-            // Build CDF textures for importance sampling (E6: names are the CALLER's —
+            // Build CDF textures for importance sampling (names are the CALLER's —
             // this loader registers what it is told, knowing nothing).
             const built = buildEnvironmentSampler(
                 this.gl,
@@ -132,7 +132,7 @@ export class HDREnvironmentLoader {
                 width,
                 height,
                 totalWeight: built.totalWeight,
-                data,   // kept for T5 variant-table builds (octahedral resample, compensation)
+                data,   // kept for variant-table builds (octahedral resample, compensation)
             };
         } catch (error) {
             if (error instanceof EnvironmentLoadError) {

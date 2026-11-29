@@ -16,7 +16,7 @@ export const orthographicDescriptor: CameraModelDescriptor = {
         if (cam.type !== 'orthographic') throw new Error('orthographic descriptor got a non-orthographic camera');
         // Read RAW by the shader (pass-through) — the film-plane half-height.
         return [
-            // 'camera.orthoScale' (D5): 'scale' alone is ambiguous across models; aperture/
+            // 'camera.orthoScale': 'scale' alone is ambiguous across models; aperture/
             // focusDistance stay generic-shared (universal lens vocabulary, a future
             // realistic lens SHOULD share them) — ambiguity, not genericity, is the enemy.
             { path: 'camera.orthoScale', uniform: 'u_orthoScale', name: 'Ortho Scale', default: cam.scale as number, range: [0.1, 20] },

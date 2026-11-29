@@ -1,8 +1,8 @@
-// medium_analytic.glsl — the v1 'analytic' volume strategy bodies (V1-C1: homogeneous,
+// medium_analytic.glsl — the 'analytic' volume strategy bodies (homogeneous,
 // closed-form). NORMATIVE SOURCE: fable-volumetric-component.md §4 — transcribe, don't
 // re-derive. Chromatic sampling is pbrt-v3's uniform CHANNEL SELECTION with the
-// balance-heuristic weight over per-channel exponential pdfs (owner decision; bounded
-// weights — NOT the σ̄ ratio-weight scheme of reference-implementations §5, superseded).
+// balance-heuristic weight over per-channel exponential pdfs (bounded
+// weights — NOT the σ̄ ratio-weight scheme of reference-implementations §5).
 // Grayscale degeneracy check: scatter weight → σ_s/σ_t (single-scatter albedo), survival
 // weight → 1 — the §7.2 "no weight on survival" pin is the special case of these formulas.
 

@@ -50,7 +50,7 @@ export interface SceneSDFSpec {
      *  distance ρ from the object's origin (declare `refine` with that factor if it matters). */
     kleinChart?: boolean;
     /** The CPU twin of the field — same math, same constants, same operator order.
-     *  OPTIONAL (owner-decided Aug 11): WITH a twin, the Validator samples the
+     *  OPTIONAL: WITH a twin, the Validator samples the
      *  declared bound against it at compile time, per object, at the authored values
      *  — a clipping bound is a compile error. WITHOUT one, the declared bound is
      *  TRUSTED: a too-small bound silently chops geometry with no error anywhere,

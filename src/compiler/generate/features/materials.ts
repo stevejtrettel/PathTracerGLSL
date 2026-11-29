@@ -43,7 +43,7 @@ function surfaceMaterials(materials: PlannedMaterial[]): PlannedMaterial[] {
 /**
  * Emissive at compile time: positive constant, or {param}/expression (may be nonzero at runtime).
  * `> 0` (not `!== 0`) so the gate can never disagree with the emission lookup, which only
- * fetches positive constants — negatives are Validator-rejected anyway (audit H1.3).
+ * fetches positive constants — negatives are Validator-rejected anyway.
  */
 function isEmissive(mat: PlannedMaterial): boolean {
     return emissionMayBeNonzero(mat.values[EMISSION_KEY]);
@@ -51,7 +51,7 @@ function isEmissive(mat: PlannedMaterial): boolean {
 
 export function contributeMaterials(plan: RenderPlan): FeatureContribution {
     // The union the resolver assigns = the union the struct declares (core emits the
-    // struct from the same registry + models — one truth, two readers; rows + D4
+    // struct from the same registry + models — one truth, two readers; rows +
     // derived pseudo-rows via modelStructFields).
     const structFields = unionFields(
         plan.program.materials.models.map((m) => {
@@ -114,9 +114,9 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
         blocks.push({ origin: 'generated:two-sided-guard', source: generateTwoSidedGuard(plan.materials) });
     }
 
-    // Emission gate (§6.2 / impl-plan-media M1.2): the emission fetch+dispatch sits behind this
-    // compile-time table — the reference-loop pattern, and the fix for the review's
-    // unguarded-emission-block finding. Emitted for EVERY scene (transport reads it unconditionally).
+    // Emission gate (§6.2): the emission fetch+dispatch sits behind this
+    // compile-time table — the reference-loop pattern, so no emission block runs
+    // unguarded. Emitted for EVERY scene (transport reads it unconditionally).
     blocks.push({ origin: 'generated:emissive-table', source: generateEmissiveTable(plan.materials) });
 
     // The volumetric component (fable-volumetric-component §2): media tables + the seam
@@ -167,14 +167,13 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
             // program-dependent field access, behind a generated body per the static-file
             // rule — ε when emissive media exist, the folded constant ZERO otherwise
             // (the combiner-weight pattern). Precedes the occupants that call it: the
-            // null-collision loops AND the GRIN walker's per-step collection
-            // (impl-plan-grin-media batch 1).
+            // null-collision loops AND the GRIN walker's per-step collection.
             blocks.push({
                 origin: 'generated:medium-emission',
                 source: [
                     'Spectrum medium_emission(MediumProperties m) {',
                     media.emission
-                        ? '    return m.emission;   // volume emission coefficient ε (P1)'
+                        ? '    return m.emission;   // volume emission coefficient ε'
                         : '    return SPECTRUM_ZERO;   // no emissive media in this program — folds out',
                     '}',
                 ].join('\n'),
@@ -210,10 +209,10 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
         }
     }
 
-    // {param} scan follows the schemas (R2): a material's model declares which fields
+    // {param} scan follows the schemas: a material's model declares which fields
     // can become live uniforms — incl. region-table fields (ior) for declaring models.
-    // A driven param on an UNDECLARED field is a Validator warning (the C5 silent-inert
-    // class), not a silent uniform. Medium fields: RTE extinction + the medium's OWN
+    // A driven param on an UNDECLARED field is a Validator warning (a silently inert
+    // parameter otherwise), not a silent uniform. Medium fields: RTE extinction + the medium's OWN
     // model's phase params (media are materials of the interior, §3.5).
     const uniforms: PlannedUniform[] = [];
     const parameters: Record<string, ParameterMetadata> = {};
@@ -232,17 +231,17 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
         // A bump height's declared sliders (float uniforms read by bump_height).
         if (mat.bump !== undefined) mintValueUniform(mat.bump.height, 'float', 'float', uniforms, parameters, seen);
         if (mat.medium !== null) {
-            // E2: RTE coefficients are magnitudes (σ > 1 is routine) — HDR widgets.
+            // RTE coefficients are magnitudes (σ > 1 is routine) — HDR widgets.
             mintValueUniform(mat.medium.sigma_a, 'vec3', 'color', uniforms, parameters, seen, true);
             mintValueUniform(mat.medium.sigma_s, 'vec3', 'color', uniforms, parameters, seen, true);
             // ε rides the same machinery ({param} → vec3 uniform; expression → declared
-            // float params) — but only when the field has a reader (media.emission, C5).
+            // float params) — but only when the field has a reader (media.emission).
             if (media.emission) mintValueUniform(mat.medium.emission, 'vec3', 'color', uniforms, parameters, seen, true);   // ε: HDR
             // GRIN n(x) — a scalar {param}/formula mints its slider(s) (fable-variable-ior).
             if (media.deflecting && mat.medium.ior !== undefined) mintValueUniform(mat.medium.ior, 'float', 'float', uniforms, parameters, seen);
             // Phase params follow the schemas — the medium's OWN model's rows, and only
             // when that model is LIVE in this program (media.models): a driven phase_g
-            // in an absorbing-only program has no reader, so it earns no uniform (C5).
+            // in an absorbing-only program has no reader, so it earns no uniform.
             const phaseRows = media.models.includes(mat.medium.model)
                 ? VOLUME_SCATTERING_MODELS[mat.medium.model]?.properties ?? []
                 : [];
@@ -256,13 +255,13 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
             }
         }
     }
-    // DERIVED σ̄ uniforms for {param}-driven tracking media (batch 2) — no parameter
+    // DERIVED σ̄ uniforms for {param}-driven tracking media — no parameter
     // metadata of their own: they ride the σ params' sliders through their closures.
     for (const m of majorants.values()) if (m.uniform) uniforms.push(m.uniform);
     // DERIVED material-field uniforms — same discipline as the majorants.
     for (const list of derivedByMat.values()) for (const e of list) if (e.uniform) uniforms.push(e.uniform);
 
-    // T4 seams: the §3.3/§3.4 interaction surface + capability gates (+ media seams when live).
+    // Seams: the §3.3/§3.4 interaction surface + capability gates (+ media seams when live).
     // Each entry mirrors its emission condition above — the interface header is truthful.
     const provides = [
         { name: 'scene_material_properties', signature: 'MaterialProperties scene_material_properties(int id, Point p, vec2 uv, int element, Wavelengths wl)' },
@@ -403,7 +402,7 @@ function generateMaterialLookup(materials: PlannedMaterial[], fields: PropertySc
     const lines: string[] = [];
     lines.push('// Generated material properties lookup — assignments follow the models\' schemas (§3.4):');
     lines.push('// a material sets exactly the fields its model reads, nothing else. `p` (shading point)');
-    lines.push('// and `uv` (surface chart, fable-imagery P2) are the coordinates an expression row may');
+    lines.push('// and `uv` (surface chart) are the coordinates an expression row may');
     lines.push('// reference; `element` = Hit.element (the owner\'s sub-element) — read only by ATTRIBUTE rows.');
     lines.push('MaterialProperties scene_material_properties(int id, Point p, vec2 uv, int element, Wavelengths wl) {');
     lines.push('    MaterialProperties props;');
@@ -454,9 +453,9 @@ function generateMaterialLookup(materials: PlannedMaterial[], fields: PropertySc
 
 function generateNondeltaGuard(materials: PlannedMaterial[]): string {
     // Fail SAFE on models missing from the capability map: only an EXPLICIT `false` skips NEE.
-    // (`!map[model]` treated unknown models as delta → a future model wired into the dispatch but
-    // not this map would silently lose all direct lighting — review finding. Defaulting to true
-    // costs at worst a wasted shadow ray.)
+    // (Treating unknown models as delta, a model wired into the dispatch but not this map
+    // would silently lose all direct lighting. Defaulting to true costs at worst a wasted
+    // shadow ray.)
     const deltaIds = materials.filter((m) => modelNonDeltaLobes(m.model) === false).map((m) => m.id);
     const lines: string[] = ['// Generated NEE guard: pure-delta materials skip the shadow ray (eval ≡ 0)'];
     lines.push('bool material_has_nondelta_lobes(int mat) {');
@@ -498,14 +497,14 @@ function generateTwoSidedGuard(materials: PlannedMaterial[]): string {
 }
 
 // ============================================================================
-// Generated emission gate — material_is_emissive (§6.2 / impl-plan-media M1.2)
+// Generated emission gate — material_is_emissive (§6.2)
 // ============================================================================
 // Transport fetches+dispatches emission only behind this compile-time table. Model 'none'
 // materials are never emissive here: their boundary is not an optical surface (§3.6) —
 // volumetric emission is the deferred MediumProperties.emission, a different term entirely.
 
 function generateEmissiveTable(materials: PlannedMaterial[]): string {
-    // Capability ∧ value (R2): a model that cannot emit (dielectric_emission ≡ 0) never
+    // Capability ∧ value: a model that cannot emit (dielectric_emission ≡ 0) never
     // enters the gate even with an authored emission value — the Validator warns on that.
     const ids = materials
         .filter((m) => m.model !== 'none'
@@ -600,12 +599,11 @@ function generateMediumProperties(materials: PlannedMaterial[], models: string[]
             lines.push(`        vec3 emission = ${mediumPropertyExpr(med.emission, 'emission', formatVec3)};`);
         }
         if (isHeterogeneousMedium(med) && !mediumIsDeflecting(med)) {
-            // D1 clamp IN THE LOOKUP (fable-heterogeneous-media.md, amended Jul 17): the
+            // D1 clamp IN THE LOOKUP (fable-heterogeneous-media.md): the
             // rendered medium IS the proportionally clamped field — no caller can observe
             // the unclamped formula. Proportional scale preserves the albedo field; only
-            // extinction saturates. Emitted ONLY for expression media (constant branches
-            // are byte-identical to before). DEFLECTING media are exempt (impl-plan-grin-
-            // media): the GRIN walker paces by the ODE, not σ̄ — no ceiling exists there.
+            // extinction saturates. Emitted ONLY for expression media. DEFLECTING media
+            // are exempt: the GRIN walker paces by the ODE, not σ̄ — no ceiling exists there.
             const maj = med.majorant === undefined ? undefined : colorModel.mediumBound(med.majorant).ceiling;
             if (maj === undefined) {
                 // Backstop — the Validator pairs expressions with a declared majorant.
@@ -617,7 +615,7 @@ function generateMediumProperties(materials: PlannedMaterial[], models: string[]
             lines.push('        sigma_a *= sigma_scale;');
             lines.push('        sigma_s *= sigma_scale;');
             if (wantsEmission && isEmissiveMedium(med)) {
-                // P2 (owner-pinned): ε scales with the extinction — a clamped region
+                // ε scales with the extinction — a clamped region
                 // preserves its source function ε/σ_t, exactly as the scale preserves albedo.
                 lines.push('        emission *= sigma_scale;');
             }
@@ -676,7 +674,7 @@ function generateMediumDispatch(models: string[], wantsEval: boolean, wantsPdf: 
 
 // Seam 1 of the volumetric component: medium_sample(med, ray, t_max, xi) — the segment decision.
 // One dispatch over the media present, each arm specialized at compile time — the 2×2 of
-// fable-heterogeneous-media.md (amended D2): constant/{param} media keep the exact closed
+// fable-heterogeneous-media.md (D2): constant/{param} media keep the exact closed
 // forms; expression media route to the null-collision arms (either coefficient being an
 // expression routes BOTH ways — the D1 clamp couples σ_a to σ_s(x) through the scale):
 //   constant × absorbing    → deterministic Beer–Lambert, no RNG draw
@@ -757,19 +755,18 @@ function generateMediumSample(plan: RenderPlan, majorants: Map<number, MajorantS
     return lines.join('\n');
 }
 
-// The interior-survival accessor (docs/fable-subsurface.md §6, as amended Aug 2026) — the
+// The interior-survival accessor (docs/fable-subsurface.md §6) — the
 // PHYSICAL probability, per channel, that a scattering collision in `med` continues rather than
 // absorbing. Routed by `mediumWeightsAbsorption` over exactly the media generateMediumSample
 // dispatches, so the two can never disagree about which arm a medium is on.
 //
-// WHY THIS IS A SEPARATE ACCESSOR AND NOT ms.weight. The walk used to hand `ms.weight` to the
-// interior rule, but that weight is a PRODUCT: the single-scattering albedo (which is what the
+// WHY THIS IS A SEPARATE ACCESSOR AND NOT ms.weight. That weight is a PRODUCT: the single-scattering albedo (which is what the
 // rule is about) times the chromatic channel-selection MIS ratio (a variance-reduction artifact),
 // times — in the GRIN arm — an η² radiance compression. Only the first factor is a probability.
-// The others are individually unbounded, which is why the old rule needed a min(1) clamp, and why
-// for any medium with a chromatic σ_t the clamp bound at exactly 1 and the rule did nothing at
-// all: precisely the dense chromatic media (skin, marble) it was built for. There is no clamp
-// here, and the absence is the proof the quantity is right — σ_s/σ_t ≤ 1 by construction.
+// The others are individually unbounded, so a rule fed ms.weight needs a min(1) clamp, and for
+// any medium with a chromatic σ_t that clamp binds at exactly 1 and the rule does nothing: in
+// precisely the dense chromatic media (skin, marble) it is for. There is no clamp here —
+// σ_s/σ_t ≤ 1 by construction.
 //
 // TRACKING ARMS ANSWER 1. Kutz Alg. 4 already killed the path on absorption before the walk saw
 // it, so no survival is owed. That is why the rule's existence is `weightedAbsorptionArms` and
@@ -781,7 +778,7 @@ function generateMediumSurvival(plan: RenderPlan): string {
         '// Generated interior survival (docs/fable-subsurface.md §6): the physical continuation',
         '// probability of a scattering collision — σ_s/σ_t on the WEIGHTED arms, 1 where the',
         '// tracking lottery already settled absorption. No clamp: this is a probability by',
-        '// construction, unlike the event weight it replaced.',
+        '// construction, unlike the event weight.',
         'Spectrum medium_survival(int med, Point p, Wavelengths wl) {',
     ];
     for (const mat of plan.materials) {
@@ -848,15 +845,15 @@ function majorantSpec(mat: PlannedMaterial, color: ColorModelDescriptor): Majora
 // One extinction per medium: a shadow ray must see the medium camera paths see. Under
 // measurement.scattering 'ignored' a scattering medium is ABSORBING-ONLY (σ_t = σ_a, the
 // dispatch above), so its shadow transmittance drops σ_s too, through the same arms: the
-// closed form on σ_a, or the σ_a ratio tracker. (Until Sep 25 2026 shadows kept σ_a + σ_s,
-// so NEE darkened light that pt carried — the estimator changed the image.)
+// closed form on σ_a, or the σ_a ratio tracker. (Shadows that kept σ_a + σ_s would darken
+// light that pt carries — the estimator would change the image.)
 function generateMediumTransmittance(materials: PlannedMaterial[], scatteringMedia: number[], majorants: Map<number, MajorantSpec>): string {
     const withMedium = materials.filter((m) => m.medium !== null);
     const lines: string[] = ['// Generated volumetric-component dispatch (seam 2, fable-volumetric-component §2)'];
     lines.push('Spectrum medium_transmittance(int med, Ray ray, float len) {');
     for (const mat of withMedium) {
         if (mediumIsDeflecting(mat.medium!)) {
-            // THE GLASS RULE (owner, Jul 21): a deflecting region is estimator-policy-wise a
+            // THE GLASS RULE: a deflecting region is estimator-policy-wise a
             // specular refractor. Light does not cross it in a straight line, so a straight
             // shadow ray reporting transmittance would be MODEL BIAS (the exact class the
             // glass-shadows decision ruled out) — and the kernel arm already carries the bent

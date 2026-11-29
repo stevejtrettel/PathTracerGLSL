@@ -33,14 +33,14 @@ float light_tree_importance(vec3 bmin, vec3 bmax, float phi, LightQuery q) {
     float diag2 = 0.25 * dot(e, e);
     float base = phi / max(d2raw, max(diag2, 1e-8));
     if (dot(q.n, q.n) < 0.5) return base;      // no orientation information
-    // EXACT box-below-horizon cull (deviation from pbrt's sphere-cone-only test,
-    // found by the half-space vitest): max over the box's corners of (x − p)·n is
+    // EXACT box-below-horizon cull (deviation from pbrt's sphere-cone-only test):
+    // max over the box's corners of (x − p)·n is
     // dot(n, far − p) with `far` the per-axis sign-selected corner. The cull is exact PER
     // BOX but NOT hereditary: a parent's far corner can lie in neither child's box (a
     // "phantom corner"), so a parent can pass while both children fail and the descent dies
     // with pdf 0. Variance only — the trail pmf reports the true probability — measured at
-    // ~5% of selection mass on random clouds of 1000–5000 lights (Sep 25 2026 audit); the
-    // fix is a child-box lookahead.
+    // ~5% of selection mass on random clouds of 1000–5000 lights; a child-box lookahead
+    // would remove it.
     vec3 far_c = mix(bmin, bmax, step(vec3(0.0), q.n));
     float h = dot(q.n, far_c - q.p);           // EXACT max of n·(x−p) over the box
     if (q.two_sided) {
@@ -55,14 +55,14 @@ float light_tree_importance(vec3 bmin, vec3 bmax, float phi, LightQuery q) {
     } else if (h <= 0.0) {
         return 0.0;
     }
-    // Best-case-cosine shaping from the SAME corner machinery (the v1.5.1 refinement —
-    // the sphere-based cos(θi−θu) was axis-anisotropic: every axis-aligned box straddles
-    // a tilted horizon plane, so diagonal-facing receivers got mushy selection — the
+    // Best-case-cosine shaping from the SAME corner machinery (fable-light-bvh v1.5.1 —
+    // a sphere-based cos(θi−θu) is axis-anisotropic: every axis-aligned box straddles
+    // a tilted horizon plane, so diagonal-facing receivers get mushy selection — the
     // measured "diamond"). max cosθ over the box ≤ min(1, h/dmin) with dmin the exact
     // point-to-box distance: direction-exact in BOTH factors, continuous with the cull
     // at h = 0 (no defensive floor needed — only the cull produces zero), and p inside
     // the box gives dmin = 0 → full weight (the no-claim case), all in fewer ops than
-    // the trig chain it replaces.
+    // a trig chain.
     // Two direction-exact estimates, composed: the CENTER cosine discriminates
     // mostly-above from mostly-below among straddling boxes (it goes negative for the
     // latter — exactly what the saturating best-case bound cannot see), and the

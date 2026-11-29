@@ -40,15 +40,15 @@ struct Hit {
                         // one, interpolated vertex uvs on meshes, else the planar placeholder
                         // (x, z)·UV_PLANAR_SCALE. Read by scene_material_properties (checker and
                         // expression materials).
-    int element;        // sub-element of the OWNING region that produced this hit (owner-
-                        // approved contract edit, fable-instance-attributes): the region says
+    int element;        // sub-element of the OWNING region that produced this hit
+                        // (fable-instance-attributes): the region says
                         // WHOSE surface, element says WHICH PIECE of it. Instanced batch →
                         // placement index; every other backend → 0 today. Future tenants:
-                        // per-triangle index (multi-material meshes), Stage B object refs.
+                        // per-triangle index (multi-material meshes), object-table refs.
                         // Reader: scene_material_properties' attribute rows. Every arm that
                         // fills a Hit fills this too (the fill-the-whole-Hit protocol).
-    float eps;          // positional uncertainty of p, world units (owner-approved contract
-                        // edit, impl-plan-epsilon-discipline): the arm that made the hit
+    float eps;          // positional uncertainty of p, world units
+                        // (impl-plan-epsilon-discipline): the arm that made the hit
                         // states how well it knows p — spawn_eps_fp(p) for analytic roots and
                         // triangle tests (fp-scale, coordinate-relative), MARCH_CLEARANCE for
                         // marched commits.

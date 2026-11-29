@@ -72,8 +72,8 @@ describe('two-sided light query: the door opens off ONE declared fact', () => {
         expect(frag).toContain('bool material_two_sided(int mat)');
         // The RUNTIME arm — not the folded constant (the scene also has lambert).
         expect(frag).toContain('return LightQuery(hit.p, hit.frame.n, material_two_sided(mat));');
-        // The medium/camera queries stay one-sided-irrelevant (n = 0 says it already).
-        expect(frag).toContain('LightQuery(p, Direction(0.0), false)');
+        // No medium in this scene: nothing calls the medium query, so it is not emitted.
+        expect(frag).not.toContain('LightQuery light_query_medium(');
     });
 
     it('a hemisphere-only scene carries NEITHER the predicate NOR a runtime bit', () => {

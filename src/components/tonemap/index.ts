@@ -4,7 +4,7 @@
 // one line below. The Generator's display pass (ShaderBuilder.buildDisplayBlocks) owns
 // the SHARED glue — exposure, safe_color, the sRGB OETF, and the composed main() — and
 // calls the occupant's curve. Adding a tonemapper touches nothing but its folder and the
-// TONEMAP_MODELS line — the registry IS the gate (no separate allowlist; D2/D5).
+// TONEMAP_MODELS line — the registry IS the gate (no separate allowlist).
 //
 // Descriptors declare FACTS about one curve (its GLSL + whether it encodes to display);
 // they never reference the plan or other descriptors (components purity). TonemapDescriptor
@@ -19,7 +19,7 @@ import { khronosDescriptor } from './khronos/khronos.js';
 import { hableDescriptor } from './hable/hable.js';
 import { gtDescriptor } from './gt/gt.js';
 
-/** D2: the OPEN door — registry keys are strings; the registry gatekeeps. */
+/** The OPEN door — registry keys are strings; the registry gatekeeps. */
 export type TonemapType = string;
 
 export interface TonemapDescriptor {
@@ -34,7 +34,7 @@ export interface TonemapDescriptor {
     encodesToDisplay: boolean;
 }
 
-/** A tonemap type is LIVE iff it appears here (D2: open door). The Validator gates
+/** A tonemap type is LIVE iff it appears here (open door). The Validator gates
  *  `view.tonemap.type` against these keys (registry-driven — adding a curve here is the
  *  ONLY wiring, no separate allowlist to sync). */
 export const TONEMAP_MODELS: Record<string, TonemapDescriptor> = {

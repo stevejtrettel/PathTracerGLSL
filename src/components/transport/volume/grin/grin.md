@@ -58,7 +58,7 @@ Verlet truncation bounded by `GRIN_STEP` — except that a traversal longer than
 
 ## One ior, two accessors
 
-Since the hard-interface batch there is ONE authored index — the medium's `ior` formula — with
+There is ONE authored index — the medium's `ior` formula — with
 two generated projections, consumed differently:
 - **At the wall** — `ior_of(region, p, wl)` (region table, point-evaluated), read by VALUE for
   Snell + Fresnel in `dielectric.glsl`: a deflecting region's row is the medium formula at p;
@@ -76,20 +76,20 @@ two generated projections, consumed differently:
 ## Scope and knobs
 
 - **The wall's material decides the boundary** (impl-plan-grin-interface): `model: 'none'` =
-  continuous n (author asserts n → 1 at the wall; Fresnel-free pass-through — the v1 mode);
+  continuous n (author asserts n → 1 at the wall; Fresnel-free pass-through);
   `model: 'dielectric'` = hard interface (Snell/Fresnel/TIR with the local n at the hit point).
-- **Emission** (impl-plan-grin-media batch 1): collected PER STEP in the Verlet loop — the
+- **Emission** (impl-plan-grin-media): collected PER STEP in the Verlet loop — the
   E1.5 closed form each step (telescopes exactly for constants) × the **(n₀/n)² source
   factor** (radiance inside index n is n²·L — Kirchhoff; `grin-furnace-emit` pins it).
   `medium_absorption_integral` supplies the source integral for full steps, exit partials
   and the near-wall guard: its exact zero-absorption limit is ds, with a small-optical-depth
   polynomial avoiding cancellation. Attenuation uses actual σ_a, without a floor.
   Expression ε needs no majorant here (the walker paces by the ODE, not σ̄).
-- **Scattering** (batch 2, CONSTANT coefficients): `medium_sample_grin_scatter` — the analytic
+- **Scattering** (CONSTANT coefficients): `medium_sample_grin_scatter` — the analytic
   arm's channel-MIS with t → ARC LENGTH (draw up front, the walk finds where the arc lands;
   survive weight at the discovered exit; every outcome × the interior (n₀/n)² factor). The
   scatter event's position + incident direction ride `exit_p`/`exit_dir` (the EVENT RAY —
-  every scattering arm fills them; the walk no longer recomputes a straight-line point).
+  every scattering arm fills them, so the walk recomputes no straight-line point).
   A zero-rate selected channel survives to the wall, including an exact zero random draw.
   Emissive scattering in one region and expression σ with scattering stay rejected.
 - **Geometry-free interior** (a bent ray hitting embedded surfaces is the deferred
@@ -98,8 +98,8 @@ two generated projections, consumed differently:
   the deflection as a DELTA event (bent emitter hits score full weight) and shadow rays see the
   region as OPAQUE (`medium_transmittance` = 0; NEE cannot sample bent connections — straight
   transmittance would be the model bias the glass-shadows decision ruled out).
-- **The step is ADAPTIVE** (Jul 22, transcribed from the reference odeMarch — pulled by the
-  Majumdar–Papapetrou black-hole demo): `h = min(GRIN_STEP, GRIN_DS_MAX/n, GRIN_DTOL/|∇n|)`,
+- **The step is ADAPTIVE** (transcribed from the reference odeMarch, as the Majumdar–Papapetrou
+  black-hole demo needs): `h = min(GRIN_STEP, GRIN_DS_MAX/n, GRIN_DTOL/|∇n|)`,
   n from the carried `|T| = n` invariant, one force eval preserved. With a FIXED parameter
   step the coordinate jump `h·n` diverges near a black-hole point (n → ∞) — the ray leaps
   the strong field and renders concentric rings. Far from mass neither limiter binds and

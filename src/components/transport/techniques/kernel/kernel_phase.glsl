@@ -1,4 +1,4 @@
-// T1's medium sampling site (included when scattering media exist).
+// The kernel technique's medium sampling site (included when scattering media exist).
 // Provides: kernel_sample_phase().
 // Depends on: PathState core, kernel_record (generated), scene_medium_properties,
 //             make_ray, interaction_medium_sample (generated dispatch over the

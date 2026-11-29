@@ -70,11 +70,11 @@ export function contributeCore(plan: RenderPlan): FeatureContribution {
         { origin: 'glsl/core/structs.glsl', source: structsGLSL },
     ];
 
-    // Scene-scoped properties structs (§3.4, R2): the union of fields declared by the
+    // Scene-scoped properties structs (§3.4): the union of fields declared by the
     // models PRESENT. A Lambert-only program has no transmittance field; roughness
-    // returns when GGX's schema declares it.
+    // appears when GGX's schema declares it.
     const materialFields = unionFields(
-        // Rows + DERIVED pseudo-rows (D4) — ONE list per model (modelStructFields), so
+        // Rows + DERIVED pseudo-rows — ONE list per model (modelStructFields), so
         // the struct, the lookup defaults, and the resolver can never disagree.
         plan.program.materials.models.map((m) => {
             const d = MATERIAL_MODELS[m];

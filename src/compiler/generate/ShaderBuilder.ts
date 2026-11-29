@@ -72,8 +72,8 @@ function buildPathtracerBlocks(merged: MergedContributions, pictures: PlannedPic
 // ============================================================================
 
 function buildDisplayBlocks(tonemap: ProgramDescription['view']['tonemap'], pictures: PlannedPicture[]): ShaderBlock[] {
-    // The display shader is plan-driven (audit C2: it used to emit Reinhard unconditionally,
-    // silently ignoring `display: { type: 'none' }` and `exposure`). Exposure is strategy
+    // The display shader is plan-driven: the tonemap occupant and `exposure` come from the
+    // plan, so `display: { type: 'none' }` is honored. Exposure is strategy
     // data, so it bakes as a constant — a strategy change recompiles anyway.
     const model = tonemapModel(tonemap.type);
     // 'none' is the raw probe path: exposure forced to 1.0 so a pixel IS the accumulator
@@ -103,7 +103,7 @@ function buildDisplayBlocks(tonemap: ProgramDescription['view']['tonemap'], pict
         // The data views, only when some picture is not shown through the tonemap.
         ...(pictures.some((p) => p.view !== 'tonemap') ? [{ origin: 'glsl/shared/views.glsl', source: viewsGLSL }] : []),
         ...(dither ? [{ origin: 'glsl/shared/noise.glsl', source: blueNoiseGLSL }] : []),
-        // Origin DERIVED from the registry key (D2 — the path convention is the one truth).
+        // Origin DERIVED from the registry key (the path convention is the one truth).
         { origin: `components/tonemap/${model.type}/${model.type}.glsl`, source: model.glsl },
         { origin: 'generated:display-main', source: buildDisplayMain(model, pictures, view.apply) },
     ];

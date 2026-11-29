@@ -26,7 +26,7 @@ uniforms are `Direction`-typed: vec3 from `cameraBasis` in Euclidean space, vec4
 target-centered up rule) in a curved space, so pinhole and fisheye — which only combine the frame
 vectors and normalize with `ambient_normalize` — are one file listed under every space.
 
-## Camera randomness — two categories, two seams (owner-decided July 2026)
+## Camera randomness — two categories, two seams
 
 **Category A** is the geometric randomness — the complete list, and realistic
 multi-element lenses, polygonal bokeh, and fisheye all still bottom out at pixel + lens:

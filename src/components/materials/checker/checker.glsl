@@ -1,11 +1,11 @@
-// Checker diffuse BRDF — THE FIRST Hit.uv READER (impl-plan-blackbody-uv): Lambert
+// Checker diffuse BRDF — a Hit.uv READER (impl-plan-blackbody-uv): Lambert
 // transport (transcribed — same cosine sampling, same exact weight cancellation) with
 // the albedo PROCEDURAL in the surface parameterization:
 //   albedo(uv) = mix(albedo_a, albedo_b, checker(uv · scale)).
 // Fields read: mp.albedo_a, mp.albedo_b, mp.uv_scale.
-// NOTE the chart it makes visible: Hit.uv is today the PLACEHOLDER planar xz chart
-// (structs.glsl UV_PLANAR_SCALE) — every writer uses it; a real per-primitive uv chart
-// is the ledgered follow-up this occupant exists to force (audit F3 disposition).
+// NOTE the chart it makes visible: Hit.uv is the shape's own chart when it declares one,
+// interpolated vertex uvs on meshes, else the planar xz placeholder (structs.glsl
+// UV_PLANAR_SCALE).
 // Provides: checker_eval(), checker_sample(), checker_pdf(), checker_emission().
 // Depends on: MaterialProperties, Hit/Frame, InteractionSample, LOBE_REFLECTION,
 //             PI, TWO_PI, SPECTRUM_ZERO, ambient_dot/ambient_normalize.

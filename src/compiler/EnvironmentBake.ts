@@ -1,9 +1,9 @@
 // compiler/EnvironmentBake.ts
-// env-as-light T4: compile the ONE-SHOT bake renderer for a procedural environment.
+// Compile the ONE-SHOT bake renderer for a procedural environment.
 //
 // "A procedural sky is a recipe for a table" made literal: this is an ordinary
 // CompiledRenderer — one generated fragment shader evaluating the formula over the equirect
-// grid, one FIXED-SIZE framebuffer (the FramebufferConfig.size contract extension), one
+// grid, one FIXED-SIZE framebuffer (FramebufferConfig.size), one
 // pass, one export target. The engine executes it blindly; the APP owns run-once semantics
 // (load → select → renderFrame → readExport('table') → unload), then feeds the readback to
 // the same CPU CDF builder image environments use. The engine never learns the word "bake".
@@ -19,7 +19,7 @@ import { environmentSampledAsLight } from './analyze/Analyzer.js';
 
 export const DEFAULT_ENV_TABLE_SIZE: [number, number] = [512, 256];
 
-/** Table dimensions per chart: equirect W×H, octahedral N×N (equal-area, D11/T5). */
+/** Table dimensions per chart: equirect W×H, octahedral N×N (equal-area). */
 export function envTableSize(env: { tableSize?: [number, number] }, chart: string): [number, number] {
     if (chart === 'octahedral') {
         const n = env.tableSize?.[1] ?? DEFAULT_ENV_TABLE_SIZE[1];
@@ -49,9 +49,9 @@ export function compileEnvironmentBake(scene: SceneDescription, chart: string = 
         '#define PI 3.14159265359',
         '#define TWO_PI 6.28318530718',
         '// The TABLE is unrotated by definition (rotation is a lookup-time transform) —',
-        '// consts shadow BOTH rotation rails the chart files may read (compiler-pass C1:',
-        '// the old shim provided only the retired env_rotate_y contract, so the octahedral',
-        '// chart — which reads env_rotate_cs/u_envRotCS — failed to compile at bake time):',
+        '// consts shadow BOTH rotation rails the chart files may read, so the bake',
+        '// compiles whichever chart the program samples (the octahedral chart reads',
+        '// env_rotate_cs/u_envRotCS):',
         '//   equirect  → u_envRotation (additive angle; 0 = identity)',
         '//   octahedral → env_rotate_cs with u_envRotCS = (cos 0, sin 0) = (1, 0) = identity.',
         'const float u_envRotation = 0.0;',

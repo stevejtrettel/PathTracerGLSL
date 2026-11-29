@@ -48,7 +48,7 @@ estimators of the same segment term, run once per segment in expectation (the ve
 placement scores at the transmittance-sampled scatter vertex; that vertex exists with
 the segment's scatter probability, and its estimator carries the matching weights).
 The continuation path (transmittance sampling, phase draw, carried record) is
-untouched: this is a pure T2 placement change, `estimator` section, variance-only —
+untouched: this is a pure light-technique placement change, `estimator` section, variance-only —
 the haze pt-nee / pt-nee-eq §11.2 equality is the witness.
 
 Runs with **segment-start throughput, before `medium_sample`**, independent of whether
@@ -57,18 +57,18 @@ segment that passes through un-scattered still contributes its direct in-scatter
 σ_s appears explicitly (this estimate rides no `medium_sample` weight); T(0,t) is the
 analytic homogeneous form, matching the `volumeSampling: 'analytic'` axis.
 
-## V1 pins and their exits (Validator-enforced)
+## Restrictions and their exits (Validator-enforced)
 
 - **Delta lights only** — equiangular needs the light position BEFORE choosing t; the
   area samplers are solid-angle-from-p. Exit: p-independent area arms on the light
   descriptors.
-- **nee only** — the emitter-hit power heuristic assumes T2 samples directions from
+- **nee only** — the emitter-hit power heuristic assumes the light technique samples directions from
   the previous vertex; equiangular samples (t, light) in a different measure.
   Placement-MIS (and MIS against transmittance placement, the production pattern for
-  thick media where T(0,t) matters more than 1/d²) is a designed-later batch.
+  thick media where T(0,t) matters more than 1/d²) is deferred.
 - **Euclidean** — t_c and h are extrinsic distances (like the analytic medium bodies).
 
-## Measured behavior (haze witness, July 2026)
+## Measured behavior (haze witness)
 
 Equality: vertex vs equiangular means 0.50% apart at ~20spp. Halo-core noise −19%
 (display-space, ~4spp). The win is localized to rays passing near the light and grows

@@ -1,8 +1,8 @@
 // Cylinder descriptor — co-located with cylinder.glsl (the door test: first
 // primitive through the descriptor front door). Canonical Y-axis: no axis param —
 // orientation comes from the placement arms (box's twin), so all rows are
-// separable and the fold is fully kind-derived. Both backends since placement-fold
-// stage 4 (Aug 10 2026): the interval intersector (slab ∩ tube).
+// separable and the fold is fully kind-derived. Both backends: the march's bound is
+// the interval intersector (slab ∩ tube).
 
 import type { PrimitiveDescriptor } from '../../descriptors.js';
 import { SPHERICAL_HALF_EXTENT } from '../../ambient/spherical/spherical.js';

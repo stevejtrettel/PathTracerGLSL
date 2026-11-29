@@ -1,5 +1,5 @@
 // Box descriptor — co-located with box.glsl (impl-plan-geometry-descriptors).
-// Both backends since placement-fold stage 4 (Aug 10 2026 — the cube-clouds enabler):
+// Both backends:
 // the slab intersector rides the same canonical axis-aligned form the SDF uses;
 // rotation stays PLACEMENT (fable-transforms §5.2 — box params are closed under
 // translation+scale but NOT rotation: constant rotations take the rigid-residual

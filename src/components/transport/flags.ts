@@ -1,5 +1,5 @@
 // components/transport/flags.ts
-// The decisions the transport family reads — extracted ONCE from the link map (T2) and
+// The decisions the transport family reads — extracted ONCE from the link map and
 // shared by the integrator, both techniques, and the combiner, so no part re-derives a
 // decision (ProgramDescription is the complete link map; features cannot re-decide).
 
@@ -45,7 +45,7 @@ export function flags(p: ProgramDescription) {
         emitters: p.emitters.samplable,
         emittersPdf: p.emitters.lightingPdf,
         rr: p.estimator.russianRoulette,
-        /** T2's medium placement (impl-plan-equiangular): per-segment equiangular vs
+        /** The light technique's medium placement (impl-plan-equiangular): per-segment equiangular vs
          *  at-the-scatter-vertex. Only ever true when nee ∧ scattering. */
         equiangular: lighting !== null && p.media.scatteringArms
             && p.estimator.mediumLightSampling === 'equiangular',

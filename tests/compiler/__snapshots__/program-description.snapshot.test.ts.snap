@@ -47912,6 +47912,121 @@ exports[`ProgramDescription structural snapshot (the link map) > sdf-table-twin 
 }
 `;
 
+exports[`ProgramDescription structural snapshot (the link map) > seifert-weber-hollow + pt-mis 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": true,
+    "samplable": true,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 3,
+    },
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+  },
+  "materials": {
+    "materialsReadUv": false,
+    "models": [
+      "lambert",
+      "ggx",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "hyperbolic",
+    "camera": {
+      "fov": {
+        "default": 1.2,
+        "max": 1.8,
+        "min": 0.4,
+        "param": "camera.fov",
+      },
+      "position": [
+        0,
+        -0.21,
+        -0.34,
+      ],
+      "target": [
+        0,
+        1.05,
+        1.7,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "farClip": 9,
+    "maxBounces": 5,
+    "maxNullCrossings": 32,
+    "microfacet": "single-scattering",
+    "pixel": "box",
+    "quotient": {
+      "kind": "seifert-weber",
+    },
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": 0.12,
+      "type": "aces",
+    },
+  },
+}
+`;
+
 exports[`ProgramDescription structural snapshot (the link map) > seifert-weber-lights + pt 1`] = `
 {
   "dispersion": null,

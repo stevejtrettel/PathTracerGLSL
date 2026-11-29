@@ -115,11 +115,10 @@ export class App {
                     });
                 }
             }
-            // E3: ONE reset per CHANGESET — a batched pose write (position+target) is one
-            // user action; the old per-change request cleared accumulation once per field
-            // (twice per orbit tick: buffer clears + salt bumps, doubled). The reset (or,
-            // if stopped/complete, the dirty mark for the next start) still fires so a
-            // camera/param change never ghosts new samples into the old image (#4).
+            // ONE reset per CHANGESET — a batched pose write (position+target) is one
+            // user action, so it clears accumulation once, not once per field. The reset (or,
+            // if stopped/complete, the dirty mark for the next start) fires so a
+            // camera/param change never ghosts new samples into the old image.
             if (resetReason !== null) {
                 this.coordinator.requestAccumulationReset(resetReason);
             }
@@ -165,10 +164,10 @@ export class App {
 
     // Compile all strategies and optionally load environment HDR
     async initialize(config: AppConfig): Promise<void> {
-        // T4: a procedural environment bakes its table(s) BEFORE the main renderers exist —
+        // A procedural environment bakes its table(s) BEFORE the main renderers exist —
         // no selection state to restore, and the CDF externs are registered before any
         // pass could bind them. Run-once semantics live HERE; the engine just renders.
-        // T5: one table per (chart, compensation) VARIANT the strategies use — keys 1-9
+        // One table per (chart, compensation) VARIANT the strategies use — keys 1-9
         // switch strategies live, so all variants must coexist in the registry.
         if (config.scene?.environment?.type === 'procedural') {
             try {
@@ -201,7 +200,7 @@ export class App {
             }
         }
 
-        // Scene-driven environment load (env-as-light T2): an `image` environment's textures
+        // Scene-driven environment load: an `image` environment's textures
         // must be in the extern registry BEFORE the first frame — the executor hard-errors on
         // a missing extern (never a silent unit-0 sample), so initialize awaits the load.
         this.config = config;
@@ -227,7 +226,7 @@ export class App {
             this.engine.setParameter('env.size', [env.width, env.height]);
             this.engine.setParameter('env.totalWeight', env.totalWeight);
 
-            // T5: build the non-default (chart, compensation) variants the strategies use.
+            // Build the non-default (chart, compensation) variants the strategies use.
             let octaRgb: Float32Array | null = null;
             const octaN = DEFAULT_ENV_TABLE_SIZE[1];
             for (const { chart, compensation } of envVariants(config.strategies)) {
@@ -313,7 +312,7 @@ export class App {
     }
 
     /**
-     * T4/T5 bake: for each CHART the strategies use, compile the tiny bake renderer, render
+     * Procedural bake: for each CHART the strategies use, compile the tiny bake renderer, render
      * ONE frame, read the table back, and build every (chart, compensation) variant's CDFs
      * from it. The engine executes perfectly ordinary pipelines; run-once semantics and
      * variant knowledge belong to the app.
@@ -437,7 +436,7 @@ export class App {
 
     /** Replace the image environment. Goes through the same loader as initialize(), so the
      *  size/weight parameters the samplers read and the strategies' table variants are rebuilt
-     *  for the new map (swapping only the texture left them describing the old one — biased
+     *  for the new map (swapping only the texture would leave them describing the old one — biased
      *  env NEE for a map of another resolution), and a context restore reloads THIS map. */
     async loadEnvironmentHDR(path: string): Promise<void> {
         if (this.config === null) throw new Error('loadEnvironmentHDR: call initialize() first');
@@ -951,7 +950,7 @@ export class App {
 
 
 /**
- * The distinct (chart, compensation) env-table variants a strategy set needs (T5).
+ * The distinct (chart, compensation) env-table variants a strategy set needs.
  * Live strategy switching (keys 1-9) means every variant's tables must be registered
  * up front; missing-extern binds are hard errors by design.
  */

@@ -27,8 +27,8 @@ export const LIGHT_KINDS: Record<string, LightKindDescriptor> = {
     softbeam: softbeamLightDescriptor,         // hittable finite-divergence beam (fable-emitter-profiles v0)
 };
 
-// radiantScalar lives in power.ts (D5: family-root shared part — occupants import it
-// there, killing the registry↔occupant ESM cycle); re-exported for external callers.
+// radiantScalar lives in power.ts (a family-root shared part — occupants import it
+// there, avoiding a registry↔occupant ESM cycle); re-exported for external callers.
 export { radiantScalar } from './power.js';
 
 /** NEE light-selection occupants (fable-light-bvh §2 — the carved axis). Membership +
@@ -36,7 +36,7 @@ export { radiantScalar } from './power.js';
  *  structurally throughout the lighting feature (baked CDF chain vs the table-resident
  *  tree walk), so there is nothing per-occupant to emit — the Validator gatekeeps
  *  membership from these keys and the feature branches on the id.
- *  'power'   — the area-aware power CDF (position-blind; the founding occupant).
+ *  'power'   — the area-aware power CDF (position-blind).
  *  'uniform' — the naive baseline CDF.
  *  'bvh'     — stochastic light-tree descent (spatially-aware O(log n) selection;
  *              accel/light_tree builds, the lighting feature emits the walk pair). */
@@ -52,7 +52,7 @@ export const LIGHT_SELECTIONS: Record<string, LightSelectionDescriptor> = {
     bvh: { id: 'bvh', spaces: ['euclidean'] },
 };
 
-/** Apply the kind's authored-row defaults ONCE (D1: defaults-in-rows — the framework
+/** Apply the kind's authored-row defaults ONCE (defaults-in-rows — the framework
  *  step every consumer goes through, so `toValues`/`region.parameters`/`validateAuthored`
  *  read plain values and can never disagree about a default). Returns a new record;
  *  authored values win. Computed defaults (spot's falloffStart = 0.8·angle) are NOT

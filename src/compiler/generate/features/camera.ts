@@ -14,7 +14,7 @@
 // image size, aspect, and the perspective u_tanFov = tan(fov/2). Every OTHER model-unique
 // CONTROL (a slider) and DERIVED value (a precomputed uniform) comes from the camera registry
 // (components/camera/index.ts) and is minted through ONE rail below (mintControl/mintDerived) —
-// the SAME rail the shared fov rides. The old bespoke fov `if`-block is gone: fov is now just a
+// the SAME rail the shared fov rides: fov is a
 // CameraControl feeding the u_tanFov CameraDerived. Adding a camera is one folder + one registry
 // line, no edit here.
 
@@ -85,7 +85,7 @@ export function contributeCamera(plan: RenderPlan, _bag: DiagnosticBag): Feature
     // the occupants read u_cameraForward/Right/Up instead of rebuilding the frame (two
     // normalizes + two crosses) per ray. camera.position/target are always-live params
     // (OrbitControls), so each basis uniform recomputes via its closure on a pose change —
-    // no recompile, and u_cameraTarget itself is no longer read by any shader (its role is
+    // no recompile, and u_cameraTarget itself is read by no shader (its role is
     // to feed these closures). u_cameraPosition survives as the perspective/ortho origin.
     // ONE basis computation shared by the three closures (they fire together each frame):
     // memoized on the pose values so a frame runs cameraBasis once, not once per vector.
@@ -163,7 +163,7 @@ export function contributeCamera(plan: RenderPlan, _bag: DiagnosticBag): Feature
     // Shared perspective fov: control (camera.fov slider) + u_tanFov derived. Minted in this
     // order so u_tanFov precedes any model pass-through control uniforms (aperture/focus).
     if (cam.type === 'pinhole' || cam.type === 'thinlens') {
-        const { control, tanFov } = perspectiveFov(cam.fov as Value<number>);   // D2: open record; fov keeps the Value<> spelling (slider range)
+        const { control, tanFov } = perspectiveFov(cam.fov as Value<number>);   // open record; fov keeps the Value<> spelling (slider range)
         mintControl(control, contribution.uniforms, contribution.parameters);
         resolvedDefaults[control.path] = control.default;
         mintDerived(tanFov, resolvedDefaults, contribution.uniforms);

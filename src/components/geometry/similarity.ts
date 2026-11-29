@@ -159,7 +159,7 @@ export function rigidInverse(g: Similarity): { q: Quat; ts: [number, number, num
     return { q, ts: [-tr[0], -tr[1], -tr[2], g.scale] };
 }
 
-/** True when any transform field is `{param}`-driven (stage 4). Lives HERE (not in
+/** True when any transform field is `{param}`-driven. Lives HERE (not in
  *  compiler types) so the Planner, Validator, AND the authoring layer share one
  *  implementation — components may not import compiler VALUES, but everyone imports
  *  from components. Defensive on shape: authored JS can hand us anything. */

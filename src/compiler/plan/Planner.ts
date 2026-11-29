@@ -52,7 +52,7 @@ import { DEFAULT_MESH_TRAVERSAL, DEFAULT_INSTANCE_ACCEL } from '../../components
  *  (impl-plan-geometry-descriptors: the capability IS the descriptor fact). */
 const implementedTypes = () => Object.keys(PRIMITIVES);
 
-/** C2: the ONE place env defaults resolve — the plan record is closed (no optionals),
+/** The ONE place env defaults resolve — the plan record is closed (no optionals),
  *  so Generate reads values, never re-derives defaults. */
 function resolveEnvironment(env: SceneDescription['environment']): ResolvedEnvironment {
     if (env === undefined || env.type === 'none') return { type: 'none' };
@@ -90,15 +90,14 @@ export function planRenderers(features: SceneFeatures, scene: SceneDescription, 
  * with ids assigned. Reads only the scene: no strategy, and no data layout.
  */
 export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePlan {
-    // --- Assign material IDs in AUTHORED (insertion) order — naming batch N1 (audit P1).
-    // Identity is STRUCTURAL, symmetric with objects/regions: renaming a material no
-    // longer renumbers ids or churns artifacts; names are provenance. JS insertion order
+    // --- Assign material IDs in AUTHORED (insertion) order.
+    // Identity is STRUCTURAL, symmetric with objects/regions: renaming a material does
+    // not renumber ids or churn artifacts; names are provenance. JS insertion order
     // is deterministic and JSON-round-trip-stable; the one trap — integer-like keys
     // iterate first — is Validator-rejected.
     // Property resolution is SCHEMA-DRIVEN (materials-§7): exactly the model's declared
-    // rows resolve, each `authored ?? row.default` shaped by glslType. The old per-field
-    // hand-resolution (and its model-conditional ior default) dissolved into the rows —
-    // a non-dielectric simply has no ior value; ior_of pins it structurally.
+    // rows resolve, each `authored ?? row.default` shaped by glslType — a non-dielectric
+    // simply has no ior value; ior_of pins it structurally.
     const materials: PlannedMaterial[] = [];
     let materialIndex = 0;
     for (const [name, mat] of Object.entries(scene.materials)) {
@@ -118,17 +117,17 @@ export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePla
         materialIdMap.set(m.name, m.id);
     }
 
-    // --- Assign objects; RESOLVE the backend (B1 — shape, not backend) ---
+    // --- Assign objects; RESOLVE the backend (objects are shapes, not backends) ---
     // Auto = analytic if the primitive provides it, else sdf; a per-object `backend`
     // pin overrides (research/coverage — Validator-checked against provides).
     // `index` is assigned in scene order across BOTH backends: it is the globally-unique
     // region id (§2.3), so material_of() spans both lists and regions never collide.
-    // ONE list, both intersection methods (impl-plan-sdf-as-shape T5) — scene order,
+    // ONE list, both intersection methods — scene order,
     // region ids assigned as we go.
     const objects: ScenePrimitiveObject[] = [];
     const meshes: SceneMesh[] = [];
     const instanceBatches: SceneInstanceBatch[] = [];
-    // THE ordinal truth (audit A5): Planner (extern declaration) and App (upload) both
+    // THE ordinal truth: Planner (extern declaration) and App (upload) both
     // derive mesh/batch ordinals from the SAME shared enumerators — the assignment can
     // never diverge, including for Validator-rejected batches (which still hold their
     // ordinal on both sides; they just never plan).
@@ -196,15 +195,14 @@ export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePla
                     instanceCount: placementCount(obj.placements),
                     ...(attributeRows !== undefined ? { attributeRows } : {}),
                     // Containment (impl-plan-instanced-containment): omitted when false so
-                    // every opaque batch's plan stays byte-identical.
+                    // an opaque batch's plan carries no field.
                     ...(batchNeedsInterior(obj, scene) ? { hasInterior: true } : {}),
                     // Prototype has NO transform → just canonicalize (no fold). record (the
                     // adapter's ONE tier truth): 'frame' = 2-texel rigid record, s scales the
                     // params in-shader; 'params' = 1-texel folded-parameters record, world-space
-                    // intersect (impl-plan-placement-fold stage 3).
-                    // MARCHED prototypes (impl-plan-sdf-as-shape T7) ride the same record
-                    // and the same leaf item — only the intersect line differs, which is
-                    // the whole point of the merge. Frame tier: the bound test and the
+                    // intersect.
+                    // MARCHED prototypes ride the same record and the same leaf item —
+                    // only the intersect line differs. Frame tier: the bound test and the
                     // march both run in the prototype's own frame.
                     prototype: {
                         backend: 'primitive', shapeType: proto.type,
@@ -218,7 +216,7 @@ export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePla
         }
         const backend = resolveBackend(obj.type, obj.backend);
         if (backend === undefined) {
-            // Unregistered type or unhonorable pin — a diagnostic, never a throw (C7).
+            // Unregistered type or unhonorable pin — a diagnostic, never a throw.
             const which = `Object ${scene.objects.indexOf(obj)}${obj.name !== undefined ? ` ('${obj.name}')` : ''}`;
             bag.error('missing-geometry',
                 `${which}: primitive '${obj.type}' is not implemented yet (available: ${implementedTypes().join(', ')})`)
@@ -260,7 +258,7 @@ export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePla
             });
         } else {
             // A PATTERNED + rotated shape must NOT bake its rotation away — the chart needs the
-            // frame the fold dissolves (fable-imagery P1b). Emit it like a movable shape but with
+            // frame the fold dissolves. Emit it like a movable shape but with
             // CONSTANT placement: canonical params + retained similarity, so hit-finding AND the
             // uv chart both run in the shape's own frame (the per-ray un-rotate is paid ONLY
             // here). Everything else folds ENTIRELY into canonical parameters (the analytic set
@@ -269,10 +267,10 @@ export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePla
             // predicate with the table adapter (keepsLocalFrame) — a retained shape is never
             // tabled. (Patterned ⟹ checker/expression ⟹ non-emissive, so no light drift.)
             // Non-patterned constants route through classifyPlacement (the ONE fold
-            // truth, stage-4 amendment): similarity-closed shapes fold ENTIRELY;
-            // non-closed analytic shapes (box/cylinder — placement-fold stage 4) fold
+            // truth): similarity-closed shapes fold ENTIRELY;
+            // non-closed analytic shapes (box/cylinder) fold
             // T,s and keep the pure-rotation residual as a CONSTANT placement (the
-            // P1b emission shape — baked vec4s, no uniforms). Identity residuals bake
+            // retained-frame emission shape — baked vec4s, no uniforms). Identity residuals bake
             // no placement at all, so closed shapes keep their bare params-folded arms.
             const cl = keepsLocalFrame(obj, scene)
                 ? null
@@ -362,7 +360,7 @@ export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePla
         return { id, kind: entry.kind, regionId, values: d.valuesFromRegion!(surface.parameters, emissionOf(surface.materialId)) };
     });
 
-    // Selection-power context (impl-plan-directional-beam P6): pbrt's DistantLight
+    // Selection-power context: pbrt's DistantLight
     // formula Φ = E·π·R² needs the scene's bounding radius — stamped on EVERY light
     // (no kind branch, the doors discipline; kinds read it or don't). Never
     // parameter-driven, so the driven-CDF recompute closures capture it untouched.
@@ -430,7 +428,7 @@ export function placeScene(scene: SceneDescription, scenePlan: ScenePlan, reads:
     let sceneTable: PlannedSceneTable | undefined;
     if (sceneTableTruth !== null && dataLayout.sceneTable !== undefined) {
         const tabledSet = new Set(sceneTableTruth.analytic.map((a) => a.sceneIndex));
-        // Boxed-SDF leaves (impl-plan-sdf-accel T2): tabled SDF objects leave the
+        // Boxed-SDF leaves: tabled SDF objects leave the
         // global marcher for the LEAF_SDF interval march — the same residual/table
         // split, on the SDF arm.
         const sdfTabledSet = new Set(sceneTableTruth.sdf.map((s) => s.sceneIndex));
@@ -449,7 +447,7 @@ export function placeScene(scene: SceneDescription, scenePlan: ScenePlan, reads:
         };
     }
 
-    // --- The light tree's baked slot. Batch instance lights (fable-light-bvh §7 stage 2) take
+    // --- The light tree's baked slot. Batch instance lights (fable-light-bvh §7) take
     // the GLOBAL light-index bases after the registry lights: each eligible batch's instances
     // in record order.
     let lightBase = lights.length;
@@ -510,7 +508,7 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
         return backing === undefined ? [] : [{ materialId: backing.materialId, ...fact(l.values) }];
     });
 
-    // A samplable environment is a light for NEE purposes (T3) — an env-only scene under
+    // A samplable environment is a light for NEE purposes — an env-only scene under
     // 'nee'/'mis' gets the lighting infrastructure with an env-only lighting_sample.
     // `envKindSamplable` is the analyzer's SCENE FACT (the kind supports sampling); the
     // program DECISION (`environmentSamplable` below) also needs the NEE machinery to
@@ -548,11 +546,11 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
     const vs = strategy.estimator.volumeSampling ?? 'analytic';
     const scatteringArms = scatteringComputed(features, scattering)
         && (vs === 'analytic' || vs === 'delta-tracking');
-    // Heterogeneous media (fable-heterogeneous-media.md; emission P5): some medium
+    // Heterogeneous media (fable-heterogeneous-media.md; emitting media too): some medium
     // ROUTES to a null-collision arm, so the delta/ratio occupant is included.
     // Independent of scatteringArms — an absorbing-only heterogeneous medium needs the
     // ratio pass-through arm with no phase machinery at all. Any expression coefficient
-    // counts (even under scattering 'ignored' — the D1 clamp couples the fields), and
+    // counts (even under scattering 'ignored' — the ceiling clamp couples the fields), and
     // so does a constant-ε SCATTERING medium (the analytic channel-MIS arm has no
     // source term; its σ̄ is auto-derived at emit time).
     // Which media scatter in this program — decided once here, recorded in media.scatteringMedia,
@@ -581,7 +579,7 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
     const samplableEmitters = lights.some((l) => l.regionId !== undefined) || batchLights;
 
     // Object dispatch (hoisted so regionLookup shares the decision — one truth):
-    // scene-dependent default (T6) past MARCHED_TABLE_THRESHOLD; an explicit
+    // scene-dependent default past MARCHED_TABLE_THRESHOLD; an explicit
     // strategy always wins.
     const objectDispatch = objectDispatchOf(scene, strategy);
 
@@ -607,9 +605,9 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
                 compensation: strategy.estimator.envCompensation ?? false,
             },
             // 'exponential' is reserved-not-built: the Validator rejects it before
-            // planning, so no dead construction branch survives here (C6).
+            // planning, so there is no construction branch for it here.
             // A statistic is recorded only when on (omitted otherwise, so programs without one
-            // describe exactly as before).
+            // carry no field).
             accumulation: {
                 type: strategy.estimator.accumulation.type,
                 ...(strategy.estimator.accumulation.variance === true ? { variance: true } : {}),
@@ -632,7 +630,7 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
         intersection: {
             // Backend presence — the intersection family's link map (symmetric across all
             // three; scene_intersect combines exactly these arms). Derived from the resolved
-            // plan objects, so byte-identical to the prior local length checks in the feature.
+            // plan objects.
             classes: {
                 primitive: objects.length > 0,
                 mesh: meshes.length > 0,
@@ -642,7 +640,7 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
             // defaults from the registry (components/intersection), Validator-gatekept.
             meshTraversal: strategy.estimator.meshTraversal ?? DEFAULT_MESH_TRAVERSAL,
             instanceAccel: strategy.estimator.instanceAccel ?? DEFAULT_INSTANCE_ACCEL,
-            // Scene-dependent default (T6): a scene with many MARCHED objects gets the
+            // Scene-dependent default: a scene with many MARCHED objects gets the
             // table, because the unrolled regime emits one march loop per object and the
             // shader compile grows superlinearly (measurements on the constant).
             objectDispatch,
@@ -672,14 +670,14 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
             // Directional-emission gates (softbeam v0, fable-emitter-profiles): backing
             // materials whose hit-side emission is cone-gated by the kind's emissionCone
             // fact — registry-driven, baked literals (light geometry rows are constant).
-            // OMITTED when empty so programs without softbeams are byte-identical.
+            // OMITTED when empty so programs without softbeams carry no field.
             ...(emissionCones.length > 0 ? { emissionCones } : {}),
             // The albedo dispatch, iff a listed AOV calls it (its descriptor says so).
             ...((measurement.aovs ?? []).some((name) => AOVS[name].requires.includes('material_albedo')) ? { albedo: true as const } : {}),
-            // Gates the REAL uv charts (fable-imagery P1/P2): a scene with no uv-reading
+            // Gates the REAL uv charts: a scene with no uv-reading
             // material keeps the cheap planar placeholder everywhere (no wasted chart trig).
             // ONE "reads uv" notion, shared with keepsLocalFrame (materialReadsUv): a PROCEDURAL
-            // material — checker OR any formula. COARSE by choice (owner Jul 21): a formula
+            // material — checker OR any formula. COARSE by choice: a formula
             // reading only `p` still turns charts on — correctness-safe (a uv-formula is NEVER
             // missed), slightly wasteful. Precise per-formula uv-detection is the noted follow-up.
             materialsReadUv: Object.keys(scene.materials).some((name) => materialReadsUv(name, scene)),
@@ -718,8 +716,8 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
         emitters: {
             samplable: samplableEmitters,
             lightingPdf: samplableEmitters && lighting?.method === 'mis',
-            // Driven-lights Stage A: a ValueParam reaches PlannedLight.values ONLY via a
-            // driven radiometric row (geometry stays constant in v1), so this is exactly
+            // A ValueParam reaches PlannedLight.values ONLY via a
+            // driven radiometric row (light geometry is constant), so this is exactly
             // "some light's emission is a {param}".
             driven: lighting !== null && lights.some((l) => Object.values(l.values).some(isDrivenRadiometric)),   // a driven blackbody dial is driven emission
         },
@@ -727,7 +725,7 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
         environmentSamplable: envSamplable,
         environmentPdf: envSamplable && mis,
         // Selection is live only when finite lights split mass with the env; env-only
-        // programs fold the draw to certainty (changing it would be bias — plan O1).
+        // programs fold the draw to certainty (changing it would be bias).
         // Batch instance lights are finite lights under 'bvh' (the samplers' two-stage
         // draw reads the uniform whenever the env is samplable).
         environmentSelectionLive: envSamplable && (lights.length > 0 || batchLights),
@@ -957,12 +955,12 @@ export function buildDrivenIsometry(geom: CurvedGeometry, transform: Transform, 
 }
 
 /**
- * SDF placement (fable-transforms §5.2 as built — impl-plan-placement-fold stage 2):
+ * SDF placement (fable-transforms §5.2):
  * constant placements fold MAXIMALLY into the canonical parameters via
  * `classifyPlacement` (closed shapes emit NO wrapper at all; non-closed shapes fold
  * T,s and keep a pure-rotation residual on the rigid tier — the `s·d` similarity
- * tier is dead for constants). `retainFrame` (keepsLocalFrame, the shared P1b
- * predicate — its third reader) preserves the historical wrapper emission instead:
+ * tier is unused for constants). `retainFrame` (keepsLocalFrame, the shared
+ * keep-the-frame predicate — its third reader) keeps the wrapper emission instead:
  * the oriented uv chart mirrors the SDF wrapper, so a rotated shape whose material
  * reads uv must keep the frame the fold would dissolve. On that path the single
  * point row folds into the placement as a PRE-translation (the object rotates about
@@ -1050,7 +1048,7 @@ function resolveMedium(med: MediumDescription): PlannedMedium {
         sigma_a: noBB(resolveColorProperty(med.sigma_a, [0.0, 0.0, 0.0])),
         sigma_s: noBB(resolveColorProperty(med.sigma_s, [0.0, 0.0, 0.0])),
         model,
-        // Heterogeneous D1: carried only when authored (the Validator enforces the
+        // The density ceiling: carried only when authored (the Validator enforces the
         // expression↔majorant pairing and warns on inert declarations).
         ...(med.majorant !== undefined ? { majorant: med.majorant } : {}),
         emission: noBB(resolveColorProperty(med.emission, [0.0, 0.0, 0.0])),
@@ -1062,7 +1060,7 @@ function resolveMedium(med: MediumDescription): PlannedMedium {
 }
 
 /** Bounding-sphere radius (about the world origin) of the scene's boundable geometry —
- *  the pbrt worldRadius for `power(values, ctx)` (impl-plan-directional-beam P6).
+ *  the pbrt worldRadius for `power(values, ctx)`.
  *  VARIANCE-ONLY by contract (selection weights; cdf_rescale keeps them unbiased), so
  *  coarse by license: folded analytic objects through the bounds fact (unbounded
  *  primitives — plane — and local-frame/driven/curved objects skipped), closed meshes as

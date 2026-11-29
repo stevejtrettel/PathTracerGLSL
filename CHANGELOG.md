@@ -4,6 +4,52 @@ What was built, fixed, and measured, newest first. This is the project's history
 code works now, read [CLAUDE.md](CLAUDE.md), the docs it points to, and the code itself. When
 you finish a batch of work, add a dated entry here — not to CLAUDE.md.
 
+## 2026-11-07 — Review batch 6: history out of comments
+
+- Comments in 124 files under `src/` (and two component READMEs) rewritten to state the present:
+  dates, batch and plan-step codes, "owner-approved/decided", "used to / until / no longer"
+  passages removed; what stays is what the code computes and why. Design-doc citations stay where
+  they point to a derivation. T1/T2 stay where they are the technique names of
+  fable-components.md §7.
+- Comment-only, checked by a token-level comparison of every `.ts` and `.glsl` file against the
+  tree before the batch (GLSL comment text inside TS strings counted as comment; the checker
+  caught both planted code edits): 0 code differences. Generated-GLSL snapshots: with comments and
+  source-map lines stripped, unchanged.
+- Corrected while rewriting: checker.glsl's header (Hit.uv is the shape's chart, mesh uvs, or the
+  planar placeholder, not always the placeholder); "unused until the environment feature lands"
+  on feature textures; Validator's thin-surface list stated as it is now.
+- Found, not changed: `AnalyzedFeatures.hasMeshes` is set but nothing reads it; Validator.ts says
+  "SDF prototypes are rejected" where marched prototypes are instanceable (only unbounded ones are
+  rejected). Error-message strings still carry codes (`V1-C2`, `D1:`).
+
+## 2026-11-07 — `light_query_medium` linked exactly
+
+- The transport feature emitted and provided `light_query_medium` in every program, but its only
+  callers are the phase-function kernel and medium NEE (scattering media) and the walk's GRIN
+  hand-off. One helper (`usesMediumQuery` in pt.ts) now gates both the emitted body and the
+  provide. The GRIN hand-off called it without requiring it, so the call was invisible to the link
+  check and a GRIN scene without scattering warned falsely; `walkRequires` now requires it.
+- Measured over the 355 synchronous demo and witness scenes: `seam-unused` warnings 305 → 0, every
+  scene compiles. Generated-GLSL snapshots changed only by the removed function, its prototype and
+  source-map lines; diagnostics snapshots lost the warning. tests/compiler/twoSidedQuery.test.ts
+  expected the medium query in a scene without media; it now checks that it is absent there.
+
+## 2026-11-07 — Seifert–Weber hollow
+
+- **A ball about o of any radius in a Dirichlet quotient.** `QuotientDescriptor.dirichletAtOrigin`
+  (true for Seifert–Weber): D is the Dirichlet domain at o, so a ball about o cut at D's faces is
+  exactly the union of its images (a point of B(o, R) in a cell gD is nearer g·o than o). The
+  Validator accepts a non-emitting sphere about o that crosses faces; off o, or emitting, it is
+  still an error (tests/compiler/quotientValidator.test.ts).
+- **Demo `seifert-weber-hollow`.** The ball of radius 1.25 removed from D, the rest polished bronze. The
+  radius lies between the inradius 0.996 and the edge midradius 1.439 (measured in float64 from
+  the vertices), so the faces open into windows and beams remain along the edges. A warm lamp
+  toward a corner, a dim cool one opposite, ACES at exposure 0.12. Matte concrete read flat in a
+  closed room (measured: no pixel below 0.28); the metal reaches 0.06. Checked on M2 renders only;
+  no witness.
+- Correction: the edge midradius is 1.439, not 1.73 as said in the session. At radius 1.5 the
+  edges are cut, and only disconnected chunks around the vertices remain.
+
 ## 2026-11-07 — Integration: measured metals and sheen, then curved spaces (H³, S³)
 
 `integrate` merges photo-materials at 8a52887 and sw at 861f175 (curved H³/S³ joined with the

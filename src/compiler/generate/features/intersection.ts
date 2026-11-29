@@ -74,7 +74,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     // RESIDUAL unrolled arms beside it (plus the SDF arm, unchanged).
     const tableMode = plan.program.intersection.objectDispatch === 'table' && plan.sceneTable !== undefined;
     const table = tableMode ? plan.sceneTable : undefined;
-    // Boxed-SDF leaves present (impl-plan-sdf-accel T3): gates placement.glsl (the
+    // Boxed-SDF leaves present: gates placement.glsl (the
     // leaf march conjugates by the record's rigid tail) ahead of the dispatch blocks.
     const tabledSdfPresent = tableMode && (table?.sdfRecords.length ?? 0) > 0;
     // Light-tree selection (fable-light-bvh §5): the lighting feature's generated walks
@@ -122,7 +122,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     // Primitive math for exactly the primitives PRESENT (registry order): each is one
     // wholesale file carrying BOTH backends' functions for that primitive (§2.12 —
     // <type>_sdf also serves the analytic backend's containment classification).
-    // The STRUCTS are generated from the descriptor rows first (A1: one declaration —
+    // The STRUCTS are generated from the descriptor rows first (one declaration —
     // the row is the single source for struct, ctor, resolution, and validation).
     const presentTypes = new Set<string>([
         ...plan.objects.map((o) => o.type),
@@ -144,7 +144,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     // that primitive's `<type>_interval` over its struct. So the present set gains the
     // bound chain (marchBoundTypes, the one closure the Validator gates too) of each type
     // whose arm CALLS the interval — the residual (unrolled) and instanced arms. A TABLED
-    // marched type's interval is the TLAS node box (impl-plan-sdf-accel T4), so its bound
+    // marched type's interval is the TLAS node box, so its bound
     // type is not linked.
     const intervalSeeds = [
         ...plan.objects.filter((o) => o.intersect === 'march' && !(tableMode && o.tabled === true)).map((o) => o.type),
@@ -157,9 +157,9 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     // A curved space places every object by an isometry; its structs keep the intrinsic rows.
     const curved = curvedGeometryOf(space) !== undefined;
     // Marching tolerances BEFORE the generated march block: march_epsilon()/
-    // NORMAL_EPSILON are consumed ONLY by the generated intersects/normals now, so
+    // NORMAL_EPSILON are consumed ONLY by the generated intersects/normals, so
     // the file rides exactly when something marches (exact linkage — an occupant
-    // file no longer carries a marching half of its own).
+    // file carries no marching half of its own).
     if (marchedTypes.size > 0) {
         blocks.push({ origin: 'glsl/core/march.glsl', source: marchGLSL });
         // A curved program's fields are written against the curved SDF vocabulary.
@@ -168,7 +168,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     if (present.length > 0) {
         blocks.push({
             origin: 'generated:primitive-structs',
-            source: ['// Generated primitive structs (rows are the single source — A1)',
+            source: ['// Generated primitive structs (rows are the single source)',
                 ...present.map((d) => structFromRows(structName(d), curved
                     ? curvedRows(d)
                     : [...d.params, ...(d.derivedFields ?? [])]))].join('\n'),
@@ -180,7 +180,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     // Generated marching boilerplate (fable-sdf-contract §4): the loop + the 4-tap
     // gradient, emitted per MARCHED type from its one authored field. AFTER the
     // occupant files (they define `<type>_sdf`), in registry order.
-    // EXPERIMENTAL (glass-lab banding, Aug 11): a SCENE-LOCAL field that authors its
+    // EXPERIMENTAL (glass-lab banding): a SCENE-LOCAL field that authors its
     // own `<type>_sdf_normal` (a value/gradient field knows ∇f exactly — the 4-tap
     // off-surface picks up ∇|∇f| contamination) keeps it; generation is the fallback.
     // Registry occupants stay generated-only (the contract test pins it).
@@ -196,7 +196,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
         });
     }
 
-    // Named shapes (naming batch N5): each NAMED, CONSTANT-placed object's struct is
+    // Named shapes: each NAMED, CONSTANT-placed object's struct is
     // hoisted to one named const — emitted source reads like the scene, machine code
     // identical (the driver folds either form). Unnamed objects keep inline ctors.
     const namedShapes = generateNamedShapes(plan.objects, ids);
@@ -225,7 +225,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
         });
     }
 
-    // Real uv charts (fable-imagery P1) emit only when some scene material reads uv — else
+    // Real uv charts emit only when some scene material reads uv — else
     // every hit-fill keeps the cheap planar placeholder (no wasted chart trig).
     const chartUv = plan.program.materials.materialsReadUv;
 
@@ -234,7 +234,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     // sdf_intersect_any, scene_intersect_any) are gated together.
     const anyQuery = plan.program.intersection.anyQuery;
 
-    // ONE dispatch over ONE list (impl-plan-sdf-as-shape T5). Each object's arm calls
+    // ONE dispatch over ONE list. Each object's arm calls
     // either its shape's closed form or its shape's bounded march — a per-object fact,
     // not a scene-wide backend. Under table dispatch this covers the RESIDUAL subset
     // only (driven / unbounded / frame-retained); tabled objects are reached through
@@ -368,7 +368,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
 
     // The top-level dispatcher, combining only the classes present (declared after all).
     // Zero-thickness regions (descriptor `thin` fact): they never claim containment, so
-    // the dispatcher's owner-covers-own-side shortcut is invalid for them (audit H2). Meshes
+    // the dispatcher's owner-covers-own-side shortcut is invalid for them. Meshes
     // are thin-like in v0 (surface-only, excluded from scene_region_at — impl-plan-meshes §3),
     // so their regions join the thin set: a back-face mesh hit probes the entering side.
     const thinRegions = [
@@ -385,7 +385,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     blocks.push({
         origin: 'generated:scene-intersect',
         source: generateSceneIntersect({
-            // ONE arm for every primitive object (T5) — the residual subset under
+            // ONE arm for every primitive object — the residual subset under
             // table dispatch, everything otherwise.
             primitive: residual.length > 0,
             mesh: hasMesh && residualMeshes.length > 0,
@@ -400,7 +400,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
         blocks.push({ origin: `generated:quotient-walk`, source: generateQuotientWalks(quotient.kind, anyQuery) });
     }
 
-    // T4 seams: the geometry/region contract surface (§2.3 tables + the trace-loop queries).
+    // Seams: the geometry/region contract surface (§2.3 tables + the trace-loop queries).
     const provides = [
         { name: 'scene_intersect', signature: 'bool scene_intersect(Ray ray, out Hit hit)' },
         { name: 'scene_region_at', signature: 'int scene_region_at(Point p)' },
@@ -451,7 +451,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
 }
 
 // ============================================================================
-// Per-object GLSL identity (naming batch N5)
+// Per-object GLSL identity
 // ============================================================================
 // Authored names flow into emitted symbols: `sdf_<name>`/`mesh_<name>`/`instance_<name>`
 // wrappers and hoisted `shape_<name>` consts. Names are provenance and collision-LEGAL
@@ -476,8 +476,8 @@ function objectGlslIds(objects: PlannedPrimitiveObject[], meshes: PlannedMesh[],
 function sanitizeIdent(name: string): string {
     // Collapse underscore RUNS: GLSL ES reserves any identifier containing `__`, and
     // ANGLE enforces it while glslang does NOT (the known dialect gap) — flatten
-    // provenance paths like 'ball/#0' map char-by-char to 'ball__0' and killed the
-    // flatten-tree witness at ANGLE compile (July 17 sweep). Dedup below still
+    // provenance paths like 'ball/#0' map char-by-char to 'ball__0', which ANGLE
+    // rejects. Dedup below still
     // disambiguates collapsed collisions.
     let s = name.replace(/[^A-Za-z0-9_]/g, '_').replace(/_+/g, '_');
     if (/^[0-9]/.test(s)) s = 'o_' + s;
@@ -537,13 +537,13 @@ function generateIsometryConsts(objects: PlannedPrimitiveObject[], ids: Map<numb
 // SDF backend dispatch (per-scene)
 // ============================================================================
 
-/** One tabled SDF object's leaf arm (impl-plan-sdf-accel T3): region id + kind + the
+/** One tabled SDF object's leaf arm: region id + kind + the
  *  BAKED record base texel. Slot order = plan.sceneTable.sdfRecords order. */
 interface SdfLeafArm { region: number; type: string; rbase: number }
 
 function generateSdfFields(objects: PlannedPrimitiveObject[], tabled: SdfLeafArm[], ids: Map<number, string>): string {
     const lines: string[] = [];
-    lines.push('// Generated per-object signed fields (containment targets — impl-plan-sdf-as-shape T5)');
+    lines.push('// Generated per-object signed fields (containment targets)');
 
     // Per-TYPE record-driven field helpers for TABLED objects — PROTOTYPES here
     // (the definitions live with the scene table, after the data rail + record
@@ -683,7 +683,7 @@ function curvedSdfObjectArm(obj: PlannedPrimitiveObject, ids: Map<number, string
     return lines;
 }
 
-/** World→local RAY for one marched object's placement (impl-plan-sdf-as-shape T3) —
+/** World→local RAY for one marched object's placement —
  *  emitPlacementQuery's tiers, for rays instead of points. The §6.1 discipline: the ray
  *  is NEVER scaled (direction stays unit, t stays a world distance); a scale residual is
  *  absorbed by the shape's params instead, which is what keeps the march's stepping and
@@ -758,7 +758,7 @@ function generateSDFCall(obj: PlannedPrimitiveObject, ids: Map<number, string>, 
     return emitSdfCall(primitive(obj.type), obj.parameters, { point: 'p', scale: scaleExpr });
 }
 
-/** Hit.uv fill for an analytic hit-fill site (fable-imagery P1). The primitive's real chart
+/** Hit.uv fill for an analytic hit-fill site. The primitive's real chart
  *  when it declares `uvChart` AND some scene material reads uv (`chartUv` = the scene-level
  *  materialsReadUv gate — no chart trig when nothing consumes it); the planar-placeholder
  *  (world xz) fallback otherwise. `chartPoint` is the point in the primitive's OWN frame —
@@ -771,8 +771,7 @@ function uvFill(d: ReturnType<typeof primitive>, chartPoint: string, shapeRef: s
         : `hit.uv = vec2(hit.p.x * UV_PLANAR_SCALE, hit.p.z * UV_PLANAR_SCALE);`;
 }
 
-/** THE primitive-object hit-fill (hygiene batch, audit D4: SEVEN independently-written
- *  copies of this block, already drifted on `normalize` and on field order). One shape,
+/** THE primitive-object hit-fill. One shape,
  *  one order — t/found, p, frame, region_owner, element, uv — for every arm whose hit
  *  is a primitive: unrolled (marched + analytic, folded + placed), instanced
  *  (params + frame tiers), and both table leaves. Mesh arms stay their own (their
@@ -824,9 +823,7 @@ function placementRefs(p: PlannedPlacement): { q: string; ts: string } {
 // Nearest-hit over the analytic objects, and a first-blocker any-hit. p and the shading frame
 // come from ambient_geodesic/ambient_frame so they agree with the SDF path (cross-method match).
 
-/** One CLOSED-FORM object's arm — unchanged in body from the pre-merge analytic
- *  dispatch (impl-plan-sdf-as-shape T5: the merge moves arms between functions, it does
- *  not rewrite them). `bound` is null for nearest-hit or the occlusion distance. */
+/** One CLOSED-FORM object's arm. `bound` is null for nearest-hit or the occlusion distance. */
 function analyticObjectArm(obj: PlannedPrimitiveObject, ids: Map<number, string>, chartUv: boolean, bound: string | null): string[] {
     const d = primitive(obj.type);
     const sn = structName(d);
@@ -912,13 +909,11 @@ function curvedObjectArm(obj: PlannedPrimitiveObject, ids: Map<number, string>, 
     return lines;
 }
 
-/** THE primitive dispatch (impl-plan-sdf-as-shape T5) — ONE generated function over ONE
+/** THE primitive dispatch — ONE generated function over ONE
  *  list of objects. Which routine an object's arm calls is a per-object fact
  *  (`intersect`), not a scene-wide backend: a closed form and a bounded march sit side
  *  by side in the same loop, both bounded by the running nearest, both filling the same
- *  Hit. This is the merge the measurement bought — before it there were two dispatches,
- *  two aggregators, and an "SDF backend" concept threaded through the whole compiler.
- *  region_from/to are classified once by the dispatcher (§4.2). */
+ *  Hit. region_from/to are classified once by the dispatcher (§4.2). */
 function generatePrimitiveDispatch(objects: PlannedPrimitiveObject[], anyQuery: boolean, ids: Map<number, string>, chartUv: boolean, space: string): string {
     const lines: string[] = ['// Generated primitive dispatch (closed forms + bounded marches, one list)'];
     lines.push('bool primitive_intersect(Ray ray, inout Hit hit) {');
@@ -1096,7 +1091,7 @@ function paramsCtorFromTexel(d: ReturnType<typeof primitive>, recVar: string): s
 /** The per-placement leaf body for placement index `i` (reads texture → conjugate → intersect →
  *  record into hit / return-true for the any variant). Lines are at RELATIVE indent (0 = leaf
  *  scope); the accel occupant's walk() pads them to its own nesting depth.
- *  Params-tier analytic batches (impl-plan-placement-fold stage 3) skip conjugation
+ *  Params-tier analytic batches skip conjugation
  *  entirely: ONE texel = the folded world-space parameters, intersected with the WORLD
  *  ray — no placement fetch, no ray transform, no normal back-rotation. */
 function instanceLeafItem(b: PlannedInstanceBatch, forAny: boolean, chartUv: boolean, pbOverride?: number): string[] {
@@ -1158,10 +1153,10 @@ function instanceLeafItem(b: PlannedInstanceBatch, forAny: boolean, chartUv: boo
         `${structName(d)} shape = ${emitCtor(d, b.prototype.parameters, 's')};`,
         'float t;',
     ];
-    // The MARCHED prototype (impl-plan-sdf-as-shape T7): the identical leaf item, with
+    // The MARCHED prototype: the identical leaf item, with
     // the shape's bounded march in place of its closed form. The ray is already in the
     // prototype's own frame and the params already absorbed s, so the bound test and the
-    // march need nothing further — this is the whole dividend of the T5 merge.
+    // march need nothing further.
     const mb = d.marchBound;
     const boundOpen = marched && mb !== undefined && mb !== 'unbounded'
         ? [`float b0, b1;`, `if (!${mb === 'self' ? d.type : mb.type}_interval(lray, ${mb === 'self' ? 'shape' : emitCtor(primitive(mb.type), mb.values(b.prototype.parameters), 's')}, b0, b1)) continue;`]
@@ -1236,8 +1231,8 @@ function generateInstanceDispatch(batches: PlannedInstanceBatch[], anyQuery: boo
 // Point classification — scene_region_at (§2.7 innermost-wins, §4.2)
 // ============================================================================
 // Among regions containing p (sdf < 0), the LEAST negative wins (innermost). The bug is one
-// flipped inequality away: `d > best` among negatives — deepest-wins made a submerged sphere
-// invisible (verification T2 / R-SUBMERGED). Spans both backends.
+// flipped inequality away: `d > best` among negatives — deepest-wins makes a submerged sphere
+// invisible (R-SUBMERGED). Spans both backends.
 
 function generateSceneRegionAt(objects: PlannedPrimitiveObject[], meshes: PlannedMesh[], batches: PlannedInstanceBatch[], instanceAccel: string, ids: Map<number, string>, table?: PlannedSceneTable): string {
     const lines: string[] = ['// Generated point classification (§2.7 innermost-wins)'];
@@ -1245,7 +1240,7 @@ function generateSceneRegionAt(objects: PlannedPrimitiveObject[], meshes: Planne
     lines.push('    int region = -1;');
     lines.push('    float best = -1.0e20;   // best = least-negative inside distance so far');
     lines.push('    float d;');
-    // ONE loop over ONE list (T5): a marched object answers through its generated
+    // ONE loop over ONE list: a marched object answers through its generated
     // signed-field wrapper, a closed-form one through its shape's own field — the same
     // innermost-wins comparison either way, because containment was never a property of
     // the intersection method.
@@ -1275,10 +1270,9 @@ function generateSceneRegionAt(objects: PlannedPrimitiveObject[], meshes: Planne
         }
         lines.push(`    if (d < 0.0 && d > best) { best = d; region = ${obj.index}; }`);
     }
-    // Tabled SOLIDS — ONE DESCENT of the scene TLAS (impl-plan-sdf-as-shape T6),
-    // replacing the two record SCANS this used to run (analytic block, then SDF block).
-    // Containment was O(objects) per call and scene_region_at runs once per hit, so at
-    // thousands of objects the scan — not the tracing — became the ceiling. The descent
+    // Tabled SOLIDS — ONE DESCENT of the scene TLAS, not a record scan.
+    // A scan is O(objects) per call and scene_region_at runs once per hit, so at
+    // thousands of objects the scan — not the tracing — becomes the ceiling. The descent
     // visits only leaves whose box contains p, which is exactly the candidate set: a
     // point outside a leaf's box cannot be inside the object that box bounds.
     //
@@ -1456,7 +1450,7 @@ function emitMeshPointQuery(pl: PlannedPlacement): string[] {
 // analytic leaf reads its struct from the record and runs the SAME <type>_intersect
 // the unrolled arm calls — one math, two addressings.
 
-/** One marched scene-table leaf arm (impl-plan-sdf-as-shape T4) — the unrolled arm's
+/** One marched scene-table leaf arm — the unrolled arm's
  *  body, reading its shape from a record instead of compile-time literals. `bound` is
  *  null for the nearest-hit walk or the occlusion distance for the any-walk. The
  *  interval is the node box the walk already fetched: leaf size 1 makes the node box
@@ -1504,15 +1498,14 @@ function generateSceneTable(table: PlannedSceneTable, plan: RenderPlan, ids: Map
     }
     lines.push('');
 
-    // ── Boxed-SDF leaves (impl-plan-sdf-as-shape T4): the ONE generated helper left
+    // ── Boxed-SDF leaves: the ONE generated helper left
     // per present SDF-arm type — the record-driven signed field. It is PLUMBING (read
     // the record, conjugate by the rigid tail) around the shape's own static math, and
     // it exists because the region-keyed containment query needs a point-in-object test
     // for objects whose parameters live in a texture (scene_region_at's record loop —
     // prototyped in the SDF dispatch, defined here with the readers it needs).
     //
-    // GONE at T4: march_leaf_<type>, march_leaf_any_<type>, march_commit_<type> and
-    // uv_leaf_<type>. The leaf arms below call the shapes' OWN <type>_sdf_intersect /
+    // The leaf arms below call the shapes' OWN <type>_sdf_intersect /
     // <type>_sdf_normal / <type>_uv, exactly as the unrolled arms do — one march
     // implementation in the codebase, living beside the field it marches.
     for (const k of table.sdfKinds) {
@@ -1561,7 +1554,7 @@ function generateSceneTable(table: PlannedSceneTable, plan: RenderPlan, ids: Map
         lines.push(`        if (ref == ${m.ordinal}) { if (mesh_${ids.get(m.index)!}(ray, hit)) found = true; }`);
     }
     if (table.sdfKinds.length > 0) {
-        // The marched leaf (impl-plan-sdf-as-shape T4): read the record, conjugate by
+        // The marched leaf: read the record, conjugate by
         // its rigid tail, and march the shape's OWN intersect over the node-box
         // interval — leaf size 1, so the node box IS this object's bound and no
         // separate bound test is needed (fable-sdf-accel §2.1). Body-for-body the
@@ -1739,9 +1732,9 @@ function generateIorOf(objects: PlannedPrimitiveObject[], meshes: PlannedMesh[],
     // CLOSED meshes have a real interior (fable-mesh-containment) and earn rows like any
     // solid; open meshes stay off the table (thin — the Validator's warning covers them).
     // Instanced batches CLAIMING an interior (impl-plan-instanced-containment) earn rows by
-    // the same rule — the region is real, so it needs an index. Omitting them was the
-    // η = 1 bug: containment answered correctly, the table had no row, and every glass
-    // instance rendered as perfectly clear air.
+    // the same rule — the region is real, so it needs an index. Without a row,
+    // containment answers correctly but η = 1, and every glass instance renders as
+    // perfectly clear air.
     for (const obj of [...objects, ...meshes.filter((m) => m.closed), ...batches.filter((b) => b.hasInterior === true)].sort((a, b) => a.index - b.index)) {
         const mat = byId.get(obj.materialId);
         if (!mat) continue;
@@ -1756,7 +1749,7 @@ function generateIorOf(objects: PlannedPrimitiveObject[], meshes: PlannedMesh[],
         }
         // Non-transmissive materials are PINNED to 1.0 (fall through to the default), even if the
         // author set an ior on them — an authored lambert ior leaking into the table silently
-        // yields η = 1 at adjacent dielectric boundaries (review finding). The Validator warns.
+        // yields η = 1 at adjacent dielectric boundaries. The Validator warns.
         if (!modelTransmission(mat.model)) continue;
         // No property name here (materials-§7): the transmission capability implies a
         // region-table row on the declaring model's schema — found structurally.
@@ -1797,7 +1790,7 @@ function generateSceneIntersect(arms: { primitive: boolean; mesh: boolean; insta
     // Zero-thickness owners (quads) never claim containment in scene_region_at, so
     // "owner covers its own side" is FALSE for them: a back-face hit must probe the entering
     // side instead of fabricating region_from = owner — the fabricated value feeds the §4.4
-    // self-heal and drops one segment of medium attenuation behind the quad (audit H2).
+    // self-heal and drops one segment of medium attenuation behind the quad.
     if (thinRegions.length > 0) {
         lines.push('bool scene_region_thin(int region) {');
         lines.push(`    return ${thinRegions.map((r) => `region == ${r}`).join(' || ')};`);

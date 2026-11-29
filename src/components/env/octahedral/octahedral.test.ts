@@ -1,4 +1,4 @@
-// env-as-light T5: the equal-area octahedral chart's TS twin. The GLSL chart is a
+// The equal-area octahedral chart's TS twin. The GLSL chart is a
 // transcription of these functions — these tests are the ground truth for both.
 
 import { describe, it, expect } from 'vitest';

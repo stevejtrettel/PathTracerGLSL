@@ -1,5 +1,5 @@
 // compiler/generate/features/environment.ts
-// Environment: what a ray sees when it hits nothing (contracts §2.10 / review C3).
+// Environment: what a ray sees when it hits nothing (contracts §2.10).
 //
 // Every kind fills the same function — `environment_radiance(vec3 dir, Wavelengths wl) -> Radiance`,
 // where `dir` is the sky key a ray reaches (ambient_sky_key; in Euclidean space the ray's
@@ -28,7 +28,7 @@ const ORIGIN = 'generated:environment';
 
 // Shared azimuth rotation (used by the octahedral chart and procedural radiance bodies). The
 // cos/sin of the rotation angle are CPU-precomputed and shipped as u_envRotCS (a DERIVED
-// uniform — the GPU no longer takes a transcendental of a frame-constant angle per sample).
+// uniform — the GPU takes no transcendental of a frame-constant angle per sample).
 const ROTATE_BLOCK = {
     origin: 'generated:env-rotate',
     source: '// Azimuth rotation, cs = (cos a, sin a) shipped as u_envRotCS (negate .y for −a)\n'
@@ -48,7 +48,7 @@ function rotCsUniform(rotation: number): PlannedUniform {
     };
 }
 
-/** T5 variant table suffix: which registered CDF pair this program samples. */
+/** Variant table suffix: which registered CDF pair this program samples. */
 export function envVariantSuffix(chart: string, compensation: boolean): string {
     return (chart === 'octahedral' ? '_oct' : '') + (compensation ? '_comp' : '');
 }
@@ -65,7 +65,7 @@ function sizeParamPath(chart: string): string {
     return chart === 'octahedral' ? 'env.sizeOct' : 'env.size';
 }
 
-// Constant env, samplable (D6 opt-in): uniform-sphere sampling, pdf = 1/(4π) exactly.
+// Constant env, samplable (opt-in): uniform-sphere sampling, pdf = 1/(4π) exactly.
 // The cheap path to the miss-MIS bookkeeping witnesses — no textures anywhere.
 // The pdf query is a separate generated block: its only readers are the MIS sites
 // (environmentPdf decision); the sampler carries its own ls.pdf inline.
@@ -73,7 +73,7 @@ const CONSTANT_PDF = `float environment_pdf(Direction dir) {
     return 1.0 / (4.0 * PI);
 }`;
 // The color is a SCENE_VALUE — `colorExpr` is its baked literal (constant) or `u_` name (driven).
-const constantSampler = (colorExpr: string) => `// Constant environment as a light (uniform sphere, T3)
+const constantSampler = (colorExpr: string) => `// Constant environment as a light (uniform sphere)
 LightSample environment_sample(Point p, vec2 xi, Wavelengths wl) {
     LightSample ls;
     float z = 1.0 - 2.0 * xi.x;
@@ -88,7 +88,7 @@ LightSample environment_sample(Point p, vec2 xi, Wavelengths wl) {
     return ls;
 }`;
 
-/** T4 seams: every env kind provides the radiance body; samplable envs add the §6.1 pair.
+/** Seams: every env kind provides the radiance body; samplable envs add the §6.1 pair.
  *  The pdf query: 'generated' = emitted iff the environmentPdf decision (constant env),
  *  'component' = it rides inside sampler_cdf.glsl regardless (wholesale inclusion) so the
  *  provide is declared component-scoped for the seam-unused check. */
@@ -111,7 +111,7 @@ function envProvides(samplable: boolean, pdf: 'none' | 'generated' | 'component'
 export function contributeEnvironment(plan: RenderPlan, _bag: DiagnosticBag): FeatureContribution {
     const env = plan.program.environment;
 
-    // The samplable decision is Planner-resolved (T2: single source of truth for lighting,
+    // The samplable decision is Planner-resolved (single source of truth for lighting,
     // transport, and this feature — they must agree or the estimators diverge).
     const samplable = plan.program.environmentSamplable;
     /** The sky's radiance, whatever its form: its spectrum times the intensity, L = k·K(θ). */
@@ -119,9 +119,9 @@ export function contributeEnvironment(plan: RenderPlan, _bag: DiagnosticBag): Fe
         `${emitSpectrum(value, SETTING_ROLES.sky, { wl: 'wl', color: plan.program.measurement.color })} * u_envIntensity`;
 
     if (env.type === 'constant') {
-        const intensity = env.intensity;   // C2: plan-resolved, no re-defaulting
+        const intensity = env.intensity;   // plan-resolved, no re-defaulting
         // Sky color is a SCENE_VALUE (Model B): a constant bakes inline, a {param} becomes a
-        // path-named uniform. Intensity is an always-live control (the owner-pinned exception),
+        // path-named uniform. Intensity is an always-live control (an exception to Model B),
         // under the SAME reserved `env.` path + u_envIntensity name as every other env kind.
         const colorExpr = skyRadiance(env.color as ParamValue);
         const uniforms: PlannedUniform[] = [
@@ -130,7 +130,7 @@ export function contributeEnvironment(plan: RenderPlan, _bag: DiagnosticBag): Fe
         const parameters: Record<string, ParameterMetadata> = {
             'env.intensity': { type: 'float', default: intensity, range: [0, 5], name: 'Sky intensity', group: 'Environment', triggersReset: true },
         };
-        mintValueUniform(env.color as ParamValue, 'vec3', 'color', uniforms, parameters, new Set(), true, plan.program.measurement.color, SETTING_ROLES.sky);   // no-op if constant; sky radiance is HDR (E2)
+        mintValueUniform(env.color as ParamValue, 'vec3', 'color', uniforms, parameters, new Set(), true, plan.program.measurement.color, SETTING_ROLES.sky);   // no-op if constant; sky radiance is HDR
         const blocks = [{ origin: ORIGIN, source: radianceFn(`return ${colorExpr};`) }];
         if (samplable) blocks.push({ origin: 'generated:environment-sampler', source: constantSampler(colorExpr) });
         if (plan.program.environmentPdf) blocks.push({ origin: 'generated:environment-pdf', source: CONSTANT_PDF });
@@ -144,7 +144,7 @@ export function contributeEnvironment(plan: RenderPlan, _bag: DiagnosticBag): Fe
     }
 
     if (env.type === 'image') {
-        const intensity = env.intensity;   // C2: plan-resolved, no re-defaulting
+        const intensity = env.intensity;   // plan-resolved, no re-defaulting
         const rotation = env.rotation;
         const uniforms: PlannedUniform[] = [
             { name: 'u_envIntensity', type: 'float', parameterPath: 'env.intensity', default: intensity },
@@ -154,7 +154,7 @@ export function contributeEnvironment(plan: RenderPlan, _bag: DiagnosticBag): Fe
             'env.intensity': { type: 'float', default: intensity, range: [0, 5], name: 'Env intensity', group: 'Environment', triggersReset: true },
             'env.rotation': { type: 'float', default: rotation, range: [-Math.PI, Math.PI], name: 'Env rotation', group: 'Environment', triggersReset: true },
         };
-        // RADIANCE IS CHART-INDEPENDENT (D11: the integrand is held fixed across samplers):
+        // RADIANCE IS CHART-INDEPENDENT (the integrand is held fixed across samplers):
         // the map is equirect, so the lookup reads it through the equirect mapping (equirect_uv)
         // whichever chart the sampler uses — the swappable env_chart_* seam belongs to the
         // SAMPLER below. The equirect chart needs the same file; it is included once, first.
@@ -191,10 +191,10 @@ export function contributeEnvironment(plan: RenderPlan, _bag: DiagnosticBag): Fe
     }
 
     if (env.type === 'procedural') {
-        // T4: the formula IS the radiance (direct-eval — sharp, resolution-free, D7); the
+        // The formula IS the radiance (direct-eval — sharp, resolution-free); the
         // baked table exists only as CPU CDF food. No radiance texture at all: the sampler's
-        // radiance is environment_radiance(ls.wi, wl) by the T4 unification.
-        const intensity = env.intensity;   // C2: plan-resolved, no re-defaulting
+        // radiance is environment_radiance(ls.wi, wl).
+        const intensity = env.intensity;   // plan-resolved, no re-defaulting
         const rotation = env.rotation;
         // u_envRotation (the additive angle) is minted below ONLY for the equirect chart; the
         // radiance body + octahedral chart use the shipped cos/sin (u_envRotCS). The env.rotation

@@ -56,7 +56,7 @@ export const bottleDescriptor: PrimitiveDescriptor = {
         },
     },
     similarityClosed: false,   // canonical +Y axis: no row absorbs a rotation
-    // Coupled rules the separable row constraints cannot state (C5 / the validateValues
+    // Coupled rules the separable row constraints cannot state (the validateValues
     // slot): the fillet is inset from both extents (bottle.glsl's convention), the wall
     // must fit inside the neck, and the neck must be the narrower of the two.
     validateValues(v) {

@@ -1,5 +1,5 @@
 // compiler/generate/values.ts
-// THE ONE PLACE the SCENE_VALUE constant/driven split is decided (Model B, owner-locked Jul 18 2026).
+// THE ONE PLACE the SCENE_VALUE constant/driven split is decided (Model B).
 //
 //   CONSTANT value  → baked inline as a literal.
 //   DRIVEN {param}  → a `u_`-prefixed uniform read. The `u_` prefix is the "this is LIVE"
@@ -91,7 +91,7 @@ export function mintValueUniform(
     uniforms: PlannedUniform[],
     parameters: Record<string, ParameterMetadata>,
     seen: Set<string>,
-    /** E2: radiometric-magnitude marker — callers pass true for emission/σ/ε-class
+    /** Radiometric-magnitude marker — callers pass true for emission/σ/ε-class
      *  quantities so the panel renders chroma × intensity, never an LDR swatch. */
     hdr = false,
     color: 'rgb' | 'spectral' = 'rgb',

@@ -1,5 +1,5 @@
-// app/utils/packWorker.ts — the instance-pack WORKER entry (fable-instance-clouds §8
-// stage 2): runs packInstanceBatch (world boxes + binned SAH + placement records) off
+// app/utils/packWorker.ts — the instance-pack WORKER entry (fable-instance-clouds §8):
+// runs packInstanceBatch (world boxes + binned SAH + placement records) off
 // the main thread so a 1M-instance TLAS build never freezes the page. App-side
 // orchestration ONLY — the sync core stays in components/ (pure, vitest-tested); this
 // file is plumbing, exactly the env-bake precedent.
@@ -19,7 +19,7 @@ export interface PackRequest {
     localBox: AABB;
     placements: Similarity[] | PackedPlacements;
     attrs?: AttributeRowSpec[];
-    /** Present iff the batch's tier is 'params' (impl-plan-placement-fold stage 3). */
+    /** Present iff the batch's tier is 'params' (impl-plan-placement-fold). */
     paramsRecord?: ParamsRecordSpec;
     /** Build the CWBVH too — only when some renderer on the scene reads it. */
     buildCwbvh: boolean;

@@ -68,12 +68,12 @@ export interface CameraDerived {
 }
 
 export interface CameraModelDescriptor {
-    /** Registry key (D2: the OPEN door — no union to edit; the registry gatekeeps). */
+    /** Registry key (the OPEN door — no union to edit; the registry gatekeeps). */
     type: string;
     /** Per space: `Ray camera_generateRay(vec2 film, vec2 xiLens, Wavelengths wl)`. */
     glsl: SpaceBodies;
-    /** The model's AUTHORED strategy fields beyond `type`/pose (D2: the validation the
-     *  old typed union used to do, now schema-shaped like the lights' — unknown-key /
+    /** The model's AUTHORED strategy fields beyond `type`/pose (validation
+     *  schema-shaped like the lights' — unknown-key /
      *  required / shape / constraint via the Validator's generic loop, defaults
      *  framework-applied). 'enum' rows carry their legal `values`. */
     authoredParams?: AuthoredCameraParamSpec[];
@@ -94,7 +94,7 @@ export interface CameraModelDescriptor {
     defines?(cam: CameraDesc): Record<string, string>;
 }
 
-/** A camera authored-field row (D2) — the lights' AuthoredParamSpec grammar plus two
+/** A camera authored-field row — the lights' AuthoredParamSpec grammar plus two
  *  camera-specific shapes: 'enum' for structural selectors (fisheye's projection) and
  *  'value-number' for the perspective fov (a finite number OR a `{param}` slider
  *  spelling carrying path/range — the one load-bearing Value<> camera field).

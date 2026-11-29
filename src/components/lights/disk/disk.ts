@@ -26,7 +26,7 @@ export const diskLightDescriptor: LightKindDescriptor = {
     },
     delta: false,
     // Authored input (besides kind/emission): position → row `center`; optional normal.
-    // The normal's default lives ON THE ROW (D1) — applied once by the framework, so
+    // The normal's default lives ON THE ROW — applied once by the framework, so
     // toValues and region.parameters below read a plain value and cannot disagree.
     authoredParams: [
         { name: 'position', shape: 'vec3', required: true, kind: 'point' },
@@ -44,14 +44,14 @@ export const diskLightDescriptor: LightKindDescriptor = {
         const r = v.radius as number;
         return Math.max(1e-8, Math.PI * Math.PI * r * r * radiantScalar(v.radiance as number[]));
     },
-    // Desugar (A3): hittable — a backing disk region + the registry entry from the
+    // Desugar: hittable — a backing disk region + the registry entry from the
     // SAME authored fields. The region's raw normal is canonicalized by the framework
     // (canonicalizePrimitiveParameters at the desugar site) through the SAME unitVec3
     // this toValues applies — bit-identical by construction.
     toValues: (a, product) => ({
         center: a.position as number[],
         radius: a.radius as number,
-        normal: unitVec3(a.normal as number[]),   // row default pre-applied (D1)
+        normal: unitVec3(a.normal as number[]),   // row default pre-applied
         radiance: product,
     }),
     region: {
@@ -59,11 +59,11 @@ export const diskLightDescriptor: LightKindDescriptor = {
         parameters: (a) => ({
             center: a.position as number[],
             radius: a.radius as number,
-            normal: a.normal as number[],         // row default pre-applied (D1)
+            normal: a.normal as number[],         // row default pre-applied
         }),
     },
     valuesFromRegion: (p, Le) => ({ center: p.center, radius: p.radius, normal: p.normal, radiance: Le }),
-    // No validateAuthored: every rule is separable and lives on the rows (D1).
+    // No validateAuthored: every rule is separable and lives on the rows.
     // Light-tree leaf box (fable-light-bvh §5): center ± r (conservative — ignores the
     // orientation's slab-thinning, like the tree ignores the cone).
     treeBounds(v) {

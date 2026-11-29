@@ -42,8 +42,8 @@ export function unionDataReads(reads: readonly DataReads[]): DataReads {
 }
 
 /** Does material `name` read Hit.uv? — i.e. is it a PROCEDURAL material: the checker model
- *  (readsUv capability) OR any material carrying a GLSL formula (fable-imagery P2 expression
- *  materials). COARSE by choice (owner Jul 21): a formula reading only `p` counts too, matching
+ *  (readsUv capability) OR any material carrying a GLSL formula (expression
+ *  materials). COARSE by choice: a formula reading only `p` counts too, matching
  *  the materialsReadUv gate — correctness-safe, slightly over-eager. THE ONE "reads uv" notion,
  *  shared by the chart-EMISSION gate (materialsReadUv) and the rotation-tracking gate
  *  (keepsLocalFrame), so a uv-formula on a ROTATED shape can never silently fall back to an
@@ -62,7 +62,7 @@ export function materialHasExpression(name: string, scene: SceneDescription): bo
     return mat !== undefined && Object.values(mat).some(isGlslExpression);
 }
 
-/** A PATTERNED + rotated analytic shape keeps its own LOCAL frame (fable-imagery P1b): its
+/** A PATTERNED + rotated analytic shape keeps its own LOCAL frame (fable-imagery): its
  *  material reads Hit.uv and it carries a constant rotation, so it is NOT folded (the chart needs
  *  the frame the fold would dissolve). Like a driven object it therefore cannot be TABLED
  *  (records assume folded params) and stays in the unrolled wrapper arm. THE ONE predicate both
@@ -95,7 +95,7 @@ export interface SceneTable {
     solidCount: number;
     /** Primitive kind → the record header's kind code (registry order over present kinds). */
     kindCodes: Map<string, number>;
-    /** Boxed-SDF table objects (fable-sdf-accel T2), record slots AFTER the analytic
+    /** Boxed-SDF table objects (fable-sdf-accel), record slots AFTER the analytic
      *  block in the same region (slot = analytic.length + i). Rotation is ALLOWED here
      *  (the record's rigid tail carries it — unlike the analytic arm, whose folded
      *  record cannot). */
@@ -109,8 +109,8 @@ export interface SceneDataTenants {
     tenants: DataTenants;
     /** Geometry-slot index per BATCH ordinal (null = analytic/SDF prototype, no slot). */
     batchGeometrySlot: Array<number | null>;
-    /** Placement-record tier per BATCH ordinal (impl-plan-placement-fold stage 3 — the
-     *  §6.1 stride amendment): 'params' = 1-texel folded-parameters record (world-space
+    /** Placement-record tier per BATCH ordinal (impl-plan-placement-fold, the
+     *  §6.1 stride): 'params' = 1-texel folded-parameters record (world-space
      *  intersect, no conjugation), 'frame' = the 2-texel rigid record. THE ONE tier
      *  truth — Planner (prototype decision + ledger stride) and App (record packing)
      *  both read this array, so stride and payload cannot drift. */
@@ -130,7 +130,7 @@ export interface SceneDataTenants {
  *  never change the compiled stride. */
 export function batchPlacementRecordOf(b: InstancedObject, scene: SceneDescription): 'frame' | 'params' {
     if (isMeshObject(b.prototype) || b.placementRecord === 'frame') return 'frame';
-    // A MARCHED prototype (impl-plan-sdf-as-shape T7) conjugates the ray into its own
+    // A MARCHED prototype (impl-plan-sdf-as-shape) conjugates the ray into its own
     // frame — the bound test and the march both live there — so it takes the frame tier.
     if (resolveBackend(b.prototype.type, b.prototype.backend) === 'sdf') return 'frame';
     if (paramsRecordFloats(b.prototype.type) === null) return 'frame';
@@ -269,12 +269,12 @@ export function lightRosterTreeEligible(roster: readonly LightRosterEntry[]): bo
     return roster.every((l) => LIGHT_KINDS[l.kind]?.treeBounds !== undefined);
 }
 
-/** Stage-2 batch light-eligibility — THE ONE predicate (fable-light-bvh §7), shared by
+/** Batch light-eligibility — THE ONE predicate (fable-light-bvh §7), shared by
  *  the tenant counts, the Planner's decisions, the Validator's warnings, and the App
  *  pack: an instanced batch whose instances become individual tree lights. Analytic
  *  SPHERE prototype on the params tier (the record (center.xyz, r) IS the light row)
  *  with a constant nonzero emissive material that hasn't opted out. Blackbody folds
- *  before the C3 predicate, mirroring the sampleAsLight route. */
+ *  before the constant-nonzero-emission predicate, mirroring the sampleAsLight route. */
 export function batchLightEligible(b: InstancedObject, scene: SceneDescription): boolean {
     if (isMeshObject(b.prototype) || b.prototype.type !== 'sphere') return false;
     if (batchPlacementRecordOf(b, scene) !== 'params') return false;
@@ -282,7 +282,7 @@ export function batchLightEligible(b: InstancedObject, scene: SceneDescription):
     if (mat === undefined || mat.sampleAsLight === false) return false;
     // PER-INSTANCE emission (fable-light-bvh §7.1): an emission attribute on the batch
     // makes every instance an individually-colored light — the tree's per-instance Φ
-    // is exactly the selection structure the old attribute deferral was waiting for.
+    // is exactly the selection structure per-instance emission needs.
     if (b.attributes !== undefined && EMISSION_KEY in b.attributes
         && (MATERIAL_MODELS[mat.model ?? '']?.properties ?? []).some((f) => f.source === EMISSION_KEY && f.storage === 'field')) {
         return true;
@@ -388,7 +388,7 @@ export function dataTenantsOf(scene: SceneDescription, reads: DataReads): SceneD
         if (resolveBackend(o.type, o.backend) !== 'analytic') return;
         const d = PRIMITIVES[o.type];
         if (!primitiveIsBounded(o.type)) return;   // unbounded (plane) → residual (derived bounds count — primitiveIsBounded)
-        // A NON-closed analytic shape (box/cylinder — placement-fold stage 4) tables
+        // A NON-closed analytic shape (box/cylinder) tables
         // only under IDENTITY rotation: the analytic record is FOLDED params, and the
         // fold cannot absorb R (foldPlacementIntoParameters throws on rotated
         // non-closed). Rotated ones stay in the residual rigid arm — their tabled
@@ -402,7 +402,7 @@ export function dataTenantsOf(scene: SceneDescription, reads: DataReads): SceneD
     for (const t of Object.keys(PRIMITIVES)) {
         if (analytic.some((a) => a.type === t)) kindCodes.set(t, kindCodes.size);
     }
-    // ── Boxed-SDF leaves (fable-sdf-accel / impl-plan-sdf-accel T2): eligible =
+    // ── Boxed-SDF leaves (fable-sdf-accel / impl-plan-sdf-accel): eligible =
     // bounded, CONSTANT-placement, frame-free SDF-backend objects — ROTATION allowed
     // (the record's §6.1 rigid tail carries it; the interval march conjugates once
     // per leaf). Driven/unbounded/frame-retained stay in the residual global marcher
@@ -423,7 +423,7 @@ export function dataTenantsOf(scene: SceneDescription, reads: DataReads): SceneD
         // The record's tail is RIGID (rotation + translation): a placement whose fold leaves
         // a SCALED residual (classifyPlacement's fallback — scene-local shapes with
         // direction/vector rows) cannot be expressed, so it stays on the global marcher,
-        // whose wrapper applies the scale. (Tabling it drew the object at 1/s size — Sep 25.)
+        // whose wrapper applies the scale. (Tabled, it would draw the object at 1/s size.)
         if (classifyPlacement(o.type, o.parameters, similarityFromTransform(o.transform)).residual.scale !== 1) return;
         sdfEligible.push({ sceneIndex: i, type: o.type, solid: d.thin !== true });
     });
@@ -459,7 +459,7 @@ export function dataTenantsOf(scene: SceneDescription, reads: DataReads): SceneD
         tenants: {
             meshes: geo, batches: batchTenants, meshLights,
             sceneTable: table !== null
-                // analyticTexels covers BOTH record families since T2 — analytic AND
+                // analyticTexels covers BOTH record families — analytic AND
                 // boxed-SDF entries share the region and the 5-texel stride.
                 ? { leafCount: table.leaves.length, analyticTexels: (table.analytic.length + table.sdf.length) * ANALYTIC_RECORD_TEXELS }
                 : null,

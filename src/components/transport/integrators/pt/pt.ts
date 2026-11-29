@@ -1,6 +1,6 @@
 // components/transport/integrators/pt.ts
 // The `pt` INTEGRATOR — the recursive path-tracing walk, emitted FUNCTION-SHAPED per
-// fable-transport-glsl-target.md (owner-approved July 2026): the walk reads as the
+// fable-transport-glsl-target.md: the walk reads as the
 // estimator's table of contents; technique math arrives from static .glsl files
 // (techniques/*.glsl); every decision is a small generated body (combiner, record,
 // roulette, PathState).
@@ -10,15 +10,13 @@
 // each event it calls the technique functions. A new integrator (one-shot, Whitted,
 // probe) is a new file here composing the same static functions with different rules.
 //
-// PINNED: single-emitter invariants are now single generated FUNCTIONS — kernel_record()
+// Single-emitter invariants are single generated FUNCTIONS — kernel_record()
 // (both sampling sites, owned by kernel.ts).
 //
-// roulette() USED TO BE one of those, covering the surface and medium sites together. It is
-// now TWO functions, deliberately (docs/fable-subsurface.md §6, owner-approved): a scattering
+// Roulette is TWO functions, deliberately (docs/fable-subsurface.md §6): a scattering
 // collision has a local, exactly-known survival probability that a surface event does not, so
-// the two sites no longer obey one rule and emitting one function would imply they do. The
-// invariant is not being weakened quietly — the two bodies share no arithmetic at all, so
-// there is no common expression left for them to drift out of.
+// the two sites do not obey one rule and emitting one function would imply they do. The two
+// bodies share no arithmetic at all, so there is no common expression for them to drift out of.
 //
 // The interior rule's probability is supplied by the GENERATED medium_survival() accessor
 // (compiler/generate/features/materials.ts), routed per medium by whether its arm settles
@@ -82,7 +80,7 @@ export function contributeTransport(program: ProgramDescription): FeatureContrib
         provides: [
             { name: 'transport_trace', signature: `Radiance transport_trace(${traceParams(program)})` },
             { name: 'light_query_surface', signature: 'LightQuery light_query_surface(int mat, Hit hit)' },
-            { name: 'light_query_medium', signature: 'LightQuery light_query_medium(Point p)' },
+            ...(usesMediumQuery(f) ? [{ name: 'light_query_medium', signature: 'LightQuery light_query_medium(Point p)' }] : []),
         ],
         requires: [...walkRequires(f, program), ...kernelRequires(f), ...lightRequires(f), ...equiangularRequires(f)],
     };
@@ -109,7 +107,14 @@ function walkRequires(f: Flags, p: ProgramDescription): string[] {
     // The generated light-query constructor's runtime arm (fable-rough-dielectric §3.3).
     if (f.twoSided) req.push('material_two_sided');
     if (f.perturbed) req.push('material_shading_frame');
+    if (f.deflecting) req.push('light_query_medium');   // the GRIN hand-off records its bend
     return req;
+}
+
+/** Whether anything calls light_query_medium: the phase-function kernel and medium NEE (both
+ *  only with scattering media) and the walk's GRIN hand-off. Without a caller it is not emitted. */
+function usesMediumQuery(f: Flags): boolean {
+    return f.scattering || f.deflecting;
 }
 
 // ============================================================================
@@ -137,9 +142,11 @@ function lightQueryFns(f: Flags): ShaderBlock {
             'LightQuery light_query_surface(int mat, Hit hit) {',
             `    return LightQuery(hit.p, hit.frame.n, ${sided});`,
             '}',
-            'LightQuery light_query_medium(Point p) {',
-            '    return LightQuery(p, Direction(0.0), false);   // no orientation at a medium event',
-            '}',
+            ...(usesMediumQuery(f) ? [
+                'LightQuery light_query_medium(Point p) {',
+                '    return LightQuery(p, Direction(0.0), false);   // no orientation at a medium event',
+                '}',
+            ] : []),
         ].join('\n'),
     };
 }
@@ -234,7 +241,7 @@ function roulette(f: Flags): ShaderBlock {
 // ============================================================================
 // Generated INTERIOR termination — the medium site's own rule (§7.2 as amended by
 // docs/fable-subsurface.md §6). Separate from roulette() on purpose; see the note
-// at the top of this file for why the shared emitter was split.
+// at the top of this file for why the two sites have separate rules.
 // ============================================================================
 
 function rouletteInterior(f: Flags): ShaderBlock {
@@ -248,8 +255,8 @@ function rouletteInterior(f: Flags): ShaderBlock {
             '// the volume arm just applied to the throughput. Multiplying the weight by that factor',
             '// and then surviving with probability EQUAL to it leaves the weight exactly unchanged',
             '// and ends the path at precisely the physical absorption rate. That is not a different',
-            '// estimator from the weighted one — it is the same estimator with the survival',
-            '// probability it should always have had, which is why this costs one function and no',
+            '// estimator from the weighted one — it is the same estimator with its exact survival',
+            '// probability, which is why this costs one function and no',
             '// change to any volume arm.',
             '//',
             '// TWO DELIBERATE ABSENCES vs roulette():',
@@ -262,15 +269,15 @@ function rouletteInterior(f: Flags): ShaderBlock {
             '//   eta_scale — it corrects an ACCUMULATED radiance compression across interfaces, and',
             '//     this metric is one event, so there is nothing accumulated to correct.',
             '//',
-            '// THE SURVIVAL COMES FROM THE MEDIUM, NOT FROM THE EVENT WEIGHT. An earlier version of',
-            '// this rule passed ms.weight, which LOOKS like the dimming factor but is a product:',
-            '// the single-scattering albedo (the part this rule is about) times the chromatic',
-            '// channel-selection MIS ratio, times — in the GRIN arm — an eta^2 radiance compression.',
-            '// Only the first factor is a probability. The consequence was not academic: for any',
-            '// medium with a CHROMATIC sigma_t the MIS ratio pushes the product above 1, the clamp',
-            '// bound at exactly 1, and the rule did nothing at all — in precisely the dense chromatic',
-            '// media (skin, marble) that motivated it. medium_survival() answers sigma_s/sigma_t per',
-            '// channel, so THERE IS NO CLAMP HERE, and its absence is the proof the quantity is right.',
+            '// THE SURVIVAL COMES FROM THE MEDIUM, NOT FROM THE EVENT WEIGHT. ms.weight LOOKS like',
+            '// the dimming factor but is a product: the single-scattering albedo (the part this',
+            '// rule is about) times the chromatic channel-selection MIS ratio, times — in the GRIN',
+            '// arm — an eta^2 radiance compression. Only the first factor is a probability: for any',
+            '// medium with a CHROMATIC sigma_t the MIS ratio pushes the product above 1, a clamp',
+            '// would bind at exactly 1, and the rule would do nothing — in precisely the dense',
+            '// chromatic media (skin, marble) it is for. medium_survival() answers sigma_s/sigma_t',
+            '// per channel, so THERE IS NO CLAMP HERE: the survival is a probability by',
+            '// construction.',
             'bool roulette_interior(inout PathState s, int bounce, Spectrum survival) {',
             `    if (bounce < ${f.rr!.startDepth}) return true;`,
             '    // The BRIGHTEST channel, not the mean: never end a path that still carries a bright',

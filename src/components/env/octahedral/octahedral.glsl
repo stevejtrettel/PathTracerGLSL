@@ -1,4 +1,4 @@
-// Equal-area octahedral environment CHART (env-as-light T5, plan D11) — pbrt-v4's
+// Equal-area octahedral environment CHART — pbrt-v4's
 // ImageInfiniteLight mapping (Clarberg 2008), Y-up. Drop-in replacement for the equirect
 // chart behind the same names: env_chart_uv / env_chart_dir / env_texel_dOmega — modulo
 // the rotation rail: this chart rotates via env_rotate_cs/u_envRotCS (CPU-derived cos/sin),

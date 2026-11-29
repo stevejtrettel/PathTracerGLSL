@@ -8,7 +8,7 @@
 // generator emits. It is also the first shape whose march bound is a DIFFERENT primitive
 // (a cylinder of radius R+r and half-height r — see torus.ts), which is the interesting
 // half: the marched arm only ever runs inside that cylinder's ray interval.
-// Provides (struct + march/normal GENERATED — A1, fable-sdf-contract §4): torus_sdf(), torus_uv().
+// Provides (struct + march/normal GENERATED — fable-sdf-contract §4): torus_sdf(), torus_uv().
 
 // Exact signed distance: the distance in the (radial, axial) half-plane from the tube's
 // circular cross-section — the standard revolution form, correct sign, never overestimating.

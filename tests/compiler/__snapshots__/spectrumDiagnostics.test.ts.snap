@@ -149,9 +149,7 @@ exports[`spectrum diagnostics > albedo 1.5 1`] = `
 {
   "rgb": {
     "compile": {
-      "warnings": [
-        "Feature 'transport' provides seam 'light_query_medium' but nothing requires it — dead generated code (gate its emission on the Planner decision that links it)",
-      ],
+      "warnings": [],
     },
     "validator": {
       "errors": [],
@@ -964,9 +962,7 @@ exports[`spectrum diagnostics > conductor eta as a number and k as a scalar slid
 {
   "rgb": {
     "compile": {
-      "warnings": [
-        "Feature 'transport' provides seam 'light_query_medium' but nothing requires it — dead generated code (gate its emission on the Planner decision that links it)",
-      ],
+      "warnings": [],
     },
     "validator": {
       "errors": [],
@@ -975,9 +971,7 @@ exports[`spectrum diagnostics > conductor eta as a number and k as a scalar slid
   },
   "spectral": {
     "compile": {
-      "warnings": [
-        "Feature 'transport' provides seam 'light_query_medium' but nothing requires it — dead generated code (gate its emission on the Planner decision that links it)",
-      ],
+      "warnings": [],
     },
     "validator": {
       "errors": [],
@@ -991,9 +985,7 @@ exports[`spectrum diagnostics > conductor eta as an RGB triple 1`] = `
 {
   "rgb": {
     "compile": {
-      "warnings": [
-        "Feature 'transport' provides seam 'light_query_medium' but nothing requires it — dead generated code (gate its emission on the Planner decision that links it)",
-      ],
+      "warnings": [],
     },
     "validator": {
       "errors": [],
@@ -1168,9 +1160,7 @@ exports[`spectrum diagnostics > expression as ggx roughness 1`] = `
 {
   "rgb": {
     "compile": {
-      "warnings": [
-        "Feature 'transport' provides seam 'light_query_medium' but nothing requires it — dead generated code (gate its emission on the Planner decision that links it)",
-      ],
+      "warnings": [],
     },
     "validator": {
       "errors": [],
@@ -1179,9 +1169,7 @@ exports[`spectrum diagnostics > expression as ggx roughness 1`] = `
   },
   "spectral": {
     "compile": {
-      "warnings": [
-        "Feature 'transport' provides seam 'light_query_medium' but nothing requires it — dead generated code (gate its emission on the Planner decision that links it)",
-      ],
+      "warnings": [],
     },
     "validator": {
       "errors": [],
@@ -1399,7 +1387,6 @@ exports[`spectrum diagnostics > gaussian outside the RGB gamut 1`] = `
   "rgb": {
     "compile": {
       "warnings": [
-        "Feature 'transport' provides seam 'light_query_medium' but nothing requires it — dead generated code (gate its emission on the Planner decision that links it)",
         "Material 'm': albedo: its RGB stand-in (-0.204, 0.651, 0.018) lies outside [0, 1]; RGB renders clip it, spectral renders are exact",
       ],
     },
@@ -1412,9 +1399,7 @@ exports[`spectrum diagnostics > gaussian outside the RGB gamut 1`] = `
   },
   "spectral": {
     "compile": {
-      "warnings": [
-        "Feature 'transport' provides seam 'light_query_medium' but nothing requires it — dead generated code (gate its emission on the Planner decision that links it)",
-      ],
+      "warnings": [],
     },
     "validator": {
       "errors": [],
@@ -1660,9 +1645,7 @@ exports[`spectrum diagnostics > measured gold conductor 1`] = `
 {
   "rgb": {
     "compile": {
-      "warnings": [
-        "Feature 'transport' provides seam 'light_query_medium' but nothing requires it — dead generated code (gate its emission on the Planner decision that links it)",
-      ],
+      "warnings": [],
     },
     "validator": {
       "errors": [],
@@ -1671,9 +1654,7 @@ exports[`spectrum diagnostics > measured gold conductor 1`] = `
   },
   "spectral": {
     "compile": {
-      "warnings": [
-        "Feature 'transport' provides seam 'light_query_medium' but nothing requires it — dead generated code (gate its emission on the Planner decision that links it)",
-      ],
+      "warnings": [],
     },
     "validator": {
       "errors": [],
@@ -1717,7 +1698,6 @@ exports[`spectrum diagnostics > measured out-of-gamut patch as albedo 1`] = `
   "rgb": {
     "compile": {
       "warnings": [
-        "Feature 'transport' provides seam 'light_query_medium' but nothing requires it — dead generated code (gate its emission on the Planner decision that links it)",
         "Material 'm': albedo: its RGB stand-in (-0.028, 0.249, 0.383) lies outside [0, 1]; RGB renders clip it, spectral renders are exact",
       ],
     },
@@ -1730,9 +1710,7 @@ exports[`spectrum diagnostics > measured out-of-gamut patch as albedo 1`] = `
   },
   "spectral": {
     "compile": {
-      "warnings": [
-        "Feature 'transport' provides seam 'light_query_medium' but nothing requires it — dead generated code (gate its emission on the Planner decision that links it)",
-      ],
+      "warnings": [],
     },
     "validator": {
       "errors": [],
@@ -1746,9 +1724,7 @@ exports[`spectrum diagnostics > measured patch as albedo, illuminant as light an
 {
   "rgb": {
     "compile": {
-      "warnings": [
-        "Feature 'transport' provides seam 'light_query_medium' but nothing requires it — dead generated code (gate its emission on the Planner decision that links it)",
-      ],
+      "warnings": [],
     },
     "validator": {
       "errors": [],
@@ -1757,9 +1733,7 @@ exports[`spectrum diagnostics > measured patch as albedo, illuminant as light an
   },
   "spectral": {
     "compile": {
-      "warnings": [
-        "Feature 'transport' provides seam 'light_query_medium' but nothing requires it — dead generated code (gate its emission on the Planner decision that links it)",
-      ],
+      "warnings": [],
     },
     "validator": {
       "errors": [],

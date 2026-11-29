@@ -1,8 +1,7 @@
-// Soft-beam descriptor — co-located with softbeam.glsl (fable-emitter-profiles.md v0:
-// the finite-divergence laser as a standalone hittable kind; the profile AXIS stays a
-// future possibility). Authored as {position (aperture center), direction (propagation
+// Soft-beam descriptor — co-located with softbeam.glsl (fable-emitter-profiles.md:
+// the finite-divergence laser as a standalone hittable kind). Authored as {position (aperture center), direction (propagation
 // = the one-sided normal), radius, divergence (cone half-angle, radians), emission}.
-// `emission` authors Le — the B2 area-kind word (in-cone radiance); the aperture
+// `emission` authors Le — the area-kind word (in-cone radiance); the aperture
 // irradiance is E = Le·π·sin²δ, so δ → 0 at fixed E is the delta `beam` kind's limit.
 // Validator pins divergence ∈ (0, π/2): δ = 0 is the delta beam's job — no silent
 // kind-crossing at the limit.

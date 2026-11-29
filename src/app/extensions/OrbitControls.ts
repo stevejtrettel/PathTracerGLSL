@@ -211,7 +211,7 @@ export class OrbitControls implements Extension {
         if (!this.app || !this.bus) return;
 
         const newPos = this.sphericalToCartesian();
-        // E3: ONE batched write → one onChange → one accumulation reset per input tick
+        // ONE batched write → one onChange → one accumulation reset per input tick
         // (two setParameter calls reset twice — buffer clear + salt bump, per mouse-move).
         this.app.setParameters({ 'camera.position': newPos, 'camera.target': this.target });
         this.bus.emit(AppEvents.CAMERA_MOVED, { position: newPos, target: this.target });

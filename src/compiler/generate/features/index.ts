@@ -24,8 +24,8 @@ export type { MergedContributions } from './merge.js';
  * Collect every feature's contribution to the main (pathtracer) shader, IN ORDER.
  *
  * The array order is the fragment-shader section order (core → intersection →
- * materials → lighting → camera → environment → aov → transport → accumulation). Since T4,
- * cross-feature declaration order is NOT load-bearing: the generated interface header
+ * materials → lighting → camera → environment → aov → transport → accumulation).
+ * Cross-feature declaration order is NOT load-bearing: the generated interface header
  * (spliced after core, whose structs the prototypes need) forward-declares every
  * provided seam, and merge validates every `requires` against the provides. Definition
  * order still follows this array; only declarations are order-free.
@@ -51,7 +51,7 @@ export function collectFeatures(plan: RenderPlan, bag: DiagnosticBag): MergedCon
 }
 
 /**
- * The generated interface header (T4): one forward declaration per provided seam,
+ * The generated interface header: one forward declaration per provided seam,
  * grouped by feature. Doubles as the emitted program's table of contents — the dump
  * opens with exactly the contract surface THIS program links (nothing else exists).
  */

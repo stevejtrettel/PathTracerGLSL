@@ -145,6 +145,7 @@ export const SEIFERT_WEBER: QuotientDescriptor = {
     constants: swConstantsGLSL,
     ambientFog: false,
     ballInside: swBallInside,
+    dirichletAtOrigin: true,
     reduceCamera: (point, vectors) => {
         const r = swReduce(point, vectors);
         return { point: r.point, vectors: r.vectors };

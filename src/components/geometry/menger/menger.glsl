@@ -10,7 +10,7 @@
 // raises the field, so the sponge never leaves its cube and `marchBound` is that cube
 // exactly (menger.ts). The reference library bounded it with a sphere of radius 1.9·size
 // — 6× the volume, all of it empty corner.
-// Provides (struct + march/normal GENERATED — A1, fable-sdf-contract §4): menger_sdf().
+// Provides (struct + march/normal GENERATED — fable-sdf-contract §4): menger_sdf().
 
 // The cheap max-form box the sponge's own iteration is tuned around (file-private).
 // NOT box_sdf: that one is exact, this one underestimates outside the box — legal under

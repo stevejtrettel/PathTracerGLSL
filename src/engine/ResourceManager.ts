@@ -213,7 +213,7 @@ export class ResourceManager {
         for (const resources of this.renderers.values()) {
             for (const resource of resources.values()) {
                 // Fixed-size framebuffers (config.size) are data targets, not display
-                // geometry — exempt from canvas resize (contract extension, T4).
+                // geometry — exempt from canvas resize.
                 if (resource.config.type !== 'screen' && resource.config.size === undefined) {
                     this._resizeTextures(resource);
                 }
@@ -224,8 +224,8 @@ export class ResourceManager {
     }
 
     /**
-     * Pixel dimensions of a buffer's render target: config.size for fixed-size buffers
-     * (T4 contract extension), canvas size otherwise (including 'screen').
+     * Pixel dimensions of a buffer's render target: config.size for fixed-size buffers,
+     * canvas size otherwise (including 'screen').
      */
     getBufferSize(bufferId: string): [number, number] {
         const { baseId } = this._parseId(bufferId);

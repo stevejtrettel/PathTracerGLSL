@@ -84,8 +84,8 @@ class ParameterStore {
     // Restore parameters from session (suppresses individual change notifications). Keys the
     // session does not carry are REMOVED, and the batch reports them with newValue undefined,
     // so listeners (the engine) drop them back to their compiled defaults — otherwise a value
-    // set after the session was saved stayed live on the GPU while the store, the panel and
-    // the export stamp all said "default" (Sep 25 audit).
+    // set after the session was saved would stay live on the GPU while the store, the panel
+    // and the export stamp all say "default".
     restore(params: Record<string, any>): void {
         const oldOnChange = this._onChange;
         this._onChange = null;

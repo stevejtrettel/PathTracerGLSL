@@ -24,7 +24,7 @@ export function lightBlocks(f: Flags): ShaderBlock[] {
     return blocks;
 }
 
-/** The seams T2's emitted code calls under these flags. */
+/** The seams the light technique's emitted code calls under these flags. */
 export function lightRequires(f: Flags): string[] {
     if (!f.nee) return [];
     const req = ['lighting_sample', 'light_query_surface', 'shadow_transmittance', 'material_has_nondelta_lobes', 'interaction_surface_eval'];

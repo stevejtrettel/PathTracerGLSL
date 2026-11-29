@@ -2,7 +2,7 @@
 // The struct is the shape's record (house convention — MaterialProperties/MediumProperties
 // pattern); call sites construct it from compile-time literals (constant placement) or
 // s-scaled expressions (driven rigid frame, fable-transforms §6.1).
-// Provides (struct GENERATED from descriptor rows — A1): sphere_sdf() (signed distance — also the analytic backend's
+// Provides (struct GENERATED from descriptor rows): sphere_sdf() (signed distance — also the analytic backend's
 // containment query), sphere_intersect() (closed-form intersection), sphere_normal().
 
 float sphere_sdf(vec3 p, Sphere sp) {
@@ -15,8 +15,8 @@ float sphere_sdf(vec3 p, Sphere sp) {
 // near root as c/q instead of −b − √disc. b² − c subtracts two numbers of size |oc|², so for a
 // sphere small against its distance it keeps few bits of r²: in f32 emulation at r/|oc| = 1e-3
 // (an instance-cloud sphere seen from across the cloud) 1.6% of rays aimed near the sphere got
-// the wrong hit/miss answer and hit points moved by up to 27% of r; at 2.5e-4, 36% (Sep 25
-// 2026 audit). The perpendicular form loses only relative precision in |oc − b·d| ≈ r.
+// the wrong hit/miss answer and hit points moved by up to 27% of r; at 2.5e-4, 36%.
+// The perpendicular form loses only relative precision in |oc − b·d| ≈ r.
 // q takes the sign that avoids cancellation; q = 0 only for a tangent ray through the origin.
 
 // Nearest intersection strictly ahead of the ray (t > 0). direction is unit → a = 1.
@@ -24,7 +24,7 @@ float sphere_sdf(vec3 p, Sphere sp) {
 // The floor is 0, not an epsilon: self-intersection escape is OWNED by ray_spawn's
 // provenance offset (hit.eps — impl-plan-epsilon-discipline), under which a spawned
 // origin's re-root is strictly behind the ray, so a floor here would only delete real
-// shallow hits (the measured slab-albedo J2 leak).
+// shallow hits (a measured leak in the slab albedo).
 bool sphere_intersect(Ray ray, Sphere sp, out float t) {
     vec3 oc = ray.origin - sp.center;
     float b = dot(oc, ray.direction);
@@ -37,10 +37,10 @@ bool sphere_intersect(Ray ray, Sphere sp, out float t) {
     float ta = q, tb = c / q;
     // Root selection by the INSIDE test (c < 0), never by a t-threshold: an outside origin
     // near the surface must NOT fall through to the far root — that skips the entry
-    // interface and fakes an exit from a region the ray never entered (review finding).
+    // interface and fakes an exit from a region the ray never entered.
     // The sign of c is trustworthy for spawned origins: the fp-relative offset (≥256 ulps
     // of |p|) exceeds the discriminant's rounding noise (a few ulps) by ~2 orders — the
-    // margin the six-agent audit derived; shrink FP_UNCERTAINTY_REL and re-derive.
+    // derived margin; shrink FP_UNCERTAINTY_REL and re-derive.
     t = (c < 0.0) ? max(ta, tb) : min(ta, tb);
     return (t > 0.0);
 }
@@ -50,7 +50,7 @@ vec3 sphere_normal(vec3 p, Sphere sp) {
     return normalize(p - sp.center);
 }
 
-// The INTERVAL form (impl-plan-sdf-as-shape T2) — entry and exit, not the nearest
+// The INTERVAL form — entry and exit, not the nearest
 // root: this is what a shape declaring `marchBound` hands its marched intersect, and
 // what a shape bounded BY a sphere gets. Entry is clamped to 0 (an origin inside the
 // sphere enters at once); false = the ray misses entirely. Deliberately a sibling of
@@ -78,8 +78,8 @@ bool sphere_interval(Ray ray, Sphere sp, out float t0, out float t1) {
 // §4 (emitSdfIntersect/emitSdfNormal in geometry/index.ts carry the rules).
 
 // Surface parameterization — the (θ,φ) equirectangular chart from the outward direction.
-// u = longitude ∈ [0,1), v = latitude (v=0 at the +y pole). AXIS-ALIGNED (fable-imagery P1
-// §7.2 v1): the analytic fold dissolves a sphere's rotation (a sphere IS rotation-invariant),
+// u = longitude ∈ [0,1), v = latitude (v=0 at the +y pole). AXIS-ALIGNED (fable-imagery
+// §7.2): the analytic fold dissolves a sphere's rotation (a sphere IS rotation-invariant),
 // so this chart has no authored orientation to inherit — a chart-frame carry is the deferred fix.
 vec2 sphere_uv(vec3 p, Sphere sp) {
     vec3 d = normalize(p - sp.center);

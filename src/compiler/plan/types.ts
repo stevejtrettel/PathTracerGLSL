@@ -2,10 +2,9 @@
 
 import type { MaterialModel, Vec3, GlslExpression, FramebufferFormat, ValueParam, SpectrumValue, BlackbodyValue, NamedSpectrumValue, SpectralIndex, ParameterMetadata, CameraDescription, AccumulationDescription, DisplayDescription, PictureView, PictureFormat, QuotientDescription } from '../types.js';
 
-/** The RESOLVED environment (compiler-pass C2): defaults applied at plan time, so the
- *  record's own pin — "all fields RESOLVED, no optionals" — now holds for the env too
- *  (Generate's scattered `?? defaults` are dead; the raw authored record was where the
- *  dropped-selectWeight bug hid). Carries exactly GENERATE'S surface: the samplable
+/** The RESOLVED environment: defaults applied at plan time, so the record's rule —
+ *  "all fields RESOLVED, no optionals" — holds for the env too (Generate applies no
+ *  `?? defaults`). Carries exactly GENERATE'S surface: the samplable
  *  DECISION is `environmentSamplable` below, and `tableSize` is bake-orchestration data
  *  (compileEnvironmentBake reads the scene). The kind set is STRUCTURAL — four codegen
  *  shapes, not a registry family — so a closed union is honest here. */
@@ -24,8 +23,8 @@ import type { AABB } from '../../components/accel/bvh/bvh.js';
 // ============================================================================
 
 /**
- * The complete description of the generated program — the compiler's "link map"
- * (impl-plan-decision-hoist T2). The Planner builds it from scene features + strategy;
+ * The complete description of the generated program — the compiler's "link map".
+ * The Planner builds it from scene features + strategy;
  * it is the ONLY decision record the Generator may read (plus the RenderPlan data
  * tables). Feature generators never read analyzer facts or re-derive decisions —
  * every "does this program contain X" question is answered here, once.
@@ -48,7 +47,7 @@ export interface ProgramDescription {
      *  (the bias ledger, each with a declared exact limit — taxonomy §4). */
     measurement: {
         camera: CameraDesc;
-        /** The ambient space's registry key (D3 — the non-Euclidean seam's decision:
+        /** The ambient space's registry key (the non-Euclidean seam's decision:
          *  which AMBIENT_SPACES occupant provides the ambient_* contract surface). */
         ambient: string;
         response: 'radiance';
@@ -89,9 +88,9 @@ export interface ProgramDescription {
          *  segment, drawn ∝ 1/d²-to-light. Meaningful only when lighting ≠ null and
          *  scattering arms are live; 'vertex' otherwise. */
         mediumLightSampling: 'vertex' | 'equiangular';
-        /** T5 strategy axis (plan D11): which chart the env sampler's CDF table lives
+        /** Strategy axis: which chart the env sampler's CDF table lives
          *  in, and whether the table is MIS-compensated. Radiance is chart-independent. */
-        envSampler: { chart: string; compensation: boolean };   // chart = ENV_CHARTS key (C6)
+        envSampler: { chart: string; compensation: boolean };   // chart = ENV_CHARTS key
         accumulation: AccumulationDesc;
     };
     /** Presentation — applied to the converged linear HDR quantity only (taxonomy §10). */
@@ -106,7 +105,7 @@ export interface ProgramDescription {
     media: MediaDesc;
     emitters: EmittersDesc;
     environment: ResolvedEnvironment;
-    /** The env participates in NEE/MIS as a light (env-as-light T3/D6) — drives the
+    /** The env participates in NEE/MIS as a light — drives the
      *  selection codegen, the miss-branch w-bookkeeping, and env sampler emission.
      *  A DECISION, not the analyzer's kind-fact (impl-plan-exact-linkage): under
      *  directLighting 'none' there is no NEE machinery, so the env is not a light —
@@ -134,7 +133,7 @@ export interface MediaDesc {
      *  measurement). Generators route each medium by this list, never by re-deriving it. */
     scatteringMedia: number[];
     /** Some medium routes to a null-collision arm (fable-heterogeneous-media.md;
-     *  emission P5 extends the routing): the delta/ratio-tracking occupant is
+     *  emitting media route here too): the delta/ratio-tracking occupant is
      *  included. Independent of scatteringArms — absorbing-only
      *  heterogeneous media need the ratio pass-through arm with no phase machinery. */
     heterogeneousArms: boolean;
@@ -177,11 +176,11 @@ export interface EmittersDesc {
     samplable: boolean;
     /** samplable AND mis: the generated lighting_pdf MIS query is emitted. */
     lightingPdf: boolean;
-    /** Driven-lights Stage A: some light has a `{param}` RADIOMETRIC row. Gates the
+    /** Some light has a `{param}` RADIOMETRIC row. Gates the
      *  literal→uniform substitutions — the light ctor becomes `light_get_<id>()` (a const
      *  can't read a uniform), and the selection CDF/select-pdf read `u_light_cdf[i]` /
-     *  `u_light_selpdf[i]` (CPU-recomputed) instead of literals. FALSE → byte-identical to
-     *  the pre-driven emitters (constant scenes are unaffected). */
+     *  `u_light_selpdf[i]` (CPU-recomputed) instead of literals. FALSE → the emitters
+     *  bake literals. */
     driven: boolean;
 }
 
@@ -192,7 +191,7 @@ export interface IntersectionDesc {
      *  tables emit exactly the arms flagged.
      *
      *  `primitive` covers every primitive object regardless of how it is intersected:
-     *  since impl-plan-sdf-as-shape T5 there is no SDF *backend* to flag — marching is
+     *  there is no SDF *backend* to flag — marching is
      *  one object's choice of intersect routine, recorded per object on
      *  PlannedPrimitiveObject.intersect, and both kinds share one generated dispatch. */
     classes: { primitive: boolean; mesh: boolean; instanced: boolean };
@@ -241,18 +240,18 @@ export interface MaterialsDesc {
      *  a program with no such material carries neither. The light tree's
      *  below-horizon cull is licensed by exactly this being false at a receiver. */
     twoSidedShading: boolean;
-    /** Some present material reads Hit.uv (checker/expression — fable-imagery P1). Gates
+    /** Some present material reads Hit.uv (checker/expression). Gates
      *  emission of the REAL per-primitive uv charts: when false (the common case — no scene
      *  material reads uv), every hit-fill keeps the cheap planar placeholder, so a scene
-     *  with no uv materials pays zero chart cost (pre-P1 behavior). Not a linkage seam —
+     *  with no uv materials pays zero chart cost. Not a linkage seam —
      *  hit.uv is core state — purely the "don't derive what nothing consumes" gate. */
     materialsReadUv: boolean;
     /** Directional-emission gates (softbeam v0 — fable-emitter-profiles.md): backing
      *  materials whose hit-side emission dispatch arm multiplies the kind's cone gate,
      *  with the SAME direction/cosδ literals the light struct's sampler reads (one
      *  profile truth — pt ≡ pt-nee). Baked constants (light geometry rows are never
-     *  driven, the v1 pin). PRESENT only when non-empty — programs without cone-gated
-     *  emitters carry no field and no dispatch arms (exact linkage, zero churn). */
+     *  driven). PRESENT only when non-empty — programs without cone-gated
+     *  emitters carry no field and no dispatch arms (exact linkage). */
     emissionCones?: Array<{ materialId: number; direction: [number, number, number]; cosDivergence: number }>;
     /** The `material_albedo` dispatch exists: some listed AOV requires it (its descriptor's
      *  `requires`). PRESENT only when true, so programs without it are unchanged. */
@@ -281,10 +280,9 @@ export type LightingDesc =
         envSelectWeight?: number;
     };
 
-// D2: the hand-mirrored strategy-side unions are DEAD — the plan carries the ONE
-// authored shape (compiler/types.ts, now registry-open). The local names survive as
-// aliases so plan consumers keep reading `CameraDesc` etc.; there is exactly one
-// definition to drift from now, which is to say zero.
+// The plan carries the ONE authored shape (compiler/types.ts, registry-open). These
+// names are aliases so plan consumers read `CameraDesc` etc.; there is exactly one
+// definition.
 export type CameraDesc = CameraDescription;
 export type AccumulationDesc = AccumulationDescription;
 export type TonemapDesc = DisplayDescription;
@@ -340,10 +338,10 @@ export interface PlannedSceneTable {
     kinds: Array<{ type: string; code: number }>;
     /** Mesh ordinals with table leaves (constant-placement meshes). */
     tabledMeshOrdinals: number[];
-    /** Boxed-SDF leaf records (impl-plan-sdf-accel T2) in RECORD order — slots
+    /** Boxed-SDF leaf records in RECORD order — slots
      *  [analyticCount, analyticCount + length) in the same region/stride, solids first
      *  within the block (the containment loop's second range). `region` = the object's
-     *  region id (≡ scene index, the A5 convention). */
+     *  region id (≡ scene index). */
     sdfRecords: Array<{ region: number; type: string; solid: boolean }>;
     /** Present SDF-arm kinds with their header codes (offset past `kinds` — globally
      *  unique headers across both arms). */
@@ -352,11 +350,10 @@ export interface PlannedSceneTable {
 
 /**
  * Resolved primitive object for code generation — ONE type for both intersection
- * methods (impl-plan-sdf-as-shape T5, owner-decided Aug 10 2026: "an SDF is a shape
- * with a slow intersect"). There is no SDF *backend*: `intersect` names the routine
- * this object's generated arm calls — the shape's closed form, or its marching form
- * restricted to its declared bound. Everything else about an object is the same
- * either way, which is the whole point of the merge.
+ * methods ("an SDF is a shape with a slow intersect"). There is no SDF *backend*:
+ * `intersect` names the routine this object's generated arm calls — the shape's closed
+ * form, or its marching form restricted to its declared bound. Everything else about an
+ * object is the same either way.
  *
  * `index` is the region id (globally unique — §2.3), shared with meshes and batches,
  * so material_of() spans every geometry class.
@@ -364,9 +361,9 @@ export interface PlannedSceneTable {
 export interface PlannedPrimitiveObject {
     index: number;
     materialId: number;
-    /** The primitive type — registry-validated upstream (A2). */
+    /** The primitive type — registry-validated upstream. */
     type: string;
-    /** Authored provenance name (naming batch N5): flows into emitted symbols (hoisted
+    /** Authored provenance name: flows into emitted symbols (hoisted
      *  `shape_<name>` consts, `sdf_<name>` containment helpers) after sanitization +
      *  dedup. Optional and collision-legal (fable-transforms §7.6) — unnamed objects
      *  emit `object_<i>`. */
@@ -379,7 +376,7 @@ export interface PlannedPrimitiveObject {
     /** Present when the object keeps a LOCAL frame (parameters are then canonical/unfolded
      *  and the generated arm conjugates the ray into the rigid frame): a DrivenPlacement for
      *  {param} transforms (§6), OR a constant Similarity retained for a PATTERNED + rotated
-     *  shape (fable-imagery P1b — the chart needs the frame the fold would dissolve), OR a
+     *  shape (the chart needs the frame the fold would dissolve), OR a
      *  rotation residual a non-closed shape cannot absorb. Plain constant placements fold
      *  entirely into `parameters` and this stays undefined. */
     placement?: PlannedPlacement;
@@ -408,7 +405,7 @@ export interface PlannedMesh {
     /** Region id (shared index space with SDF/analytic objects) — material_of(index). */
     index: number;
     materialId: number;
-    /** Authored provenance name (naming batch N5) — see PlannedSDFObject.name. */
+    /** Authored provenance name — see PlannedSDFObject.name. */
     name?: string;
     /** Triangle count — baked as the literal loop bound (the compiler has the mesh data). */
     triCount: number;
@@ -454,11 +451,11 @@ export interface PlannedInstanceBatch {
      *  thin set and `scene_region_at` gains its containment arm, so `ior_of`/
      *  `material_has_medium` answer for points inside its instances. The DECISION
      *  (batchNeedsInterior — wants an interior ∧ can answer containment); generators
-     *  read it, never re-derive it. Absent/false = surface-only, the v1 behaviour. */
+     *  read it, never re-derive it. Absent/false = surface-only. */
     hasInterior?: boolean;
     /** The prototype's backend + what the loop's local-intersect needs. mesh: BLAS counts (data
      *  uploaded by the app). analytic: the canonical params + the placement-record tier
-     *  (impl-plan-placement-fold stage 3 — the dataTenants adapter's ONE truth): 'frame' =
+     *  (the dataTenants adapter's ONE truth): 'frame' =
      *  2-texel rigid record, ray-into-local, params ×s in-shader; 'params' = 1-texel
      *  folded-parameters record, intersected in WORLD space with no conjugation. */
     prototype:
@@ -469,7 +466,7 @@ export interface PlannedInstanceBatch {
             record: 'frame' | 'params';
             parameters: Record<string, number | number[]>;
             /** Which intersect routine the leaf item calls — the same per-object fact
-             *  PlannedPrimitiveObject carries (impl-plan-sdf-as-shape T7). 'march' runs
+             *  PlannedPrimitiveObject carries. 'march' runs
              *  the prototype's <type>_sdf_intersect inside its declared bound; the
              *  placement record is FRAME tier for marched prototypes (the bound test and
              *  the march both run in the prototype's own frame). */
@@ -512,14 +509,14 @@ export interface PlannedMedium {
     sigma_s: Vec3 | GlslExpression | ValueParam<Vec3>;
     /** Volume scattering model id (volume_scattering/ registry): 'hg' | 'rayleigh'. */
     model: string;
-    /** Density ceiling σ̄ (heterogeneous D1) — present iff authored, honored ONLY for
-     *  expression coefficients (the D1 clamp in scene_medium_properties). Non-expression
+    /** Density ceiling σ̄ — present iff authored, honored ONLY for expression
+     *  coefficients (the ceiling clamp in scene_medium_properties). Non-expression
      *  tracking media DERIVE σ̄ from their (live) values — a literal for constants, a
-     *  compute-closure uniform for {param} coefficients (impl-plan-env-power-selection
-     *  batch 2); an authored ceiling there is inert (Validator warns). */
+     *  compute-closure uniform for {param} coefficients; an authored ceiling there is
+     *  inert (Validator warns). */
     majorant?: number;
-    /** Volume emission coefficient ε (impl-plan-medium-emission P1) — resolved like the
-     *  extinction core; [0,0,0] when unauthored. The D1 scale applies to it (P2). */
+    /** Volume emission coefficient ε — resolved like the extinction core; [0,0,0] when
+     *  unauthored. The ceiling clamp's scale applies to it. */
     emission: Vec3 | GlslExpression | ValueParam<Vec3>;
     /** Phase params of THIS medium's model (union fields of OTHER present models fall
      *  back to their row defaults at emit time). */
@@ -553,20 +550,19 @@ export interface PlannedMaterial {
  * region (two objects sharing an emissive material = two lights). Registry order = light id
  * = CDF order. Delta kinds carry no region.
  *
- * Shaped like PlannedMaterial (struct-alignment batch): `values` holds exactly the
+ * Shaped like PlannedMaterial: `values` holds exactly the
  * kind descriptor's rows, keyed by row name — point: position/intensity (radiant
  * intensity = the authored emission as radiant intensity, W/sr); quad: corner/edge1/edge2/radiance;
- * sphere: center/radius/radiance. Radiometric products are computed ONCE here (the
- * old color×intensity factoring died with the loose-arg emitters).
+ * sphere: center/radius/radiance. Radiometric products are computed ONCE here.
  */
 export interface PlannedLight {
     id: number;
-    /** Registry key (registry-validated — A3). */
+    /** Registry key (registry-validated). */
     kind: string;
-    /** Rows keyed by name. A RADIOMETRIC row may be a `ValueParam` (driven-lights Stage A):
+    /** Rows keyed by name. A RADIOMETRIC row may be a `ValueParam`:
      *  the emitted ctor reads the row's uniform instead of a literal, and the selection CDF
      *  is CPU-recomputed on change (`resolveLightValues` → `computeSelectPdf`). Geometry rows
-     *  stay constant in v1 (driven light geometry = Stage B). Mirrors PlannedMedium.values. */
+     *  stay constant (driven light geometry is not built). Mirrors PlannedMedium.values. */
     values: Record<string, number | number[] | ValueParam<number> | ValueParam<number[]> | BlackbodyValue>;
     /** In a curved space: the rows that name a point or a tangent vector (point, direction and
      *  vector kinds) as world 4-vectors, the isometry of the light's backing region applied
@@ -575,8 +571,8 @@ export interface PlannedLight {
     world?: Record<string, number[]>;
     /** The emitter's region id (quad/sphere/mesh) — feeds the generated light_of table. */
     regionId?: number;
-    /** Planner-stamped scene context for `power(values, ctx)` (impl-plan-directional-beam
-     *  P6) — stamped on EVERY light after desugar (no kind branch; kinds read it or don't).
+    /** Planner-stamped scene context for `power(values, ctx)` — stamped on EVERY light
+     *  after desugar (no kind branch; kinds read it or don't).
      *  Never parameter-driven, so the driven-CDF recompute closures are untouched. */
     powerCtx?: { worldRadius: number };
     /** DATA-DRIVEN kind (mesh — fable-mesh-lights, rail v2): the backing mesh's ordinal +
@@ -663,7 +659,7 @@ export function isDrivenPlacement(p: PlannedPlacement): p is DrivenPlacement {
  */
 export interface RenderPlan {
     /** Resolved scene data for code generators */
-    /** Every primitive object, both intersection methods, in scene order (T5). */
+    /** Every primitive object, both intersection methods, in scene order. */
     objects: PlannedPrimitiveObject[];
     meshes: PlannedMesh[];
     instanceBatches: PlannedInstanceBatch[];

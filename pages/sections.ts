@@ -53,7 +53,7 @@ export const gallerySections: GallerySection[] = [
             e('s3-sphere-light-antipodal'), e('e3-specular'),
             e('h3-shapes'), e('s3-shapes'), e('h3-quad-light'), e('s3-quad-light'),
             e('h2xr'), e('h2xr-furnace'), e('h2xr-disk-light'), e('h2xr-point-light'), e('h2xr-sky'),
-            e('seifert-weber-room')],
+            e('seifert-weber-room'), e('seifert-weber-hollow')],
     },
     {
         title: 'Closed manifolds',

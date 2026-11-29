@@ -6,7 +6,7 @@ both; the compiler generates `scene_intersect` / `scene_intersect_any` combining
 the backends present, plus the region tables (`material_of`, `ior_of`,
 `scene_region_at`).
 
-## Layout (impl-plan-geometry-descriptors, July 2026)
+## Layout (impl-plan-geometry-descriptors)
 
 **One folder per primitive, both backends together**: `sphere/`, `plane/`, `box/`
 (SDF-only), `cylinder/` (SDF-only, canonical Y-axis — orientation is placement),
@@ -15,13 +15,13 @@ unit `normal` is a real parameter because the analytic set must stay similarity-
 canonicalized through the descriptor `canonicalize` fact). Each folder holds ONE GLSL file
 with all of that primitive's math — included wholesale when the primitive is present
 (§2.12) — plus one descriptor (`<type>.ts`). This family owns the SHAPES only; the
-engines that traverse them live in `components/intersection/` (the marcher — owner-
-decided July 16: raymarching is an intersection METHOD, not geometry).
+engines that traverse them live in `components/intersection/` (the marcher —
+raymarching is an intersection METHOD, not geometry).
 `similarity.ts` is the shared placement algebra (fable-transforms §2). The registry
 lives in `index.ts` (`PRIMITIVES`).
 
-**The marched-only shapes** (Aug 2026, once "an SDF is a shape with a slow intersect"
-made a distance field an ordinary occupant): `torus/` (the first shape whose march bound
+**The marched-only shapes** ("an SDF is a shape with a slow intersect", so a distance
+field is an ordinary occupant): `torus/` (the first shape whose march bound
 is a DIFFERENT primitive), `bottle/` (a CONSTRUCTION — two rounded cylinders,
 smooth-unioned, onion-hollowed, chopped, punted), `menger/` and `apollonian/` (the two
 fractals), `knob/` (a VENDORED model — see below). They declare
@@ -35,7 +35,7 @@ instance). An IFS limit set has measure zero: the estimate is ≥ 0 everywhere a
 of viewing distance, since that epsilon grows with t. Such an occupant takes a
 `thickness` row and returns `estimate − thickness`: the object is then the declared
 ε-neighbourhood, with a genuine interior (so containment, dielectrics and media work) and
-a picture that no longer moves when a tolerance does. Subtracting a constant preserves
+a picture that does not move when a tolerance does. Subtracting a constant preserves
 the never-overestimates clause. Same discipline as the majorant clamp in
 `fable-heterogeneous-media` — the shape IS the clamped thing, and it says so.
 
@@ -43,8 +43,8 @@ the never-overestimates clause. Same discipline as the majorant clamp in
 file-private (bottle's smooth combinators, knob's vendored operators, menger's cell
 box) — files are included wholesale, so a helper defined in two of them is a link
 error. There is deliberately no shared vocabulary file: shared operators are the same
-question as scene-level shape composition, and that is open (owner, Aug 10 2026 —
-single shapes get settled first). A second consumer of some operator is the signal to
+question as scene-level shape composition, and that is open (single shapes get
+settled first). A second consumer of some operator is the signal to
 have that discussion, not to quietly add an include.
 
 ## The occupant contract
@@ -79,11 +79,11 @@ A primitive supplies:
    the quad light's sampler so hit side and sample side agree bit-exactly) or a
    `fold` override (plane: the transformed offset couples translation with the
    rotated normal).
-3. **One registry line** in `index.ts`. Nothing else — no type union (B1: object
+3. **One registry line** in `index.ts`. Nothing else — no type union (object
    `type` is a string; the registry + Validator gatekeep), no demo entry for compile
    coverage (the kitchen-sink test synthesizes one from the registries).
 
-The compiler resolves each object's BACKEND (B1 — shape, not backend): analytic if
+The compiler resolves each object's BACKEND (objects are shapes, not backends): analytic if
 `provides.analytic`, else sdf; a per-object `backend:` pin overrides for
 research/coverage (Validator-rejected if unhonorable).
 
@@ -153,15 +153,15 @@ is a licensing decision about this repo before it is a technical one.
 
 ## Backend notes that matter downstream
 
-- There is NO combined SDF scene (impl-plan-sdf-as-shape retired the global
-  min-march): each marched object steps `|its own field|` inside its bound's ray
+- There is NO combined SDF scene (no global min-march): each marched object steps
+  `|its own field|` inside its bound's ray
   interval — UNSIGNED, so a ray inside a shape marches to its exit — and nested
   surfaces are found because every object is visited, not because of a global
-  minimum. The per-object `sdf_<id>` wrappers survive only as containment arms
+  minimum. The per-object `sdf_<id>` wrappers exist only as containment arms
   (`scene_region_at`).
 - Quads are **zero-thickness** (`thin`): containment never claims a point, so they
   are one-sided under `region_to` emission and back-face hits probe the entering
-  side (audit H2; the fog-panel witness guards it).
+  side (the fog-panel witness guards it).
 - Analytic objects still get signed-distance classification arms — containment is a
   point question, not an intersection question; non-thin analytic primitives derive
   it from their own `<type>_sdf` body.

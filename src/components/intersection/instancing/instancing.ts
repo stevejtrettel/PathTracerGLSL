@@ -2,7 +2,7 @@
 // (impl-plan-instancing; rail v2 per fable-data-rail). NOT an engine of its own: an
 // instanced batch is the driven ray-into-local wrapper looped over placement RECORDS,
 // against a shared prototype (a mesh BLAS or an analytic closed form). This file owns:
-//   - sceneInstanceBatches(objects) — THE batch-ordinal truth (the A5 pattern; the
+//   - sceneInstanceBatches(objects) — THE batch-ordinal truth (the
 //     ledger assigns each batch's records/nodes regions via the dataTenantsOf adapter).
 //   - instanceAttributeRows — THE attribute slot-order truth (Planner mints refs, App
 //     packs; the layout cannot drift).
@@ -34,7 +34,7 @@ export function placementCount(p: InstancedObject['placements']): number {
 }
 
 /** Instance `i` of either placement form as flat scalars on a reused scratch — the ONE
- *  decode (Aug 8 allocation discipline, extended to every per-instance read): the box
+ *  decode (no per-instance allocation, on every per-instance read): the box
  *  loop AND the record loop both call this, so the two reads cannot drift and neither
  *  allocates per instance. The packed arm normalizes its quat exactly like
  *  similarityFromTransform's raw-quat arm (f32-stored quats sit ~1e-7 off unit) — the
@@ -94,7 +94,7 @@ export function attributeFetch(instanceExpr: string, slot: number, rows: number,
     return `texelFetch(u_data_records, data_texel1d(uint(${base} + ${instanceExpr} * ${rows} + ${slot})), 0)`;
 }
 
-/** The params-tier pack spec (impl-plan-placement-fold stage 3): CANONICAL prototype
+/** The params-tier pack spec (impl-plan-placement-fold): CANONICAL prototype
  *  values to fold per instance. Present iff the batch's tier is 'params' — the caller
  *  reads the dataTenants adapter's ONE tier truth; the pack never re-decides. */
 export interface ParamsRecordSpec {
@@ -218,8 +218,8 @@ export function packInstanceBatch(localBox: AABB, placements: Similarity[] | Pac
 
 /** Frame-tier records (the §6.1 ABI), FLAT: rigidInverse transcribed op-for-op
  *  (similarity.ts — q_inv = conjugate, t_rigid = −(q_inv rotating t) via the same
- *  no-trig expansion), so the stored f32 values are byte-identical to the old
- *  rigidInverse(sim(...)) path without its ~4 allocations per instance. */
+ *  no-trig expansion), so the stored f32 values are byte-identical to
+ *  rigidInverse(sim(...)) without its ~4 allocations per instance. */
 function packFrameRecords(placements: Similarity[] | PackedPlacements, order: Uint32Array | number[], n: number, d: DecodedPlacement): Float32Array {
     const place = new Float32Array(n * 8);
     for (let i = 0; i < n; i++) {
@@ -237,7 +237,7 @@ function packFrameRecords(placements: Similarity[] | PackedPlacements, order: Ui
     return place;
 }
 
-/** Params-tier records (impl-plan-placement-fold stage 3): each instance's record is
+/** Params-tier records (impl-plan-placement-fold): each instance's record is
  *  the prototype's FOLDED canonical parameters — the per-instance form of
  *  foldPlacementIntoParameters, written FLAT in schema-row order (no per-instance
  *  allocation at 10⁶ instances; the reference-twin vitest gates this loop against the

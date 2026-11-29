@@ -65,7 +65,7 @@ export type QuotientDescription = { kind: 'torus'; size: Vec3 } | { kind: 'seife
 // no texture/CDF; and TABULATED (`procedural`, `image`) — radiance from an equirect
 // table + a CDF built from it for importance sampling. A procedural sky is a recipe
 // for a table (evaluate the formula, uniforms optionally live); for a fixed render it
-// freezes into an image. Only the analytic pair is implemented so far.
+// freezes into an image.
 
 export type EnvironmentDescription =
     | { type: 'none' }
@@ -75,13 +75,13 @@ export type EnvironmentDescription =
            *  a live path-named uniform. (`intensity`/`rotation` are always-live controls.) */
           color: SpectrumValue;
           intensity?: number;
-          /** T3 opt-in (default FALSE — preserves pre-T3 witnesses): uniform-sphere NEE. */
+          /** Opt-in (default FALSE): uniform-sphere NEE. */
           sampleAsLight?: boolean;
       }
     | {
           type: 'procedural';
           /**
-           * GLSL expression in `dir` (unit vec3, world-space) → vec3 radiance. V1 pin: a
+           * GLSL expression in `dir` (unit vec3, world-space) → vec3 radiance. Must be a
            * PURE function of dir — no live {param} uniforms (a live uniform desyncs the
            * direct-eval'd radiance from the frozen CDF; rebake-on-change is deferred).
            */
@@ -89,9 +89,9 @@ export type EnvironmentDescription =
           intensity?: number;
           /** Rotation about +Y in radians (live; applied in direction space, table unrotated). */
           rotation?: number;
-          /** Importance-table resolution for the bake (plan O3). Default [512, 256]. */
+          /** Importance-table resolution for the bake. Default [512, 256]. */
           tableSize?: [number, number];
-          /** T4: joins NEE/MIS via the baked CDF. Default TRUE for tabulated envs. */
+          /** Joins NEE/MIS via the baked CDF. Default TRUE for tabulated envs. */
           sampleAsLight?: boolean;
       }
     | {
@@ -101,15 +101,15 @@ export type EnvironmentDescription =
           intensity?: number;
           /** Rotation about +Y in radians (live uniform; the chart applies it). */
           rotation?: number;
-          /** T3: joins NEE/MIS via the CDF machinery. Default TRUE for tabulated envs. */
+          /** Joins NEE/MIS via the CDF machinery. Default TRUE for tabulated envs. */
           sampleAsLight?: boolean;
       };
 
 // --- Objects ---
-// SHAPE, NOT BACKEND (B1, owner-decided Jul 17 2026): an object describes geometry;
+// SHAPE, NOT BACKEND: an object describes geometry;
 // the COMPILER picks the engine — analytic if the primitive provides it, sdf
 // otherwise. Backend choice is computation (both engines converge to the same image
-// — the cross-backend twins verify it), so it left the measurement description; the
+// — the cross-backend twins verify it), so it is not part of the measurement; the
 // optional `backend` pin remains as per-object research/coverage annotation
 // (computation metadata riding in the scene like `name` does).
 
@@ -132,7 +132,7 @@ export interface PrimitiveObject {
     backend?: 'sdf' | 'analytic';
 }
 
-/** Object-kind guards (three kinds now: primitive has no `kind`, mesh, instanced). Use these
+/** Object-kind guards (three kinds: primitive has no `kind`, mesh, instanced). Use these
  *  instead of the ambiguous `'kind' in obj` where mesh vs instanced matters. */
 export function isMeshObject(o: ObjectDescription): o is MeshObject { return 'kind' in o && o.kind === 'mesh'; }
 export function isInstancedObject(o: ObjectDescription): o is InstancedObject { return 'kind' in o && o.kind === 'instanced'; }
@@ -140,7 +140,7 @@ export function isPrimitiveObject(o: ObjectDescription): o is PrimitiveObject { 
 
 /**
  * A triangle mesh (impl-plan-meshes). Built from incoming data (OBJ → authoring loader).
- * v0: thin surface (no interior containment — §3), single material per mesh (one region),
+ * A thin surface unless `closed`; single material per mesh (one region),
  * ray-into-local placement (positions stay object-LOCAL; the transform conjugates the ray).
  * Arrays are flat typed buffers — the BVH/packer (components/intersection/mesh) turns them
  * into the data textures the traversal texelFetches.
@@ -163,7 +163,7 @@ export interface MeshObject {
      * This mesh bounds a SOLID region (fable-mesh-containment): it joins scene_region_at
      * (dielectric/interior-media capable) and leaves the thin set. AUTHORED INTENT,
      * validated as FACT — the Validator proves watertightness, consistent winding, and
-     * outward orientation (signed volume > 0), reject-not-degrade. Absent/false = the v0
+     * outward orientation (signed volume > 0), reject-not-degrade. Absent/false = a
      * thin surface (open geometry like the teapot stays thin; both kinds coexist).
      */
     closed?: boolean;
@@ -174,9 +174,9 @@ export interface MeshObject {
 /**
  * An INSTANCED batch (impl-plan-instancing): one prototype geometry placed at N transforms,
  * sharing the geometry (one upload/emit, one region/material). Stays flat — the placement LIST
- * is array data, not a tree (like MeshObject's vertex arrays). v1: mesh + analytic prototypes,
+ * is array data, not a tree (like MeshObject's vertex arrays). Mesh + analytic prototypes,
  * constant placements, one shared material (the prototype's), opaque/surface-only. The prototype
- * is LOCAL geometry — its own `transform` is ignored (owner-decided: the prototype owns no
+ * is LOCAL geometry — its own `transform` is ignored (the prototype owns no
  * placement; the `placements` are the world similarities). SDF prototypes are Validator-rejected
  * (SDF instancing is the deferred domain-repetition generalization).
  */
@@ -185,7 +185,7 @@ export interface InstancedObject {
     /** The geometry to replicate. Its `material` becomes the batch material; its `transform`
      *  (if any) is ignored — placements carry all world placement. */
     prototype: PrimitiveObject | MeshObject;
-    /** N world similarities, one per instance. Constant in v1 (baked into the placement
+    /** N world similarities, one per instance. Constant (baked into the placement
      *  texture). Two forms: `Transform[]` (the hand-authoring arm) or the PACKED
      *  struct-of-arrays form (fable-instance-clouds — `.inst` data flows as typed arrays
      *  end to end; 300k Transform objects are never manufactured just to be torn down). */
@@ -203,8 +203,7 @@ export interface InstancedObject {
      * instance_k_attrs data-rail texture.
      */
     attributes?: Record<string, number[] | [number, number, number][] | Float32Array>;
-    /** Research/coverage pin (the `backend:` pin pattern — impl-plan-placement-fold
-     *  stage 3): force the 2-texel rigid-frame placement record even when the batch
+    /** Research/coverage pin (like the `backend:` pin): force the 2-texel rigid-frame placement record even when the batch
      *  qualifies for the folded-params tier. The params≡frame witness twin rides this.
      *  Never needed for correctness — the tiers are exactly equivalent. */
     placementRecord?: 'frame';
@@ -239,7 +238,7 @@ export interface CustomSDF {
 }
 
 /** Axis-angle rotation (radians). The axis need not be unit; zero axis is rejected.
- *  The angle may be `{param}`-driven (stage 4) — the slider-friendly driven rotation. */
+ *  The angle may be `{param}`-driven — the slider-friendly driven rotation. */
 export interface AxisAngle {
     axis: Vec3;
     angle: Value<number>;
@@ -254,7 +253,7 @@ export type Quaternion = [number, number, number, number];
  * `scale` is a strictly positive scalar — reflections are rejected and nonuniform scale
  * is unrepresentable (an ellipsoid is a primitive, not a transform).
  *
- * Stage 4 (§6): every field is a `Value<>` — a constant bakes/folds away; any `{param}`
+ * Every field is a `Value<>` (§6) — a constant bakes/folds away; any `{param}`
  * makes the leaf's placement LIVE (per-object uniforms, recomputed on parameter change).
  * `Value<Quaternion>` on rotation is the graph runtime's port (decomposed similarities
  * arrive as quat params). Transforms NEVER accept GlslExpression (§6.1 pin 4): a
@@ -286,10 +285,9 @@ export interface ValueParam<T> {
 
 // --- Materials ---
 
-/** A parameter declared BY a GLSL expression (heterogeneous-media D4; general to any
- * expression property). Each becomes a live float uniform + slider through the same
+/** A parameter declared BY a GLSL expression (any expression property). Each becomes a live float uniform + slider through the same
  * machinery as ValueParam — the expression source references the derived uniform name
- * (`fog.gain` → `u_fog_gain`). v1: float params only. */
+ * (`fog.gain` → `u_fog_gain`). Float params only. */
 export interface GlslExpressionParam {
     /** Parameter path, e.g. 'fog.gain'. Reserved-prefix + collision rules apply. */
     param: string;
@@ -382,8 +380,7 @@ export function isGlslExpression(v: unknown): v is GlslExpression {
 /** The keys a formula may have. */
 export const GLSL_EXPRESSION_KEYS = ['kind', 'source', 'params'] as const;
 
-/** Heterogeneous-medium predicate (fable-heterogeneous-media.md; extended by
- * impl-plan-medium-emission P5): any expression coefficient — σ_a, σ_s, OR ε.
+/** Heterogeneous-medium predicate (fable-heterogeneous-media.md): any expression coefficient — σ_a, σ_s, OR ε.
  * Classification is by AUTHORED TYPE — an expression that happens to evaluate to a
  * constant still routes to the null-collision arms (that is F-HET-CONST's whole
  * point). Shaped to accept authored MediumDescription and PlannedMedium alike. */
@@ -417,8 +414,7 @@ export function mediumIsDeflecting(med: { ior?: unknown }): boolean {
     return med.ior !== undefined;
 }
 
-/** The medium routes to the null-collision arms (heterogeneous 2×2, extended by
- * emission P5): any expression coefficient, or an emissive medium that SCATTERS under
+/** The medium routes to the null-collision arms (the heterogeneous 2×2): any expression coefficient, or an emissive medium that SCATTERS under
  * the current measurement (the analytic channel-MIS arm has no source term; its σ̄ is
  * auto-derived for constants). `scatters` = σ_s may be nonzero AND scattering is
  * computed — the caller resolves the measurement side. */
@@ -447,7 +443,7 @@ export function sceneRoutesToTracking(scene: SceneDescription, scattering: 'full
  * records it as `media.weightedAbsorptionArms`) and the Generator (which emits `medium_survival`
  * with exactly this routing), so the two cannot drift.
  *
- * WHY IT IS THE DECIDING FACT (docs/fable-subsurface.md §6, as amended Aug 2026). A weighted arm
+ * WHY IT IS THE DECIDING FACT (docs/fable-subsurface.md §6). A weighted arm
  * multiplies the throughput by a factor and hands back a path that is still alive but dimmer, so
  * a survival probability is genuinely owed and can be chosen to match the physical absorption
  * rate exactly. A tracking arm has ALREADY killed the path on absorption before the walk sees it
@@ -464,11 +460,11 @@ export function mediumWeightsAbsorption(
 
 /**
  * Surface material model — REGISTRY-VALIDATED, like primitive/phase/light-kind ids
- * (the B1 treatment: adding a model touches no type union; unknown models get a
+ * (adding a model touches no type union; unknown models get a
  * Validator diagnostic listing the registered set). Two non-registry words carry
  * structural meaning: 'none' = no optical surface (§3.6, null interface — requires a
  * medium block, Validator-enforced) and 'emissive' is rejected with a migration
- * message (review C4) — use emission on a surface model instead.
+ * message — use emission on a surface model instead.
  */
 export type MaterialModel = string;
 
@@ -484,16 +480,15 @@ export interface MediumDescription {
     sigma_a?: SpectrumProperty;
     /** Scattering coefficient σ_s. Default 0 (absorbing-only, e.g. tinted glass interior). */
     sigma_s?: SpectrumProperty;
-    /** Density ceiling σ̄ (heterogeneous D1): the rendered medium IS the proportionally
+    /** Density ceiling σ̄: the rendered medium IS the proportionally
      *  clamped field min-scaled so max-channel σ_t ≤ σ̄. REQUIRED with expression
      *  coefficients (finite, > 0); inert (warned) on all-constant media. Also paces
      *  emission sampling in the tracking arms (impl-plan-medium-emission). */
     majorant?: number;
-    /** Volume emission coefficient ε (impl-plan-medium-emission P1 — B2's dimensional
-     *  ladder): radiance added per unit path length, W·sr⁻¹·m⁻³; dL/ds = ε(x). Deep
+    /** Volume emission coefficient ε: radiance added per unit path length, W·sr⁻¹·m⁻³; dL/ds = ε(x). Deep
      *  uniform glow saturates to ε/σ_t (the source function). Decoupled from σ_a —
      *  glow needs no absorption (Kirchhoff coupling is authoring sugar: ε = σ_a·Le).
-     *  The D1 scale applies to ε too (P2: clamped regions preserve ε/σ_t). */
+     *  The majorant clamp scales ε too (clamped regions preserve ε/σ_t). */
     emission?: SpectrumProperty;
     /** Refractive index n(x) — a scalar FORMULA over `p` (or a constant) making the region a
      *  gradient-index (GRIN) DEFLECTING medium: rays bend along the ODE geodesic of the optical
@@ -509,7 +504,7 @@ export interface MediumDescription {
     phase_g?: ScalarProperty;
     /** The volume's scattering model (which phase function). Default 'hg'. 'rayleigh' is
      *  parameter-free (molecular/sky; its λ⁻⁴ color is σ_s). Registry: volume_scattering/. */
-    /** Volume scattering model — registry-validated (A2: unknown models get a
+    /** Volume scattering model — registry-validated (unknown models get a
      *  Validator diagnostic; adding a phase model touches no union). Default 'hg'. */
     model?: string;
 }
@@ -544,8 +539,8 @@ export interface MaterialDescription {
     medium?: MediumDescription;
     /**
      * §6.2 registry opt-in: an emissive material on an ANALYTIC quad/sphere object becomes a
-     * samplable light (default true for those shapes; constant emission only in v1). On SDF
-     * shapes `true` is a Validator error (V1-C2) — emissive SDFs stay path-only and still glow.
+     * samplable light (default true for those shapes; constant emission only). On SDF
+     * shapes `true` is a Validator error — emissive SDFs stay path-only and still glow.
      */
     sampleAsLight?: boolean;
     /** Bump mapping: a height field tilts the shading normal (materials/README, "Shading-normal
@@ -577,31 +572,31 @@ export interface BumpDescription {
 }
 
 // --- Lights ---
-// ONE radiometric authoring word (B2, owner-decided Jul 17 2026): `emission`, the
+// ONE radiometric authoring word: `emission`, the
 // same word materials use — a Spectrum (scalar broadcasts). Area emitters author
 // emitted RADIANCE Le (shared EXACTLY with the desugared region's material emission
-// — the pt ≡ pt-nee invariant is now visibly one field); delta-POSITION lights author
+// — the pt ≡ pt-nee invariant is visibly one field); delta-POSITION lights author
 // RADIANT INTENSITY I (W/sr; a delta has no radiance — standard convention);
 // delta-DIRECTION lights (directional, beam — impl-plan-directional-beam) author
-// IRRADIANCE E (W/m², ⊥ to the propagation direction) — the ladder's fourth rung.
+// IRRADIANCE E (W/m², ⊥ to the propagation direction).
 // Human conveniences (power in watts, color temperature) belong to the AUTHORING
 // layer, which knows the object: power is per-OBJECT (Φ/(π·A) needs an area), so it
-// can never be a material/IR quantity. The intensity×color factoring died here.
+// can never be a material/IR quantity. There is no intensity×color factoring.
 // (The ENVIRONMENT's `intensity` is different — a LIVE runtime multiplier slider,
-// not authored factoring — and deliberately survives.)
+// not authored factoring.)
 
-/** An authored light — the OPEN door (D2, the B1 treatment; materials' precedent).
+/** An authored light — the OPEN door (as for materials).
  *  `kind` is a LIGHT_KINDS registry key; the legal fields beyond `kind`/`emission` are
  *  exactly the kind descriptor's `authoredParams` rows (Validator-enforced: unknown-key /
  *  required / shape / constraint, with row defaults framework-applied). The per-kind
  *  field documentation lives ON the descriptors, next to the math that reads it. */
 export interface LightDescription {
     kind: string;
-    /** ONE radiometric word (B2): Le for area kinds, radiant intensity (W/sr) for
+    /** ONE radiometric word: Le for area kinds, radiant intensity (W/sr) for
      *  delta-position kinds, irradiance (W/m²) for delta-direction kinds; scalar
-     *  broadcasts. Constant Spectrum or (driven-lights Stage A) a `{param}`
+     *  broadcasts. Constant Spectrum or a `{param}`
      *  slider — for hittable kinds the SAME uniform the desugared region's material
-     *  emission reads. Geometry rows stay constant in v1. */
+     *  emission reads. Geometry rows are constant. */
     emission: LightEmission;
     [key: string]: unknown;
 }
@@ -615,7 +610,7 @@ export type LightEmission = SpectrumValue;
 // ============================================================================
 
 /**
- * The strategy's three sections (fable-strategy-taxonomy.md — PINNED, July 2026):
+ * The strategy's three sections (fable-strategy-taxonomy.md):
  * scene + measurement define the integral; estimator defines the computation (bias-free
  * by contract — changing an estimator field must not change the converged image); view
  * defines the presentation (applied to the converged linear HDR quantity only).
@@ -657,7 +652,7 @@ export interface MeasurementDescription {
      *  separate from maxBounces. Default 32. A non-negative integer. */
     maxNullCrossings?: number;
     /** Truncation — limit: 'full'. 'ignored' renders scattering media absorbing-only
-     *  (the research A/B formerly expressed as volumeIntegrator 'none' on a scattering scene). */
+     *  (a research A/B). */
     scattering?: 'full' | 'ignored';
     /** Truncation — limit: multiple scattering on the Smith microsurface (Heitz 2016, not
      *  built). 'single-scattering' (the default) keeps one bounce between microfacets, so
@@ -667,8 +662,8 @@ export interface MeasurementDescription {
      *  total for a white conductor and a lossless dielectric, up to the table's error
      *  (≤ 0.6%), approximate in the angular shape and color of the restored energy. */
     microfacet?: 'single-scattering' | 'energy-compensated';
-    /** Truncation — limit: transparent-shadow refinement (contracts §10.2). The §6.3 v1
-     *  policy (shadow rays treat dielectric interfaces as opaque), now a DECLARED bias. */
+    /** Truncation — limit: transparent-shadow refinement (contracts §10.2). Shadow rays treat
+     *  dielectric interfaces as opaque (§6.3), a DECLARED bias. */
     shadows?: 'opaque-dielectrics';
     /** Truncation — limit: 'spectral' (contracts §8). RGB transport is a biased surrogate
      *  of spectral transport (projection does not commute with multiplication).
@@ -714,7 +709,7 @@ export interface EstimatorDescription {
     wavelengths?: 'uniform' | 'visible';
     directLighting: 'none' | 'nee' | 'mis';
     /** NEE light-selection occupant (fable-light-bvh §2 — a registry id, not a union;
-     *  B1 discipline: LIGHT_SELECTIONS in components/lights gatekeeps via the Validator).
+     *  LIGHT_SELECTIONS in components/lights gatekeeps via the Validator).
      *  'power' (default) importance-samples brighter lights via the area-aware power CDF;
      *  'uniform' is the naive baseline; 'bvh' descends the light tree stochastically —
      *  spatially-aware O(log n) selection for many-light scenes. Pure estimator: every
@@ -751,12 +746,12 @@ export interface EstimatorDescription {
      * media present). 'analytic' = the closed-form homogeneous bodies (exact; constant/{param}
      * media only). 'delta-tracking' = the null-collision arms for heterogeneous media
      * (fable-heterogeneous-media.md; constant media in the same scene STAY analytic — the
-     * per-medium 2×2 dispatch). v1: pt/pt-nee only — 'delta-tracking' × directLighting 'mis'
-     * is rejected until the tally batch. 'raymarch' is reserved for honest biased marching;
+     * per-medium 2×2 dispatch). pt/pt-nee only — 'delta-tracking' × directLighting 'mis'
+     * is rejected. 'raymarch' is reserved for honest biased marching;
      * 'ratio-tracking' names a distance-sampling variant we are not building — both
      * rejected-not-removed. Default 'analytic'.
-     * (The old volumeIntegrator 'none' override moved to measurement.scattering: 'ignored' —
-     * it changes the integral, not the sampling; taxonomy §8.)
+     * (Absorbing-only rendering is measurement.scattering: 'ignored' — it changes the
+     * integral, not the sampling; taxonomy §8.)
      */
     volumeSampling?: 'analytic' | 'raymarch' | 'delta-tracking' | 'ratio-tracking';
     /**
@@ -764,17 +759,17 @@ export interface EstimatorDescription {
      * 'vertex' (default) scores NEE at the transmittance-sampled scatter vertex;
      * 'equiangular' scores once per segment at a vertex drawn ∝ 1/d²-to-light
      * (Kulla–Fajardo) — the variance win for small lights in fog. Estimator section:
-     * variance only, same converged image (§11.2). V1: delta lights only and nee only
+     * variance only, same converged image (§11.2). Delta lights only and nee only
      * (Validator-enforced; area-light arms + placement-MIS are the deferred exits).
      */
     mediumLightSampling?: 'vertex' | 'equiangular';
     /**
-     * Environment-sampler chart (T5, plan D11 — a swappable strategy axis): 'equirect' is
+     * Environment-sampler chart (a swappable strategy axis): 'equirect' is
      * pbrt-v3's sinθ-weighted CDF (default); 'octahedral' is pbrt-v4's equal-area mapping
      * (constant Jacobian, no pole waste). The radiance integrand is IDENTICAL under both —
      * cross-chart convergence is a controlled experiment (the X-CHART witness).
      */
-    envSampler?: string;   // ENV_CHARTS registry key (C6: the open door — Validator-gated)
+    envSampler?: string;   // ENV_CHARTS registry key (the open door — Validator-gated)
     /**
      * MIS compensation for the env importance table (pbrt-v4 / Karlík et al. 2019): build
      * the CDF from max(L − L̄, 0). Requires directLighting 'mis' (Validator-enforced) —
@@ -786,7 +781,7 @@ export interface EstimatorDescription {
      * occupant pair): 'bvh' (default) walks the binned-SAH tree; 'brute' scans every triangle.
      * Pure computation — same converged image (§11.2), so it rides the estimator section; the
      * live A/B lets you watch the cost collapse on one scene. Meaningful only when meshes are
-     * present. A registry id, not a union (B1 discipline): occupants live in
+     * present. A registry id, not a union: occupants live in
      * components/intersection MESH_TRAVERSALS; the Validator gatekeeps membership. */
     meshTraversal?: string;
     /** Instance traversal (impl-plan-tlas): 'tlas' (default) walks a per-batch BVH over the instance
@@ -795,7 +790,7 @@ export interface EstimatorDescription {
      *  (INSTANCE_ACCELS), Validator-gatekept. */
     instanceAccel?: string;
     /**
-     * Object dispatch regime (fable-object-tables — Stage B): 'unrolled' (default — the
+     * Object dispatch regime (fable-object-tables): 'unrolled' (default — the
      * RESEARCH regime: params baked, named symbols, readable dumps) or 'table' (the SCALE
      * regime: bounded constant objects become typed records in `data_records`, intersected
      * through ONE scene TLAS in `data_nodes`; driven/unbounded objects ride a residual
@@ -830,7 +825,7 @@ export interface CameraPose {
     target?: Vec3;
 }
 
-/** An authored camera — the OPEN door (D2): `type` is a CAMERA_MODELS registry key; the
+/** An authored camera — the OPEN door: `type` is a CAMERA_MODELS registry key; the
  *  legal model fields are the descriptor's `authoredParams` rows (Validator-enforced).
  *  Numeric fields are PLAIN numbers — every camera control is always live (the
  *  instrument principle) — EXCEPT the perspective `fov`, whose `Value<number>` spelling
@@ -849,7 +844,7 @@ export type CameraDescription = CameraPose & {
  *  support it (today `average`). */
 export type AccumulationDescription = { type: string; variance?: boolean; [key: string]: unknown };
 
-/** Tonemap — OPEN (D2): `type` is a TONEMAP_MODELS registry key; `exposure` and
+/** Tonemap — OPEN: `type` is a TONEMAP_MODELS registry key; `exposure` and
  *  `whiteBalance` are the shared display glue every curve honors. `whiteBalance` is a
  *  temperature in kelvin: the white of a Planck source at it is shown as D65 white
  *  (components/tonemap/whiteBalance.ts). The raw probe path ('none') applies neither. */
@@ -893,7 +888,7 @@ export interface UniformBinding {
 }
 
 /**
- * Parameter-namespace reservations (naming batch N2 — audit P3 made explicit).
+ * Parameter-namespace reservations.
  * The compiler never invents parameter names (fable-transforms §6), but the ENGINE
  * and APP mint these; an authored {param} colliding with them would silently fight
  * the builtin channel. The Validator rejects authored params matching either list.
@@ -918,7 +913,7 @@ export const RESERVED_PARAM_PATHS = ['camera.position', 'camera.target', 'camera
 export interface ParameterMetadata {
     // Required
     type: 'float' | 'int' | 'bool' | 'vec2' | 'vec3' | 'vec4' | 'color';
-    /** RADIOMETRIC magnitude (E2): the panel renders chroma × intensity (HdrColorInput)
+    /** RADIOMETRIC magnitude: the panel renders chroma × intensity (HdrColorInput)
      *  instead of an LDR swatch, so editing can never clamp an emission of 40 to ≤1.
      *  Plain 'color' without this flag stays a swatch (albedo/f0 — genuinely [0,1]). */
     hdr?: boolean;
@@ -963,9 +958,9 @@ export interface FramebufferConfig {
     type: 'screen' | 'texture' | 'double_buffer';
 
     /**
-     * Fixed pixel size (owner-approved contract EXTENSION, env-as-light T4): a framebuffer
+     * Fixed pixel size: a framebuffer
      * with `size` allocates at exactly [width, height] and is EXEMPT from canvas resize.
-     * Absent = canvas-sized (all pre-T4 behavior unchanged). Use case: bake targets whose
+     * Absent = canvas-sized. Use case: bake targets whose
      * dimensions are data (an equirect table), not display geometry.
      */
     size?: [number, number];
@@ -1207,12 +1202,10 @@ export interface CompiledRenderer {
      */
     exportTargets?: Record<string, ExportTarget>;
 
-    /** ON-DEMAND LDR recipe (engine-app pass E5 — a CONTRACT EXTENSION, owner-approved
-     *  Jul 19 2026): everything the engine needs to run the display pass into the LDR
-     *  scratch buffer for PNG export, shipped as DATA. The engine had memorized four
-     *  compiler names ('display-pass', 'u_radiance', 'accumulation_previous', 'ldr') —
-     *  a silent-runtime-breakage class on any compiler rename; now the compiler, which
-     *  owns those names, declares them. Absent ⇒ the renderer has no display pass
+    /** ON-DEMAND LDR recipe: everything the engine needs to run the display pass into the LDR
+     *  scratch buffer for PNG export, shipped as DATA. The compiler owns the names involved
+     *  (pass id, radiance input, buffers), so it declares them; the engine memorizes none.
+     *  Absent ⇒ the renderer has no display pass
      *  (bake renderers) and renderView errors honestly. */
     ldrRecipe?: {
         /** The pipeline pass to re-run (the display pass's id). */
@@ -1252,9 +1245,9 @@ export interface CompiledScene {
     dataReads: DataReads;
     /** What to build into the shared scene-data textures, and where (the App executes it). */
     sceneData: SceneDataPlan;
-    /** Warnings from every stage, deduplicated (scene rules run once per strategy). A
-     *  successful compile used to drop them, so "this field is ignored" / "this knob does
-     *  nothing" reached no one unless the compile also failed. */
+    /** Warnings from every stage, deduplicated (scene rules run once per strategy). Kept on
+     *  a successful compile too, so "this field is ignored" / "this knob does nothing"
+     *  reaches the author. */
     warnings: string[];
 }
 

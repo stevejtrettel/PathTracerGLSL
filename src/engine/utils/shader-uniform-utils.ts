@@ -2,9 +2,9 @@
 import type { UniformType } from '../types';
 
 // Uniform values compare EXACTLY. The comparison only decides whether to skip a redundant
-// upload, so "equal" must mean equal: the old absolute 1e-5 tolerance silently dropped every
-// change to a small parameter (a σ in m⁻¹, a tiny radius) — the accumulation reset and the
-// stamp recorded the new value while the GPU kept the old one (Sep 25 audit).
+// upload, so "equal" must mean equal: an absolute tolerance would silently drop changes to a
+// small parameter (a σ in m⁻¹, a tiny radius) — the accumulation would reset and the stamp
+// record the new value while the GPU kept the old one.
 
 /**
  * Set a WebGL uniform value with optional type hint
@@ -35,8 +35,7 @@ export function uniformValuesEqual(a: any, b: any, type?: UniformType): boolean 
     return valuesEqualUntyped(a, b);
 }
 
-// (cacheUniformLocations deleted — E11: zero callers; the executor owns its own
-// per-program WeakMap location cache.)
+// (The executor owns its own per-program WeakMap location cache.)
 
 // ============================================================================
 // Private: Uniform Setting

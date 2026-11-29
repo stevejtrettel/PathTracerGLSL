@@ -94,8 +94,8 @@ Two things it left open are listed under "Also open" below.
 Batches 4 and 5 are done (their plans record the deviations). Their open items are under "Also
 open" below.
 
-- **Batch 6 — history in comments (Part 5).** Mechanical, one commit. It also covers the stale
-  "App calls the layout functions" comments and the ledger's "light tree — appended last".
+- **Batch 6 — history in comments (Part 5). Done Nov 7** (CHANGELOG "Review batch 6"): `src/`
+  comments only; tests/, demos/ and pages/ were not swept.
 - **Batch 7 — the GRIN design note (review 1.1, 1.3).** Start from `docs/fable-variable-ior.md`,
   which already settles:
   - the two wall models;

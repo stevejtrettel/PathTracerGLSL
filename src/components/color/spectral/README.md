@@ -358,7 +358,7 @@ nominal float32 value and a separate, outward-rounded **sampling majorant**, M. 
 shadow dispatch consume the same planned sampling rate. Raising M does not change the
 field clamp. MIS with tracking and equiangular heterogeneous lighting remain gated.
 
-Numerical author contract for this stage:
+Numerical author contract:
 
 - The nominal quantized ceiling is in [2^-60, 2^18]. Compilation checks the authored value against
   this interval. The upper limit keeps the existing signed-int tracking cap representable
@@ -369,7 +369,7 @@ Numerical author contract for this stage:
 - Each effective RGB coefficient vector after the common field scale is either zero or
   has maximum at least 2^-120. This keeps its normalization denominator normal. No claim
   is made for overflowing formulas, infinities or subnormal normalization denominators;
-  they are outside this stage's domain, with no runtime replacement value.
+  they are outside this domain, with no runtime replacement value.
 - Wavelengths stay in [360,830] nm and the versioned spectral assets are unchanged.
   Their samplers explicitly request
   highp: GLSL ES texture-fetch return precision follows the sampler, independently of

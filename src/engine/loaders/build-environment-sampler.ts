@@ -1,5 +1,5 @@
 // engine/loaders/build-environment-sampler.ts — the DUMB half of the env sampler build
-// (E6): upload + registration only. The importance-table MATH (luminance, NEE blur, MIS
+// upload + registration only. The importance-table MATH (luminance, NEE blur, MIS
 // compensation, per-chart Jacobian, CDFs) lives in components/env/importance.ts beside
 // the chart GLSL it must mirror — estimator math never belonged in the blind layer.
 // Extern NAMES are the CALLER'S (compiler/app own naming); this file registers what it
@@ -23,7 +23,7 @@ export function buildEnvironmentSampler(
     hdrRGB: Float32Array, // length = W*H*3, linear RGB in radiance units
     W: number,
     H: number,
-    /** Extern names to register the CDF textures under — caller-owned (E6). */
+    /** Extern names to register the CDF textures under — caller-owned. */
     names: { map: string; cond: string; marg: string },
     opts: { blur?: boolean; chart?: string; compensation?: boolean } = {},
 ): EnvSamplerBuildResult {

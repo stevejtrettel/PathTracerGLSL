@@ -1,8 +1,7 @@
 // Cylinder (finite, capped, canonical Y-axis — orientation is PLACEMENT, not shape:
 // a tilted cylinder is transform.rotation through the rigid-residual/frame arms,
-// exactly like box). Both backends' math in one wholesale file (§2.12);
-// placement-fold stage 4 added the analytic pair.
-// Provides (struct GENERATED from descriptor rows — A1): cylinder_sdf() (also the
+// exactly like box). Both backends' math in one wholesale file (§2.12).
+// Provides (struct GENERATED from descriptor rows): cylinder_sdf() (also the
 // analytic backend's containment query), cylinder_intersect(), cylinder_normal().
 
 // Exact signed distance to the capped cylinder (not a bound): correct sign, never
@@ -63,9 +62,9 @@ vec3 cylinder_normal(vec3 p, Cylinder c) {
     return normalize(vec3(q.x, 0.0, q.z));
 }
 
-// The INTERVAL form (impl-plan-sdf-as-shape T2) — the slab ∩ tube interval that
-// cylinder_intersect already computes internally, exposed as entry/exit for a marched
-// arm. Entry clamped to 0; cylinder_intersect stays untouched.
+// The INTERVAL form — the slab ∩ tube interval that
+// cylinder_intersect computes internally, exposed as entry/exit for a marched
+// arm. Entry clamped to 0.
 bool cylinder_interval(Ray ray, Cylinder c, out float t0, out float t1) {
     vec3 q = ray.origin - c.center;
     vec3 d = ray.direction;

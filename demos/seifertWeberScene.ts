@@ -111,3 +111,40 @@ export const seifertWeberRoomPtStrategy: RenderStrategy = {
     id: 'pt',
     estimator: { ...seifertWeberRoomStrategy.estimator, directLighting: 'none' },
 };
+
+// The hollowed cell: a ball about o is removed from D and the rest is solid. D is the Dirichlet
+// domain at o, so the ball cut at D's faces is exactly the union of its images
+// (QuotientDescriptor.dirichletAtOrigin), and the space is H³ minus the balls about every cell
+// center. Its radius lies between the inradius 0.996, so every face opens into a round window
+// (radius 0.67 in the face, whose inradius is 0.91), and the edge midradius 1.439, so beams 0.19
+// deep remain along the 30 edges, five meeting around each, twenty around each vertex node. The
+// camera stands inside the hollow looking down a face axis, through a window and the twisted
+// windows beyond it; the walls are the inside of one opaque sphere, in polished bronze. A small
+// warm lamp toward a corner and a dim cool one opposite light every copy of the hollow alike. In a
+// closed room every view ray ends on a lit wall, so matte walls under area lights read flat (no
+// pixel darker than 0.28 in a measured render); the metal's highlights and reflections give the
+// contrast, at a low exposure because light bounces between metal walls many times.
+const HOLLOW_R = 1.25;
+
+export const seifertWeberHollowScene: SceneDescription = {
+    id: 'seifert-weber-hollow',
+    name: 'Seifert–Weber hollow (H³/Γ)',
+    ambientSpace: { type: 'hyperbolic', quotient: { kind: 'seifert-weber' } },
+    objects: [
+        { type: 'sphere', parameters: { center: [0, 0, 0], radius: HOLLOW_R }, material: 'bronze', name: 'hollow' },
+    ],
+    materials: {
+        bronze: { model: 'ggx', f0: [0.5, 0.36, 0.24], roughness: 0.18 },
+    },
+    lights: [
+        { kind: 'sphere', position: [0.46, 0.46, 0.46], radius: 0.06, emission: [320, 210, 120] },
+        { kind: 'sphere', position: [-0.5, -0.5, 0.3], radius: 0.1, emission: [14, 24, 45] },
+    ],
+};
+
+export const seifertWeberHollowStrategy: RenderStrategy = {
+    ...seifertWeberRoomStrategy,
+    // farClip 9: a ray seen through two or three windows still reaches a wall.
+    measurement: { ...seifertWeberRoomStrategy.measurement, maxBounces: 5, farClip: 9 },
+    view: { tonemap: { type: 'aces', exposure: 0.12 } },
+};

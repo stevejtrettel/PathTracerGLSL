@@ -1,7 +1,7 @@
 // Box (axis-aligned canonical form — rotation comes from placement: the rigid-residual
 // arm for constant rotations, the frame tier for instanced placements). Both backends'
-// math in one wholesale file (§2.12); placement-fold stage 4 added the analytic pair.
-// Provides (struct GENERATED from descriptor rows — A1): box_sdf() (also the analytic
+// math in one wholesale file (§2.12).
+// Provides (struct GENERATED from descriptor rows): box_sdf() (also the analytic
 // backend's containment query), box_intersect(), box_normal().
 
 float box_sdf(vec3 p, Box b) {
@@ -15,10 +15,10 @@ float box_sdf(vec3 p, Box b) {
 // Root selection by the INSIDE test (tn < 0 ⇔ origin inside the box), never by a
 // t-threshold: an outside origin near a face must NOT fall through to the exit face —
 // that skips the entry interface and fakes an exit from a region the ray never entered
-// (the sphere_intersect review finding, transcribed). The floor is 0, not an epsilon:
+// (as in sphere_intersect). The floor is 0, not an epsilon:
 // self-intersection escape is OWNED by ray_spawn's provenance offset (hit.eps —
-// impl-plan-epsilon-discipline); a floor here deleted real shallow hits (the measured
-// slab-albedo J2 leak — this box IS that witness's geometry).
+// impl-plan-epsilon-discipline); a floor here would delete real shallow hits (the
+// slab-albedo witness's geometry is this box).
 bool box_intersect(Ray ray, Box b, out float t) {
     vec3 inv = 1.0 / ray.direction;
     vec3 t0 = (b.center - b.halfSize - ray.origin) * inv;
@@ -41,9 +41,8 @@ vec3 box_normal(vec3 p, Box b) {
     return vec3(0.0, 0.0, sign(q.z));
 }
 
-// The INTERVAL form (impl-plan-sdf-as-shape T2) — entry/exit of the slab intersection,
-// the shape a marched arm consumes. Entry clamped to 0; sibling of box_intersect, which
-// stays untouched.
+// The INTERVAL form (impl-plan-sdf-as-shape) — entry/exit of the slab intersection,
+// the shape a marched arm consumes. Entry clamped to 0; sibling of box_intersect.
 bool box_interval(Ray ray, Box b, out float t0, out float t1) {
     vec3 inv = 1.0 / ray.direction;
     vec3 ta = (b.center - b.halfSize - ray.origin) * inv;

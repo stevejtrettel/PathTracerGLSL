@@ -26,7 +26,7 @@ export const sphereDescriptor: PrimitiveDescriptor = {
     // exactly, so a marched arm is confined to precisely this shape's interval.
     marchBound: 'self',
     similarityClosed: true,   // isotropic: R fixes the canonical center — the fold is total
-    uvChart: true,            // (θ,φ) chart — sphere_uv (fable-imagery P1)
+    uvChart: true,            // (θ,φ) chart — sphere_uv
     bounds(v) {
         const c = (v.center as number[] | undefined) ?? [0, 0, 0];
         const r = v.radius as number;

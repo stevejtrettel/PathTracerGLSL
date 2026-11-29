@@ -6,9 +6,8 @@
  * The registry holds externally-loaded textures (e.g. an environment map + its CDFs)
  * under stable names. It does NOT own texture units or bind anything: the RenderExecutor
  * is the sole texture-unit authority — per pass, it binds framebuffer refs and
- * `extern:<name>` refs alike to sequential units in declaration order. (The old
- * fixed-unit reservation + bind-at-load scheme was the blind-executor violation and
- * collided with pass-input units — audit F1/F10; deleted in env-as-light T1.)
+ * `extern:<name>` refs alike to sequential units in declaration order, so registered
+ * textures never collide with pass-input units.
  */
 export class TextureRegistry {
     private gl: WebGL2RenderingContext;

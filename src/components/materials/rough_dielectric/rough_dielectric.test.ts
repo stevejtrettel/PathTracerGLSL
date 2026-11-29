@@ -312,8 +312,8 @@ describe('rough dielectric §11.3 pdf–histogram consistency (TS twin of rough_
         // At η = 1 the refracted direction is −wo for every microfacet and F = 0, so all the
         // mass sits on one direction. The microfacet sampling branch reaches that direction
         // with an infinite pdf: the Jacobian's denominator (wi·m + η wo·m)² vanishes. Under
-        // MIS that became ∞/∞ = NaN and poisoned pixels (thin rough-glass sheets, glass in
-        // index-matched glass). The fix treats it as a delta sample; this pins BOTH halves
+        // MIS that would be ∞/∞ = NaN (thin rough-glass sheets, glass in index-matched
+        // glass), so the model treats it as a delta sample; this pins BOTH halves
         // of that: every sample is the pass-through, and eval/pdf are zero everywhere, so
         // the delta sample is the complete BSDF (nothing is lost or double-counted).
         const rand = lcg(2718);

@@ -1,8 +1,6 @@
-// components/intersection/index.ts — the intersection family registry (audit batch 4).
+// components/intersection/index.ts — the intersection family registry.
 //
-// Held since the family's founding ("deliberately held for the BVH/mesh backend");
-// opened now that the mesh/instancing batches produced the family's first genuine
-// one-of-N axes. NOTE the family's unusual shape: geometry BACKENDS are scene-derived
+// NOTE the family's unusual shape: geometry BACKENDS are scene-derived
 // capabilities that COMPOSE (ProgramDescription.intersection.backends — no registry, a
 // fourth geometry class is a design event, not an occupant drop). What IS one-of-N is
 // the TRAVERSAL choice per backend — these registries make "a new traversal engine =
@@ -60,8 +58,8 @@ export interface InstanceAccelDescriptor {
      *  ledger slot (tlasBase into `nodes`; cwbvh bases when the engine uses them).
      *  Visits placements (index var `i`), running the `leaf` lines per placement,
      *  pruned by `bound` (hit.t or maxDist). `count` is the batch's instance count —
-     *  linear bakes it as the loop-bound LITERAL (define-cleanup Aug 8: a define
-     *  consumed only by generated code was pure indirection); tlas ignores it (bounds
+     *  linear bakes it as the loop-bound LITERAL (not a define: a define
+     *  consumed only by generated code would be pure indirection); tlas ignores it (bounds
      *  live in the node texture). Leaf lines arrive at RELATIVE indent (0 = leaf
      *  scope); the walk pads them to its own nesting depth, so each occupant's dump
      *  indents like hand-written code. */
@@ -176,8 +174,8 @@ export interface ObjectDispatchDescriptor {
 
 export const DEFAULT_OBJECT_DISPATCH = 'unrolled';
 
-/** Above this many MARCHED objects, the default flips to 'table' (measured Aug 10 2026,
- *  impl-plan-sdf-as-shape T6). Every marched object's arm carries its own march loop,
+/** Above this many MARCHED objects, the default flips to 'table' (measured;
+ *  impl-plan-sdf-as-shape). Every marched object's arm carries its own march loop,
  *  which the compiler inlines and specialises, and the cost is superlinear in the number
  *  of copies. Time to ready:
  *
@@ -215,7 +213,7 @@ export const ANALYTIC_RECORD_TEXELS = 5;
 export const LEAF_ANALYTIC = 0;
 export const LEAF_MESH = 1;
 export const LEAF_BATCH = 2;
-/** Boxed-SDF leaves (fable-sdf-accel / impl-plan-sdf-accel T2): the leaf's record is
+/** Boxed-SDF leaves (fable-sdf-accel / impl-plan-sdf-accel): the leaf's record is
  *  folded params + the §6.1 rigid-residual tail (q_inv texel, (t_rigid, 1) texel —
  *  positional, immediately after the params floats), riding the same 5-texel stride
  *  and records region as the analytic entries. Leaf-size-1 scene TLAS ⇒ the march

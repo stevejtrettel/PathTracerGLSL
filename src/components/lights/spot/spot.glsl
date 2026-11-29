@@ -9,7 +9,7 @@
 // smoothstep is undefined at equal edges).
 // METRIC EXEMPTION (trace-loop contract): raw dot() on world-space physical directions is
 // deliberate — light samplers are Euclidean closed forms; curved spaces get new bodies (§5.3).
-// Provides (struct GENERATED from descriptor rows — A1): spot_light_sample().
+// Provides (struct GENERATED from descriptor rows): spot_light_sample().
 // Depends on: LightSample, LIGHT_DELTA, Point, Spectrum.
 
 LightSample spot_light_sample(SpotLight l, Point p, vec2 xi) {

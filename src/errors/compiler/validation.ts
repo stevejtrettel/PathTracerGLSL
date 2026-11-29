@@ -82,7 +82,7 @@ function validateStructure(
         bag.error('renderer-no-passes', 'CompiledRenderer must have at least one render pass').add();
     }
 
-    // §9 rule 1, refined for headless pipelines (T4): at most one 'screen' framebuffer; a
+    // §9 rule 1, refined for headless pipelines: at most one 'screen' framebuffer; a
     // pass targeting 'screen' requires it to exist (else a mid-frame "Resource not found").
     // ZERO screens is legal iff no pass outputs to screen — bake/offline pipelines render
     // to fixed-size textures and are read back, never displayed.
@@ -95,7 +95,7 @@ function validateStructure(
             .add();
     }
 
-    // Fixed-size framebuffers (T4 contract extension): size must be positive integers,
+    // Fixed-size framebuffers (a contract extension): size must be positive integers,
     // and 'screen' can't carry one (the canvas owns its size).
     for (const fb of renderer.pipeline.framebuffers) {
         if (fb.size === undefined) continue;

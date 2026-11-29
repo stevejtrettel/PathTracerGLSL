@@ -28,7 +28,7 @@
 // then σ_t = 1/radius, σ_s = α·σ_t, σ_a = (1 − α)·σ_t. This is the inversion specified by
 // OpenPBR and implemented in Cycles, so our numbers are comparable with production's.
 //
-// WHAT WE DELIBERATELY DID NOT COPY (docs/fable-subsurface.md §5, owner-decided):
+// WHAT WE DELIBERATELY DID NOT COPY (docs/fable-subsurface.md §5):
 //   • No hidden per-channel radius default. OpenPBR ships (1.0, 0.5, 0.25) so that one radius
 //     dial produces skin's reddish bleed; that bakes a colour shift into a parameter which looks
 //     neutral. Radius here defaults to EQUAL across channels and per-channel values are typed

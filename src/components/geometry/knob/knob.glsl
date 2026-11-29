@@ -21,7 +21,7 @@
 // THE BOUND IS MEASURED, not guessed (knob.ts): the corpus documents no per-model
 // extent, so the field was transcribed to TS and sampled — the same twin the containment
 // vitest runs. That is the recipe every future vendored model follows.
-// Provides (struct + march/normal GENERATED — A1, fable-sdf-contract §4): knob_sdf().
+// Provides (struct + march/normal GENERATED — fable-sdf-contract §4): knob_sdf().
 
 /*******************************************************************************
  * The MIT License (MIT)

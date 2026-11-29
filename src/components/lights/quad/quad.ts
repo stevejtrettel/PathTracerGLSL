@@ -39,8 +39,8 @@ export const quadLightDescriptor: LightKindDescriptor = {
     // QuadLight.normal + QuadLight.area — compile-time data (the one-sided pin).
     derivedFields: [
         { name: 'normal', kind: 'direction', shape: 'vec3' },
-        // 'area' scales s², not s — the honest kind (D1; 'length' here would silently
-        // under-scale A the day light params take Value<T> transforms).
+        // 'area' scales s², not s — the honest kind ('length' here would silently
+        // under-scale A once light params take Value<T> transforms).
         { name: 'area', kind: 'area', shape: 'number' },
     ],
     derivedCtorFields(v) {
@@ -52,7 +52,7 @@ export const quadLightDescriptor: LightKindDescriptor = {
     power(v) {
         return Math.max(1e-8, Math.PI * quadArea(v.edge1 as number[], v.edge2 as number[]) * radiantScalar(v.radiance as number[]));
     },
-    // Desugar (A3): hittable — a backing quad region + the registry entry, both from
+    // Desugar: hittable — a backing quad region + the registry entry, both from
     // the SAME authored fields; the sampleAsLight inverse reads the FOLDED region.
     toValues: (a, product) => ({
         corner: a.corner as number[], edge1: a.edge1 as number[], edge2: a.edge2 as number[], radiance: product,

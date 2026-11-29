@@ -32,14 +32,14 @@ export const sphereLightDescriptor: LightKindDescriptor = {
         const r = v.radius as number;
         return Math.max(1e-8, Math.PI * 4 * Math.PI * r * r * radiantScalar(v.radiance as number[]));
     },
-    // Desugar (A3): authored 'position' becomes the struct/primitive 'center'.
+    // Desugar: authored 'position' becomes the struct/primitive 'center'.
     toValues: (a, product) => ({ center: a.position as number[], radius: a.radius as number, radiance: product }),
     region: {
         primitive: 'sphere',
         parameters: (a) => ({ center: a.position as number[], radius: a.radius as number }),
     },
     valuesFromRegion: (p, Le) => ({ center: p.center, radius: p.radius, radiance: Le }),
-    // No validateAuthored: every rule is separable and lives on the rows (D1).
+    // No validateAuthored: every rule is separable and lives on the rows.
     // Light-tree leaf box (fable-light-bvh §5): center ± r.
     treeBounds(v) {
         const c = v.center as [number, number, number];

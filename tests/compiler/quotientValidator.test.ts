@@ -280,6 +280,15 @@ describe('Seifert–Weber Validator rules', () => {
             .some((m) => /light 1 \(quad\) has no bound for its backing 'quad'/.test(m))).toBe(true);
     });
 
+    it('accepts a non-emitting sphere about o of any radius (D is the Dirichlet domain at o)', () => {
+        // Radius 1.25 opens every face (r_in = 0.996) and leaves the edges (midradius 1.439).
+        expect(swErrors((s) => { s.objects.push(ball([0, 0, 0], 1.25)); })).toEqual([]);
+        expect(swErrors((s) => { s.objects.push({ ...(ball([0, 0, 0], 1.25) as PrimitiveObject), transform: { rotation: { axis: [0, 1, 0], angle: 0.6 } } }); })).toEqual([]);
+        // Off o, or emitting, it is an object crossing faces like any other.
+        expect(swErrors((s) => { s.objects.push(ball(along(0.01), 1.25)); }).some((m) => /object 1 crosses a face of D/.test(m))).toBe(true);
+        expect(swErrors((s) => { s.objects.push(ball([0, 0, 0], 1.25, 'glow')); }).some((m) => /object 1 crosses a face of D/.test(m))).toBe(true);
+    });
+
     it('requires every light inside D, and rejects delta lights', () => {
         expect(swErrors((s) => { s.lights[0] = { kind: 'disk', position: along(0.85), normal: [0, -1, 0], radius: 0.2, emission: 5 }; })
             .some((m) => /light 0 \(disk\) is not inside D/.test(m))).toBe(true);

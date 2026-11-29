@@ -1,9 +1,8 @@
 /**
- * HdrColorInput — a RADIOMETRIC color editor (engine-app pass E2, owner-picked
- * interface): a chroma swatch × an intensity slider, whose PRODUCT is the parameter.
+ * HdrColorInput — a RADIOMETRIC color editor: a chroma swatch × an intensity slider, whose PRODUCT is the parameter.
  *
  * Why: ColorPicker is an LDR widget — hex round-trips clamp to [0,1], so touching a
- * swatch bound to `emission: 40` silently dimmed the lamp 40×. Decomposition here is
+ * swatch bound to `emission: 40` would silently dim the lamp 40×. Decomposition here is
  * max-channel: intensity = max(r,g,b); chroma = value/intensity (max channel 1 —
  * always in-gamut, safe for the hex swatch). Editing either side recomposes the
  * product; neither side can destroy magnitude.

@@ -1,8 +1,7 @@
-// Triangle-mesh engine — packer + shared contract (impl-plan-meshes; rail v2 per
-// fable-data-rail). The GLSL leaf (mesh.glsl) is imported by the intersection feature;
+// Triangle-mesh engine — packer + shared contract (impl-plan-meshes; fable-data-rail). The GLSL leaf (mesh.glsl) is imported by the intersection feature;
 // this file owns the TS side both the compiler and the app depend on:
 //   - sceneMeshes(objects) — THE mesh-ordinal truth: the scene's meshes in scene order.
-//     Planner and App both iterate THIS list (the A5 pattern); the LEDGER
+//     Planner and App both iterate THIS list; the LEDGER
 //     (components/data — via the dataTenantsOf adapter) assigns where each mesh's bytes
 //     live in the shared channels.
 //   - packMesh(mesh) — a MeshObject's flat arrays → RAW payloads (BVH-built, leaf-order
@@ -19,7 +18,7 @@ export function sceneMeshes(objects: readonly ObjectDescription[]): MeshObject[]
     return objects.filter((o): o is MeshObject => 'kind' in o && o.kind === 'mesh');
 }
 
-/** A mesh's RAW rail payloads (rail v2): tenant-LOCAL ids throughout — the channel
+/** A mesh's RAW rail payloads: tenant-LOCAL ids throughout — the channel
  *  writes add the ledger bases. */
 export interface PackedMesh {
     vertexCount: number;

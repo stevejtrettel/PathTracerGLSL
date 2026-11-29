@@ -33,10 +33,10 @@ class ParameterManager {
     // Value cache for change detection (uniform values are same across shaders)
     private uniformValueCache = new Map<string, any>();
 
-    // E7 (recompute-on-change): per-binding INPUT snapshots + the last computed value.
-    // Closures run only when an input actually changed — previously every compute()
-    // (camera basis, light CDFs, majorants, env selection) ran once per shader per
-    // frame unconditionally, the scaling cliff for hundreds of driven objects. Inputs
+    // Recompute-on-change: per-binding INPUT snapshots + the last computed value.
+    // Closures run only when an input actually changed — running every compute()
+    // (camera basis, light CDFs, majorants, env selection) once per shader per
+    // frame is the scaling cliff for hundreds of driven objects. Inputs
     // are snapshotted BY COPY (the reused-mutated-array trap documented below).
     private inputSnapshots = new Map<string, Record<string, any>>();
     private computedValues = new Map<string, any>();
@@ -105,7 +105,7 @@ class ParameterManager {
                 paramValues[paramPath] = parameters[paramPath];
             }
 
-            // E7: run the closure only when an input changed; otherwise reuse the last
+            // Run the closure only when an input changed; otherwise reuse the last
             // computed value (also collapses the per-SHADER recompute — the value is
             // shader-independent, so the second shader this frame reuses it too).
             let value: any;
@@ -251,7 +251,7 @@ class ParameterManager {
 }
 
 // ============================================================================
-// E7 helpers — exact input comparison (params are exact JS values; the epsilon
+// Recompute-on-change helpers — exact input comparison (params are exact JS values; the epsilon
 // tolerance belongs to the GPU-upload cache, not here) + by-copy snapshots.
 // ============================================================================
 

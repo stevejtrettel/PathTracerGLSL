@@ -12,8 +12,8 @@
 //             uv (xy/vertex). All four ALWAYS present (the packer fills geometric-safe
 //             defaults) so the leaf takes fixed sampler args.
 //
-// v0 is BRUTE FORCE: mesh_nearest_local scans [0, triCount). The BVH upgrade (v1) wraps a
-// node walk around the SAME leaf triangle test — only the scanned ranges change.
+// Two walks share the SAME leaf triangle test: BRUTE FORCE (mesh_nearest_local scans
+// [0, triCount)) and the BVH node walk — only the scanned ranges differ.
 //
 // Local ray convention (ray-into-local, t-preserving): the wrapper passes ro/rd = the world
 // ray mapped by the INVERSE similarity WITHOUT re-normalizing rd, so the local parameter t
@@ -31,7 +31,7 @@
 // entry and refuses shallow exits, which reads as a measurable loss in dense media (witness
 // mesh-slab-albedo, σ_t = 20) and breaks scale invariance (witness mesh-scale-twin).
 //
-// RAIL v2 ADDRESSING (fable-data-rail): ALL meshes share one channel per role; every
+// RAIL ADDRESSING (fable-data-rail): ALL meshes share one channel per role; every
 // query takes baked base offsets — vbase (vertex texels: vertices/normals/uvs), tbase
 // (triangle texels: indices), nbase (node texels: nodes). Ids STORED in texels stay
 // mesh-LOCAL; only the fetches add the bases.
@@ -63,9 +63,8 @@ vec3 mesh_pos(sampler2D posTex, uint vi)  { return texelFetch(posTex, data_texel
 vec3 mesh_nrm(sampler2D nrmTex, uint vi)  { return texelFetch(nrmTex, data_texel1d(vi), 0).xyz; }
 vec2 mesh_uv (sampler2D uvTex,  uint vi)  { return texelFetch(uvTex,  data_texel1d(vi), 0).xy;  }
 
-// Fetch triangle i's index triple + vertex positions — THE one leaf prologue (the walk
-// consolidation, Aug 10 2026: this 4-line fetch existed in four copies; the containment
-// walks' inline leaves had begun to drift from the ray leaves).
+// Fetch triangle i's index triple + vertex positions — THE one leaf prologue, shared by
+// the ray walks and the containment walks.
 uvec3 mesh_tri_fetch(sampler2D posTex, sampler2D idxTex, uint vbase, uint tbase, uint i, out vec3 a, out vec3 b, out vec3 c) {
     uvec3 tri = uvec3(texelFetch(idxTex, data_texel1d(tbase + i), 0).xyz);
     a = mesh_pos(posTex, vbase + tri.x);
@@ -139,7 +138,7 @@ void mesh_side_range(sampler2D posTex, sampler2D idxTex, uint vbase, uint tbase,
     }
 }
 
-// ── Brute force: the whole soup as one range (v0) ────────────────────────────────────────────
+// ── Brute force: the whole soup as one range ────────────────────────────────────────────
 bool mesh_nearest_local(
     sampler2D posTex, sampler2D idxTex, sampler2D nrmTex, sampler2D uvTex,
     uint vbase, uint tbase,
@@ -155,7 +154,7 @@ bool mesh_any_local(sampler2D posTex, sampler2D idxTex, uint vbase, uint tbase, 
     return mesh_any_range(posTex, idxTex, vbase, tbase, 0u, triCount, ro, rd, maxDist);
 }
 
-// ── BVH: a fixed-stack DFS around the shared leaf (v1). data_texel1d/bvh_aabb_hit/BVH_STACK_DEPTH
+// ── BVH: a fixed-stack DFS around the shared leaf. data_texel1d/bvh_aabb_hit/BVH_STACK_DEPTH
 //    come from the included rail/accel files. Node layout: 2 RGBA32F texels/node (min.xyz+A, max.xyz+B);
 //    A >= 0 → LEAF (count=A, offset=B);  A < 0 → INTERNAL (axis=-A-1, rightChild=B, left=i+1). ──
 
@@ -312,7 +311,7 @@ bool mesh_any_bvh(sampler2D posTex, sampler2D idxTex, sampler2D bvhTex, uint vba
         } else if (ptr + 2 < BVH_STACK_DEPTH) {
             // DELIBERATE deviation from the nearest walk: any-hit terminates on the FIRST
             // blocker, so near-first ordering buys nothing — the axis decode is skipped
-            // and children push unordered (declared, not drift — Aug 10 2026).
+            // and children push unordered.
             stack[++ptr] = ni + 1;
             stack[++ptr] = int(n1.w);
         }

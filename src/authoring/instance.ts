@@ -50,10 +50,9 @@ export function grid(counts: [number, number, number], spacing: number, center: 
 }
 
 /** UNIT prototypes for instanceCloud — `size` multiplies these, so size = sphere RADIUS
- *  and cube HALF-EDGE. 'cube' landed with placement-fold stage 4 (Aug 10 2026): box
- *  carries an analytic slab intersector, and the old "per-context backend fact" worry
- *  is dissolved — the fold THROWS on rotated non-closed shapes instead of silently
- *  dropping R, and instanced boxes ride the rotation-safe FRAME tier (2-texel rigid
+ *  and cube HALF-EDGE. 'cube' uses box's analytic slab intersector; the fold THROWS on
+ *  rotated non-closed shapes instead of silently dropping R, and instanced boxes ride
+ *  the rotation-safe FRAME tier (2-texel rigid
  *  records; the params tier stays sphere-only — box is not similarityClosed). */
 const CLOUD_SHAPES: Record<string, { type: string; parameters: PrimitiveValues }> = {
     sphere: { type: 'sphere', parameters: { radius: 1.0 } },

@@ -13,7 +13,7 @@
 // -media). So the object here is DECLARED to be the ε-neighbourhood of the limit set:
 // `thickness` is that ε, authored in world units, and the field is a true signed
 // distance to it with a genuine interior. A dielectric apollonian is then meaningful,
-// containment works, and the picture no longer moves when the tolerance does.
+// containment works, and the picture does not move when the tolerance does.
 //
 // Subtracting a constant keeps the estimate conservative: if f ≤ dist(p, Z) then for p
 // outside the thickened set, dist(p, Z_t) = dist(p, Z) − t ≥ f − t. Never overestimates.
@@ -21,8 +21,8 @@
 // Deferred: the ORBIT TRAP. The reference exposes min(|p|, |p|²) over the orbit as
 // colouring data, which wants a per-shape data channel this repo does not have yet
 // (Hit.uv is a surface chart, and an orbit trap is not one — faking it there would be
-// the kind of magic fable-imagery P2 explicitly refused).
-// Provides (struct + march/normal GENERATED — A1, fable-sdf-contract §4): apollonian_sdf().
+// the kind of magic fable-imagery refuses).
+// Provides (struct + march/normal GENERATED — fable-sdf-contract §4): apollonian_sdf().
 
 // The core gasket: fold into ±1 cells, invert in a sphere of radius² `morph`, and
 // accumulate the conformal scale — the estimate is the folded distance divided by it.

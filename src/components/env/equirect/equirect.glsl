@@ -1,6 +1,6 @@
-// Equirect environment CHART (env-as-light D11: a sampler = a chart × a weight policy).
+// Equirect environment CHART (a sampler = a chart × a weight policy).
 // Provides: env_chart_uv(), env_chart_dir(), env_texel_dOmega(). This file is the chart seam —
-// T5's octahedral chart is a drop-in replacement behind the same names. (Unlike octahedral,
+// The octahedral chart is a drop-in replacement behind the same names. (Unlike octahedral,
 // this chart applies u_envRotation inline — it does not call the shared env_rotate_y block.)
 // Depends on: equirect_uv (equirect_map.glsl, which the chart descriptor's `needs` includes).
 //

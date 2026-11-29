@@ -10,7 +10,7 @@
 // The GLSL chart (octahedral.glsl, this folder) is a line-for-line transcription of these
 // two functions — change one, change both (the sampler's pdf depends on the pair agreeing).
 
-// D5: ONE Vec3Tuple — geometry/similarity.ts owns it (components-internal import).
+// ONE Vec3Tuple — geometry/similarity.ts owns it (components-internal import).
 import type { Vec3Tuple } from '../../geometry/similarity.js';
 export type { Vec3Tuple } from '../../geometry/similarity.js';
 

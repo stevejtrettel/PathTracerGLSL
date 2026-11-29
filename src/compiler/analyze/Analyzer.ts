@@ -15,7 +15,7 @@ export function scatteringComputed(features: SceneFeatures, scattering: 'full' |
 
 export function analyze(scene: SceneDescription): SceneFeatures {
     // --- Media (§3.5/§3.6, fable-volumetric-component.md) ---
-    // (No geometry backend counts, per-model flags, or heterogeneous flag here — C4:
+    // (No geometry backend counts, per-model flags, or heterogeneous flag here:
     // the census carries exactly what Validator/Planner read; routing predicates like
     // mediumRoutesToTracking are computed at their decision sites from shared types.ts
     // predicates, never mirrored as census fields.)

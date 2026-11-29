@@ -111,7 +111,7 @@ export function createWidget(meta: ParameterMetadata, options: WidgetFactoryOpti
         }
 
         case 'color': {
-            // E2: radiometric colors get the chroma × intensity composite — the plain
+            // Radiometric colors get the chroma × intensity composite — the plain
             // swatch's hex round-trip clamps to [0,1] and would destroy HDR magnitudes.
             if (meta.hdr) {
                 return new HdrColorInput(value as number[], {

@@ -1,4 +1,4 @@
-// T2 — LIGHT SAMPLING / NEE, surface site (included when NEE is on).
+// The light technique — LIGHT SAMPLING / NEE, surface site (included when NEE is on).
 // Both edge endpoints known immediately: sample, shadow-test, score — all local.
 // Provides: light_sample_direct().
 // Depends on: PathState core, combiner_w_light (generated), lighting_sample,

@@ -71,16 +71,16 @@ export const quadDescriptor: PrimitiveDescriptor = {
     },
     provides: { sdf: false, analytic: true },
     similarityClosed: true,   // orientation lives in the edge vector rows
-    uvChart: true,            // natural [0,1]² along the edges — quad_uv (fable-imagery P1)
+    uvChart: true,            // natural [0,1]² along the edges — quad_uv (fable-imagery)
     // Zero-thickness: never claims containment in scene_region_at — which is exactly
     // what makes it ONE-SIDED under region_to emission (and why back-face hits need
-    // the entering-side probe, audit H2).
+    // the entering-side probe).
     thin: true,
     // Quad.normal — the precompiled emitting side (unit cross is scale-invariant
     // under s>0, so it is never scaled).
     derivedFields: [{ name: 'normal', kind: 'direction', shape: 'vec3' }],
     derivedCtorFields: (v) => [quadNormal(v.edge1 as number[], v.edge2 as number[])],
-    // COUPLED rule (C5): area relates edge1 AND edge2 — a zero cross product is NaN in
+    // COUPLED rule: area relates edge1 AND edge2 — a zero cross product is NaN in
     // the normal formatter; near-zero areas make Inf pdfs if emissive. ONE formula
     // (quadCross) with the quad LIGHT's identical rule (both routes, one truth).
     validateValues(v) {

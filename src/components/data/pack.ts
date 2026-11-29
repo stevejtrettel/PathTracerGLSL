@@ -1,14 +1,13 @@
-// components/data/pack.ts — channel assembly + grid packers (rail v2, fable-data-rail).
-// Absorbs components/data_textures.ts (rail v1). The WRITE side of the ledger: allocate a
+// components/data/pack.ts — channel assembly + grid packers (fable-data-rail).
+// The WRITE side of the ledger: allocate a
 // channel at its ledger total, write each tenant's payload at its region base. All
 // channels are RGBA32F at the fixed DATA_TEX_WIDTH; the GLSL side addresses via
 // data_texel1d (glsl/core/data_texture.glsl) — the ONE width both sides share.
 // Pure TS, no imports (components purity).
 
 /** Fixed width for every data channel (row-major linear layout). A knob, not a
- *  structural gate — bumped 2048 → 4096 on Aug 7 2026 when the 1.4M-instance octic
- *  cloud tripped the Validator's nodes-channel ceiling (the declared trigger,
- *  fable-instance-clouds §8). 4096² texels ≈ 16.7M per channel → ~4M instances/batch. */
+ *  structural gate: it sets the Validator's nodes-channel ceiling
+ *  (fable-instance-clouds §8). 4096² texels ≈ 16.7M per channel → ~4M instances/batch. */
 export const DATA_TEX_WIDTH = 4096;
 
 /** One packed channel ready for a WebGL2 RGBA32F upload. */
@@ -25,8 +24,7 @@ function channelHeight(texelCount: number): number {
 }
 
 /** Write a comps-per-item payload at a base texel (remaining texel components stay 0) —
- *  THE one strided-write loop (the pack consolidation, Aug 10 2026: the vec3/vec2/uvec3
- *  writers were byte-identical loop bodies differing only in element type and stride). */
+ *  THE one strided-write loop, for every element type (vec3/vec2/uvec3) and stride. */
 function writeItems(dst: Float32Array, baseTexel: number, src: ArrayLike<number>, comps: number, count: number): void {
     for (let i = 0; i < count; i++) {
         const t = (baseTexel + i) * 4;

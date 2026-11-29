@@ -303,9 +303,7 @@ meshes.
 
 **Known open defects**: in the 3-torus, with a GGX ball at roughness 0.15, pt-nee read 2.8% low
 against pt and pt-mis (cause untested; the `torus-lights` witness uses roughness 0.45, and
-CHANGELOG 2026-11-07 names the check that would decide it). 221 of the 265 synchronous suite scenes warn that the transport
-feature provides `light_query_medium` with nothing requiring it (dead generated code; an
-exact-linkage gap, not yet investigated). Float-sampler precision outside the two spectral tables still needs
+CHANGELOG 2026-11-07 names the check that would decide it). Float-sampler precision outside the two spectral tables still needs
 a portability audit (many declarations use GLSL's default lowp; SwiftShader does not expose
 reduced-precision failures). cube-cloud-ref does not finish under SwiftShader (tests/witnesses/
 README.md). docs/claude-review-2026-09-25.md lists what the review of the Sep 24–25 work

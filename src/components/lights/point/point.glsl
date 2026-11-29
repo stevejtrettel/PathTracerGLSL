@@ -5,7 +5,7 @@
 // (never hittable, never MIS-queried).
 // METRIC EXEMPTION (trace-loop contract): raw dot() on world-space physical directions is
 // deliberate — light samplers are Euclidean closed forms; curved spaces get new bodies (§5.3).
-// Provides (struct GENERATED from descriptor rows — A1): point_light_sample().
+// Provides (struct GENERATED from descriptor rows): point_light_sample().
 // Depends on: LightSample, LIGHT_DELTA, Point, Spectrum.
 
 LightSample point_light_sample(PointLight l, Point p, vec2 xi) {

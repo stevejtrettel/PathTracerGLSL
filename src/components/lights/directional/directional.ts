@@ -1,7 +1,6 @@
-// Directional (distant) light descriptor — co-located with directional.glsl
-// (impl-plan-directional-beam T1: the reserved input word becomes the registered kind).
+// Directional (distant) light descriptor — co-located with directional.glsl.
 // Authored as {direction, emission}. `emission` authors IRRADIANCE E (W/m², measured
-// ⊥ to the direction) — the B2 ladder's delta-direction rung; `direction` is the
+// ⊥ to the direction) — the dimensional ladder's delta-direction rung; `direction` is the
 // PROPAGATION direction (spot's convention — the way light travels).
 
 import type { LightKindDescriptor } from '../../descriptors.js';
@@ -29,6 +28,6 @@ export const directionalLightDescriptor: LightKindDescriptor = {
         const r = ctx?.worldRadius ?? 10;
         return Math.max(1e-8, Math.PI * r * r * radiantScalar(v.irradiance as number[]));
     },
-    // Desugar (A3): delta — registry entry only, no region.
+    // Desugar: delta — registry entry only, no region.
     toValues: (a, product) => ({ direction: unitVec3(a.direction as number[]), irradiance: product }),
 };

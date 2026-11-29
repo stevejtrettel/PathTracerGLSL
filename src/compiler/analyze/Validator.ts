@@ -60,7 +60,7 @@ export function validate(
     strategy: RenderStrategy,
     bag: DiagnosticBag,
 ): void {
-    if (AMBIENT_SPACES[features.ambientSpace] === undefined) {   // D3: registry-gated (the door)
+    if (AMBIENT_SPACES[features.ambientSpace] === undefined) {   // registry-gated (the door)
         bag.error('invalid-setting', `Ambient space '${features.ambientSpace}' not yet supported`)
             .add();
     }
@@ -103,14 +103,13 @@ export function validate(
             .add();
     }
 
-    // --- Lights (impl-plan-area-lights A0; degeneracy rules registry-driven — A3) ---
+    // --- Lights (degeneracy rules registry-driven) ---
     for (let i = 0; i < scene.lights.length; i++) {
         const light = scene.lights[i];
         const d = LIGHT_KINDS[light.kind];
         // Unregistered kinds are REJECTED, never silently skipped (the Planner's skip is
         // the unreachable backstop) — a typo'd kind must not render the scene minus one
-        // light with no diagnostic. ('directional' was reserved vocabulary with its own
-        // message until impl-plan-directional-beam registered the real kind.)
+        // light with no diagnostic.
         if (d === undefined) {
             bag.error('invalid-setting',
                 `Light ${i}: unknown light kind '${light.kind}' (registered kinds: ${Object.keys(LIGHT_KINDS).join(', ')})`)
@@ -125,10 +124,10 @@ export function validate(
             if (backing !== undefined) gateSpace(`Light ${i}`, `its backing primitive '${d.region.primitive}'`, spacesOf(backing.glsl));
             gateSpace(`Light ${i}`, `its backing material model '${LIGHT_BACKING_MODEL}'`, spacesOf(MATERIAL_MODELS[LIGHT_BACKING_MODEL]!.glsl));
         }
-        // Authored-input schema (C7 parity with geometry): unknown keys warn (typo class),
+        // Authored-input schema (as for geometry): unknown keys warn (typo class),
         // missing required / wrong shape error, then the row's declarative constraint
-        // (D1: the shared RowConstraint vocabulary). Runs BEFORE the coupled rules so
-        // validateAuthored may assume well-shaped input (a missing edge used to throw a
+        // (the shared RowConstraint vocabulary). Runs BEFORE the coupled rules so
+        // validateAuthored may assume well-shaped input (a missing edge would throw a
         // raw TypeError from inside the area formula). Row DEFAULTS are applied first
         // (the ONE framework application — the same record the Planner desugar sees),
         // so constraints and coupled rules judge the value that will actually be used.
@@ -196,18 +195,18 @@ export function validate(
     }
 
     // --- Per-object GEOMETRY validation, ONE truth (validateGeometryObject): backend
-    // pins + descriptor degeneracy (B1 + audit C1), primitive parameter schemas (R3 /
-    // review C7), and mesh buffer sanity (impl-plan-meshes). Instanced batches route
+    // pins + descriptor degeneracy, primitive parameter schemas, and mesh buffer
+    // sanity (impl-plan-meshes). Instanced batches route
     // their PROTOTYPE through the SAME function in the instanced loop below — a
     // prototype IS an object description, so it gets full validation, never a shallow
-    // parallel check (the audit's A3 finding).
+    // parallel check.
     for (let i = 0; i < scene.objects.length; i++) {
         const obj = scene.objects[i];
         if (isInstancedObject(obj)) continue;   // prototype validated with its batch below
         validateGeometryObject(obj, `Object ${i}`, [`objects[${i}]`], bag, space, gateSpace);
     }
 
-    // --- Finiteness (audit C6): a NaN/Inf anywhere in the scene reaches the GLSL number
+    // --- Finiteness: a NaN/Inf anywhere in the scene reaches the GLSL number
     // formatter, which throws a raw unmapped Error. One central sweep; the formatter throw
     // stays as an unreachable backstop.
     validateFinite(scene.objects, 'objects', bag);
@@ -215,14 +214,14 @@ export function validate(
     validateFinite(scene.lights, 'lights', bag);
     validateFinite(scene.environment, 'environment', bag);
 
-    // Expression-declared params (heterogeneous D4, general to any expression property):
+    // Expression-declared params (any expression property):
     // each entry must be well-shaped, and its derived uniform must actually appear in
-    // the expression source (C5 inert-knob class). The namespace/collision checks below
+    // the expression source (an inert knob is an error). The namespace/collision checks below
     // cover these paths automatically — GlslExpressionParam is ValueParam-shaped, so
     // collectParamPaths picks them up.
     validateExpressionParams(scene.materials, 'materials', bag);
 
-    // --- Parameter namespace (naming batch N2 — audit P2/P3) ---
+    // --- Parameter namespace ---
     // Reserved paths/prefixes are engine/app-minted channels (compiler/types.ts); an
     // authored param there silently fights the builtin. paramToUniform collisions
     // ('a.b_c' and 'a_b.c' → u_a_b_c) would silently SHARE one uniform.
@@ -245,7 +244,7 @@ export function validate(
             }
             // The path becomes a GLSL identifier (u_<path with dots → underscores>): anything but
             // dot-separated identifiers emits unparseable GLSL, and a double underscore is
-            // reserved in GLSL ES (ANGLE rejects it — the Jul 17 reserved-`__` bug).
+            // reserved in GLSL ES (ANGLE rejects it).
             if (!/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(path) || paramToUniform(path).includes('__')) {
                 bag.error('invalid-setting',
                     `Parameter '${path}' is not a valid name: use dot-separated identifiers (letters, digits, single underscores), e.g. 'key.tint'`)
@@ -264,7 +263,7 @@ export function validate(
 
     // Integer-like material names would silently reorder under JS key iteration
     // (integer-like string keys iterate FIRST) — with insertion-order material ids
-    // (naming batch N1) that would scramble identity. Reject them.
+    // that would scramble identity. Reject them.
     for (const name of Object.keys(scene.materials)) {
         if (/^(0|[1-9][0-9]*)$/.test(name)) {
             bag.error('invalid-setting',
@@ -276,9 +275,9 @@ export function validate(
     // feed the same reusable validator without changing its behavior (propertyValidation.ts).
     validateSceneProperties(scene, bag);
 
-    // sampleAsLight (§6.2 / V1-C2): explicit true demands an analytically samplable emitter —
+    // sampleAsLight (§6.2): explicit true demands an analytically samplable emitter —
     // an analytic quad/sphere object with CONSTANT nonzero emission. SDF emitters stay
-    // path-only (they still glow; they converge slower — the honest open-question-#10 answer).
+    // path-only (they still glow; they converge slower).
     for (const [name, mat] of Object.entries(scene.materials)) {
         if (mat.sampleAsLight !== true) continue;
         if (!samplableObjectUses(scene, name)) {
@@ -286,14 +285,14 @@ export function validate(
                 `Material '${name}': sampleAsLight requires a samplable object using it — an analytic ${Object.keys(PRIMITIVES).filter((t) => regionLightKind(t) !== undefined).join('/')} with constant placement (and, if rotated, a material that does not read uv), or a constant-placement MESH (fable-mesh-lights) — V1-C2: emissive SDF/custom shapes are path-only and still glow`)
                 .add();
         }
-        if (!hasConstantNonzeroEmission(mat.emission)) {   // C3: the ONE predicate
+        if (!hasConstantNonzeroEmission(mat.emission)) {   // the ONE predicate
             bag.error('invalid-setting',
                 `Material '${name}': sampleAsLight requires CONSTANT nonzero emission in v1 — {param}/procedural emitter power needs the light-registry accessor (deferred)`)
                 .add();
         }
     }
 
-    // --- Emission model discipline (audit: the phantom-light rule) ---
+    // --- Emission model discipline (the phantom-light rule) ---
     // The registry admits emitters by shape + constant nonzero emission, but only models whose
     // surface-emission dispatch actually reads mp.emission may back a samplable light — a
     // dielectric/'none' "emitter" would receive NEE energy that BSDF paths can never see, and
@@ -339,11 +338,11 @@ export function validate(
         gateSpace(`Object ${emitter.index}`, `light kind '${emitter.kind}'`, spacesOf(LIGHT_KINDS[emitter.kind].glsl));
     }
 
-    // Model registration (the B1 treatment — model ids are strings, the registry + this
+    // Model registration (model ids are strings, the registry + this
     // check gatekeep): unknown models are REJECTED with the registered set, never passed
     // through to emit calls on symbols no include defines. 'none' is structural
-    // vocabulary (§3.6), not a registry key; 'emissive' keeps its migration message
-    // (review C4: it used to fail at the GPU as an undeclared identifier).
+    // vocabulary (§3.6), not a registry key; 'emissive' gets its own message
+    // (otherwise it fails at the GPU as an undeclared identifier).
     for (const [name, mat] of Object.entries(scene.materials)) {
         if (mat.model === 'none') continue;
         const model = MATERIAL_MODELS[mat.model];
@@ -393,7 +392,7 @@ export function validate(
         }
     }
 
-    // --- Media (impl-plan-media M0; heterogeneous rules per fable-heterogeneous-media.md §2) ---
+    // --- Media (heterogeneous rules per fable-heterogeneous-media.md §2) ---
     for (const [name, mat] of Object.entries(scene.materials)) {
         if (mat.medium !== undefined) {
             for (const [prop, value] of Object.entries(mat.medium)) {
@@ -401,12 +400,12 @@ export function validate(
                 const role = mediumSettingRole(prop);
                 if (isRadiometric(role)) {
                     // Rule 1: an expression coefficient is legal ONLY under a declared
-                    // ceiling — D1: the rendered medium IS the field min-scaled to σ̄
+                    // ceiling — the rendered medium IS the field min-scaled to σ̄
                     // (an expression ε needs per-position evaluation at σ̄-paced points,
-                    // so it rides the same rule — impl-plan-medium-emission P5).
+                    // so it rides the same rule).
                     // DEFLECTING carve (impl-plan-grin-media): the GRIN walker paces by the
                     // ODE, not σ̄ — expression σ_a/ε there involve no ceiling and need no
-                    // majorant (the D1 clamp never applies). Expression σ_s on a deflecting
+                    // majorant (the σ̄ clamp never applies). Expression σ_s on a deflecting
                     // medium is rejected below regardless.
                     if (mat.medium.majorant === undefined && !mediumIsDeflecting(mat.medium)) {
                         bag.error('invalid-setting',
@@ -424,12 +423,10 @@ export function validate(
                         .add();
                 }
             }
-            // (The old "{param} coefficients need an authored majorant" error is DELETED —
-            // batch 2 of impl-plan-env-power-selection: σ̄ for non-expression tracking
-            // media is DERIVED from the live values (a compute-closure uniform), so the
-            // requirement that rule enforced is now met structurally.)
+            // ({param} coefficients need no authored majorant: σ̄ for non-expression tracking
+            // media is DERIVED from the live values (a compute-closure uniform).)
             // Rule 2: majorant must be a positive finite number; a ceiling on a
-            // non-expression medium is inert (σ̄ derives from the live values — C5 class).
+            // non-expression medium is inert (σ̄ derives from the live values).
             const maj = mat.medium.majorant;
             if (maj !== undefined) {
                 if (typeof maj !== 'number' || !Number.isFinite(maj) || maj <= 0) {
@@ -454,8 +451,7 @@ export function validate(
                 const phase = phaseModelOf(mat.medium);
                 gateSpace(`Material '${name}'`, `phase model '${phase}'`, spacesOf(VOLUME_SCATTERING_MODELS[phase].glsl));
             }
-            // GRIN media matrix (impl-plan-grin-media — the Jul 22 batches lifted the v1
-            // blanket rejections): a deflecting medium may EMIT (per-step collection with
+            // GRIN media matrix (impl-plan-grin-media): a deflecting medium may EMIT (per-step collection with
             // the (n₀/n)² source factor) and SCATTER (channel-MIS in arc length), with two
             // declared cuts:
             // (a) emissive SCATTERING on bent arcs — the tracking-arm route the straight
@@ -573,7 +569,7 @@ export function validate(
         }
     }
 
-    // envSampler chart (C6: the open door — the last registry-shadow union): the
+    // envSampler chart (the open door): the
     // registry gatekeeps, exactly like every other family.
     const chart = strategy.estimator.envSampler;
     if (chart !== undefined && ENV_CHARTS[chart] === undefined) {
@@ -588,7 +584,7 @@ export function validate(
         gateSpace('estimator.envSampler', `environment chart '${resolvedChart.id}'`, spacesOf(resolvedChart.glsl));
     }
 
-    // T5: a compensated env table deliberately has pdf = 0 where L > 0 — unbiased ONLY when
+    // A compensated env table deliberately has pdf = 0 where L > 0 — unbiased ONLY when
     // BSDF sampling covers those directions with MIS weighting. NEE-only would lose energy.
     if (strategy.estimator.envCompensation === true && strategy.estimator.directLighting !== 'mis') {
         bag.error('incompatible-options',
@@ -596,16 +592,15 @@ export function validate(
             .add();
     }
 
-    // The tracking-routing condition, computed ONCE (C6: the equiangular and
-    // volumeSampling rules held byte-identical private copies) — impl-plan-medium-
-    // emission P5: a constant-ε SCATTERING medium routes to the tracking arms too,
-    // under the computed measurement only.
+    // The tracking-routing condition, computed ONCE (the equiangular and
+    // volumeSampling rules share it): a constant-ε SCATTERING medium routes to the
+    // tracking arms too, under the computed measurement only.
     const sceneNeedsTracking = sceneRoutesToTracking(scene, strategy.measurement.scattering ?? 'full');
 
     // Equiangular medium NEE — v1 scope pins (impl-plan-equiangular §3).
     if (strategy.estimator.mediumLightSampling === 'equiangular') {
-        // Pin 2: placement-MIS is undesigned — the emitter-hit power heuristic assumes T2
-        // samples directions from the previous vertex; equiangular samples (t, light).
+        // Pin 2: placement-MIS is undesigned — the emitter-hit power heuristic assumes light
+        // sampling picks directions from the previous vertex; equiangular samples (t, light).
         if (strategy.estimator.directLighting === 'mis') {
             bag.error('incompatible-options',
                 `mediumLightSampling 'equiangular' with directLighting 'mis' is reserved — placement-MIS is undesigned (impl-plan-equiangular §3.2); use 'nee'`)
@@ -617,8 +612,8 @@ export function validate(
         // the explicit `!== undefined` guard matters — `!LIGHT_KINDS[k]?.delta` would
         // count UNREGISTERED kinds as area lights (they already get their own rejection).
         // Emissive OBJECTS come from the one census: they are samplable lights whether or
-        // not the material says sampleAsLight: true (omitting it is the default), which
-        // the earlier material-flag test missed — the generator then crashed on them.
+        // not the material says sampleAsLight: true (omitting it is the default); a
+        // material-flag test would miss them and the generator would crash on them.
         const hasAreaLight = scene.lights.some((l) => {
             const kind = LIGHT_KINDS[l.kind];
             return kind !== undefined && !kind.delta;
@@ -661,17 +656,17 @@ export function validate(
                 `mediumLightSampling 'equiangular' cannot place samples inside a DEFLECTING medium (material '${deflectingScatterer[0]}' scatters along bent arcs — the straight-segment placement is off the path). Use 'vertex'`)
                 .add();
         }
-        // The C5 silent-inert rule: the knob must control something.
+        // The silent-inert rule: the knob must control something.
         if (strategy.estimator.directLighting === 'none' || !features.media.hasScatteringMedia) {
             bag.warning('invalid-setting',
                 `mediumLightSampling 'equiangular' controls nothing here (needs directLighting 'nee' AND scattering media) — the knob is inert`)
                 .add();
         }
-        // Heterogeneous rule 8 (deferred-ledger pin enforced now): the equiangular
+        // Heterogeneous rule 8: the equiangular
         // estimate's T(0,t) factor is the analytic closed form — a tracking-routed
         // medium would need ratio-tracked transmittance along the sampled segment.
         // (Checked against the ROUTING condition — sceneNeedsTracking below is hoisted
-        // and shared with the volumeSampling rules: C6 killed the byte-identical twin.)
+        // and shared with the volumeSampling rules.)
         if (sceneNeedsTracking) {
             bag.error('incompatible-options',
                 `mediumLightSampling 'equiangular' does not support media on the null-collision arms — its transmittance factor is the analytic closed form (deferred: ratio-tracked T along the sampled segment); use 'vertex'`)
@@ -679,9 +674,9 @@ export function validate(
         }
     }
 
-    // volumeSampling axis (fable-heterogeneous-media.md §2 rules 3/4/6; the routing
-    // condition extends per impl-plan-medium-emission P5: a constant-ε SCATTERING
-    // medium routes to the tracking arms too — under the computed measurement only).
+    // volumeSampling axis (fable-heterogeneous-media.md §2 rules 3/4/6; in the routing
+    // condition a constant-ε SCATTERING medium routes to the tracking arms too —
+    // under the computed measurement only).
     const vs = strategy.estimator.volumeSampling;
     if (vs === 'raymarch' || vs === 'ratio-tracking') {
         // Rule 6, reject-not-remove: ray marching is biased (if ever added it is a
@@ -700,7 +695,7 @@ export function validate(
                 `volumeSampling 'delta-tracking' with directLighting 'mis' is reserved — delta tracking's distance pdf is unknowable, so MIS needs the probability-tally machinery (deferred batch); use 'nee' or 'none'`)
                 .add();
         }
-        // Rule 4a (C5 silent-inert): the knob must control something.
+        // Rule 4a (silent-inert): the knob must control something.
         if (!sceneNeedsTracking) {
             bag.warning('invalid-setting',
                 `volumeSampling 'delta-tracking' controls nothing here — no medium has expression coefficients (or emission with scattering); constant media stay on the analytic arms`)
@@ -719,7 +714,7 @@ export function validate(
     // refit is a future batch), no equiangular (the medium-vertex pick entry lands with
     // the mis/tally batch), and every roster kind must declare treeBounds
     // (directional/beam are tree-ineligible — unbounded position; mesh is eligible
-    // since the treeBounds 'data' form — reject-not-degrade).
+    // through the treeBounds 'data' form — reject-not-degrade).
     const lightSelection = strategy.estimator.lightSelection;
     if (lightSelection !== undefined && LIGHT_SELECTIONS[lightSelection] === undefined) {
         bag.error('invalid-setting',
@@ -734,7 +729,7 @@ export function validate(
             ...samplableEmitterObjects(scene),
         ];
         if (roster.length === 0 && !scene.objects.some((o) => isInstancedObject(o) && batchLightEligible(o, scene))) {
-            // The C5 silent-inert rule (selection needs finite lights to select among).
+            // The silent-inert rule (selection needs finite lights to select among).
             // Light-eligible batches count: a batch-lights-only scene (lights: [], one
             // emissive cloud — clebsch-glow) has an empty roster and a non-inert tree.
             bag.warning('invalid-setting',
@@ -769,7 +764,7 @@ export function validate(
     // contract (their test obligation is the estimator-swap equality witness).
     // Membership is REGISTRY-derived (components/intersection — a new traversal engine
     // extends the valid set with no edit here); the enum rejection guards JSON-sourced
-    // strategies, and the C5 silent-inert rule mirrors equiangular/delta-tracking above.
+    // strategies, and the silent-inert rule mirrors equiangular/delta-tracking above.
     const meshTraversal = strategy.estimator.meshTraversal;
     if (meshTraversal !== undefined && MESH_TRAVERSALS[meshTraversal] === undefined) {
         bag.error('invalid-setting',
@@ -787,7 +782,7 @@ export function validate(
             .add();
     }
     // An explicit 'unrolled' on a scene full of MARCHED objects is a compile bomb, not
-    // a slow render (impl-plan-sdf-as-shape T6): every marched object's arm carries its
+    // a slow render (impl-plan-sdf-as-shape): every marched object's arm carries its
     // own march loop, which the driver inlines and specialises. Measured on an M1 Pro:
     // 8 objects 0.9s to ready, 32 objects 7.9s, 128 objects NEVER FINISHED — the tab
     // just stops. The default already picks 'table' past the threshold; this is for the
@@ -831,7 +826,7 @@ export function validate(
             // `base + element`, and the tree/trails/pdf arms all read the binary-order
             // records). The cwbvh walk reports Hit.element in ITS OWN leaf order, so the
             // identity channel is wrong for every hit. Reject the combination outright
-            // (strategy-independent of directLighting — the I12 precedent: an invariant
+            // (strategy-independent of directLighting: an invariant
             // that only some estimator settings consume is still an invariant).
             if (lightSelection === 'bvh' && batchLightEligible(o, scene)) {
                 bag.error('incompatible-options',
@@ -858,9 +853,8 @@ export function validate(
             .add();
     } else {
         gateSpace('measurement.camera', `camera '${cameraType}'`, spacesOf(cameraModelDesc.glsl));
-        // The model's authored-field schema (D2): the validation the old typed union used
-        // to do at compile time, now registry-declared — unknown-key / required / shape /
-        // enum / constraint, the lights loop's grammar.
+        // The model's authored-field schema, registry-declared — unknown-key / required /
+        // shape / enum / constraint, the lights loop's grammar.
         const authored = strategy.measurement.camera as unknown as Record<string, unknown>;
         const rows = cameraModelDesc.authoredParams ?? [];
         const known = new Set(['type', 'position', 'target', ...rows.map((r) => r.name)]);
@@ -968,9 +962,9 @@ export function validate(
         }
     }
 
-    // Enumerated measurement fields: an unknown value used to pass through the Planner and
-    // silently mean something else ('none' for scattering turned the scattering arms OFF,
-    // i.e. changed the integral, instead of failing).
+    // Enumerated measurement fields: an unknown value would pass through the Planner and
+    // silently mean something else ('none' for scattering would turn the scattering arms
+    // OFF, i.e. change the integral, instead of failing).
     const measurementEnums: Array<[string, unknown, readonly string[]]> = [
         ['scattering', strategy.measurement.scattering, ['full', 'ignored']],
         ['microfacet', strategy.measurement.microfacet, ['single-scattering', 'energy-compensated']],
@@ -1152,7 +1146,7 @@ export function validate(
 
     // An empty scene cannot link: the intersection program (scene_intersect, scene_region_at,
     // material_of) is generated from the objects, and with none there is nothing to generate.
-    // It used to pass here with a warning and fail later on internal seam errors. (A light in
+    // Passed, it would fail later on internal seam errors. (A light in
     // fog with no surfaces is a meaningful scene; supporting it means emitting stubs — open.)
     if (scene.objects.length === 0) {
         bag.error('empty-scene', 'Scene has no objects — at least one is required (an object-free scene, e.g. a light in fog, is not supported yet)').add();
@@ -1263,24 +1257,22 @@ export function validate(
         }
         const proto = obj.prototype;
         validateGeometryObject(proto, `Object ${i} prototype`, [`objects[${i}]`, 'prototype'], bag, space, gateSpace);
-        // (A closed mesh PROTOTYPE was rejected here until instanced containment landed —
-        // impl-plan-instanced-containment. Solid instances now claim an interior through
-        // the same three-tier query their un-instanced siblings use, so `closed: true`
-        // is honoured on prototypes exactly as on top-level meshes.)
+        // (Solid instances claim an interior through the same three-tier query their
+        // un-instanced siblings use — impl-plan-instanced-containment — so `closed: true`
+        // is honored on prototypes exactly as on top-level meshes.)
         if (!isMeshObject(proto)) {
             const backend = resolveBackend(proto.type, proto.backend);
             if (backend === undefined) {
                 bag.error('missing-geometry', `Object ${i} (instanced): prototype primitive '${proto.type}' is not implemented`)
                     .withOriginal('scene', [`objects[${i}]`, 'prototype']).add();
             } else if (backend === 'sdf' && PRIMITIVES[proto.type]?.marchBound === 'unbounded') {
-                // A marched prototype is instanceable (impl-plan-sdf-as-shape T7 — the
-                // merge made the leaf item one line different), but an UNBOUNDED shape is
+                // A marched prototype is instanceable (impl-plan-sdf-as-shape), but an UNBOUNDED shape is
                 // not: the leaf march needs a finite interval, and "always visited" has
                 // no meaning inside a batch.
                 bag.error('invalid-setting', `Object ${i} (instanced): '${proto.type}' declares marchBound 'unbounded' — a marched prototype needs a finite bound (the leaf march runs inside it)`)
                     .withOriginal('scene', [`objects[${i}]`, 'prototype']).add();
             } else if (!primitiveIsBounded(proto.type)) {
-                // A1: the TLAS is a BVH over per-instance WORLD boxes, so the prototype
+                // The TLAS is a BVH over per-instance WORLD boxes, so the prototype
                 // must declare a finite local box (descriptors.ts `bounds` fact). Absent =
                 // unbounded (plane) — reject-not-degrade: a fabricated box would silently
                 // drop instances under the default 'tlas' traversal. Strategy-independent
@@ -1293,7 +1285,7 @@ export function validate(
             bag.warning('invalid-setting', `Object ${i} (instanced): the prototype's transform is ignored — placements carry all world placement (impl-plan-instancing)`)
                 .withOriginal('scene', [`objects[${i}]`, 'prototype']).add();
         }
-        // Instanced emitters (fable-light-bvh §7 stage 2): a LIGHT-ELIGIBLE batch
+        // Instanced emitters (fable-light-bvh §7): a LIGHT-ELIGIBLE batch
         // (params-tier sphere prototype, constant emission) is samplable — but ONLY
         // under lightSelection 'bvh' (the power CDF never meets a 100k-entry bake;
         // path-found under 'power' is the same converged image, estimator-only).
@@ -1316,8 +1308,8 @@ export function validate(
         // Per-instance ATTRIBUTES (fable-instance-attributes): keys must be field rows of
         // the prototype material's model; arrays parallel to placements; entries row-shaped
         // and finite. Emission is allowed ONLY on light-eligible batch shapes (fable-light-bvh
-        // §7.1: the tree's per-instance Φ IS the per-instance selection structure the old
-        // deferral was waiting for; under 'power' such a batch is path-found and the
+        // §7.1: the tree's per-instance Φ IS the per-instance selection structure;
+        // under 'power' such a batch is path-found and the
         // hit-side attribute read is already exact). Region-indexed rows (ior) stay
         // excluded — batches are thin, and ior_of is region-keyed by construction.
         if (obj.attributes !== undefined && Object.keys(obj.attributes).length > 0) {
@@ -1406,17 +1398,15 @@ export function validate(
         }
     }
 
-    // Transmissive-on-thin — ONE structural rule (audit A2): a region whose owner never
+    // Transmissive-on-thin — ONE structural rule: a region whose owner never
     // claims containment in scene_region_at has no interior, so ior_of falls to 1.0 and
-    // the surface refracts as η = 1. The thin set today: zero-thickness primitives (the
-    // descriptor `thin` fact), v0 meshes (surface-only — impl-plan-meshes §3), and v1
-    // instanced batches (surface-only — impl-plan-instancing). Warn, don't error — the
-    // surface still renders. When meshes gain containment (winding-number v2) they leave
-    // the thin set and this rule stops firing for them with no edit here.
+    // the surface refracts as η = 1. The thin set: zero-thickness primitives (the
+    // descriptor `thin` fact), open meshes, and instanced batches that cannot answer
+    // containment. Warn, don't error — the surface still renders.
     for (let i = 0; i < scene.objects.length; i++) {
         const obj = scene.objects[i];
         const thinCase = isMeshObject(obj)
-            ? (obj.closed === true ? null   // solid mesh: has an interior — the rule stops firing (the fact flipped)
+            ? (obj.closed === true ? null   // solid mesh: has an interior — the rule does not fire
                 : 'an OPEN mesh (thin surface — declare `closed: true` on watertight geometry to give it an interior)')
             : isInstancedObject(obj)
                 // A batch claiming an interior has left the thin set (the mesh precedent:
@@ -1525,12 +1515,12 @@ export function validate(
 
 /**
  * Per-object geometry validation — ONE truth for top-level objects AND instanced
- * prototypes (audit A3: a prototype is an object description; shallow parallel checks
- * silently skipped schema/degeneracy/index-range and let GPU garbage-fetches through).
+ * prototypes (a prototype is an object description; a shallow parallel check would
+ * skip schema/degeneracy/index-range and let GPU garbage-fetches through).
  *
- * Primitives: backend-pin honorability (B1 + audit C1), descriptor degeneracy rules
- * (C5 — validateValues runs only over well-shaped required rows), and the parameter
- * schema (R3 / review C7: `{ r: 2 }` must not silently render a unit sphere — unknown
+ * Primitives: backend-pin honorability, descriptor degeneracy rules
+ * (validateValues runs only over well-shaped required rows), and the parameter
+ * schema (`{ r: 2 }` must not silently render a unit sphere — unknown
  * keys warn, missing required / wrong shape error). Unimplemented TYPES are the
  * caller's diagnostic (Planner for top-level, the instanced loop for prototypes).
  *
@@ -1610,9 +1600,9 @@ function validateGeometryObject(
             .withOriginal('scene', [...path, 'backend'])
             .add();
     }
-    // Coupled degeneracy rules come from the DESCRIPTOR (C5: the last primitive
-    // name-branch died here — quad's parallel-edges rule lives on quad.ts, ONE
-    // formula with the quad light's). Runs only over well-shaped required rows.
+    // Coupled degeneracy rules come from the DESCRIPTOR (quad's parallel-edges rule
+    // lives on quad.ts, ONE formula with the quad light's). Runs only over well-shaped
+    // required rows.
     const valuesInSpace = desc?.validateValuesIn?.[space];
     if (desc !== undefined && (desc.validateValues !== undefined || valuesInSpace !== undefined)) {
         const rowsOk = desc.params.every((s) => {
@@ -1638,7 +1628,7 @@ function validateGeometryObject(
             }
         }
     }
-    // Parameter schema (C7). Unimplemented types / unhonorable pins skip it — those
+    // Parameter schema. Unimplemented types / unhonorable pins skip it — those
     // carry their own diagnostics.
     const backend = desc !== undefined ? resolveBackend(type, obj.backend) : undefined;
     if (!desc || backend === undefined) return;
@@ -1892,12 +1882,12 @@ function validatePrimitiveConstraint(
     space: string,
     bag: DiagnosticBag,
 ): void {
-    // The shared D1 interpreter — one message voice for every family's rows.
+    // The shared row-constraint interpreter — one message voice for every family's rows.
     for (const violation of rowViolations(value as number | number[], schema, space)) bag.error('invalid-setting', `${label} ${violation}`).add();
 }
 
 // ============================================================================
-// Helpers (audit-hardening H1)
+// Helpers
 // ============================================================================
 
 

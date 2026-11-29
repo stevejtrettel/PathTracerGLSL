@@ -131,7 +131,7 @@ function placementRules(scene: SceneDescription, d: QuotientDescriptor): Placeme
     const geom = curvedGeometryOf(d.space);
     if (q.kind === 'torus') return torusPlacement(q.size);
     if (d.ballInside === undefined || geom === undefined) throw new Error(`quotient '${q.kind}' declares no placement test`);
-    return ballPlacement(geom, d.ballInside);
+    return ballPlacement(geom, d.ballInside, d.dirichletAtOrigin === true);
 }
 
 /** A torus: every object's world box inside [−L/2 + m, L/2 − m] on every axis, or an unrotated
@@ -169,9 +169,11 @@ function torusPlacement(size: Vec3): PlacementRules {
 }
 
 /** A group acting on a curved space: every object's and light's bounding ball (its center g·o,
- *  g its placement isometry, and the shape's ballBound) inside D by m. No exception for objects
- *  that span faces (they would need copies on both sides), and no unbounded shapes. */
-function ballPlacement(geom: CurvedGeometry, ballInside: (c: Vec4, r: number) => boolean): PlacementRules {
+ *  g its placement isometry, and the shape's ballBound) inside D by m, and no unbounded shapes.
+ *  Objects that span faces would need copies on both sides, with one exception: when D is the
+ *  Dirichlet domain at o, a sphere about o of any radius (QuotientDescriptor.dirichletAtOrigin),
+ *  if it does not emit (its images would not be one copy each in the NEE table). */
+function ballPlacement(geom: CurvedGeometry, ballInside: (c: Vec4, r: number) => boolean, dirichletAtOrigin: boolean): PlacementRules {
     const m = QUOTIENT_MARGIN;
     // The ball about g·o: the shape sits at o with its canonical rows, placed by g (a light's
     // backing primitive by its point row alone, as curvedLightWorld places the light).
@@ -185,7 +187,7 @@ function ballPlacement(geom: CurvedGeometry, ballInside: (c: Vec4, r: number) =>
             const b = ball(primitive, parameters, undefined);
             return b === null ? null : ballInside(b.c, b.r + m);
         },
-        object: (obj, at, _emits, bag) => {
+        object: (obj, at, emits, bag) => {
             if (!isPrimitiveObject(obj)) return;   // meshes and instances: the curved-space rules report them
             if (isDrivenTransform(obj.transform) || hasDrivenParameter(obj)) {
                 bag.error('invalid-setting', `${at} has a driven placement or parameter — it needs a compile-time bound inside D`).add();
@@ -202,6 +204,8 @@ function ballPlacement(geom: CurvedGeometry, ballInside: (c: Vec4, r: number) =>
                 bag.error('invalid-setting', `${at} (${obj.type}) declares no bounding ball (ballBound), so it cannot be checked inside D`).add();
                 return;
             }
+            const aboutO = obj.type === 'sphere' && Math.hypot(b.c[0] - ORIGIN[0], b.c[1] - ORIGIN[1], b.c[2] - ORIGIN[2], b.c[3] - ORIGIN[3]) < 1e-9;
+            if (dirichletAtOrigin && aboutO && !emits) return;
             if (!ballInside(b.c, b.r + m)) {
                 bag.error('invalid-setting', `${at} crosses a face of D (its bounding ball, radius ${b.r}, must lie inside D by ${m}; objects spanning faces need copies on both sides, which a quotient does not make)`).add();
             }

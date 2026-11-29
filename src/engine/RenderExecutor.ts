@@ -172,8 +172,8 @@ export class RenderExecutor {
         const framebuffer = this.resourceManager.getFramebuffer(outputs[0]);
         gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
 
-        // Set viewport to the OUTPUT's dimensions — fixed-size buffers (config.size, the T4
-        // contract extension) render at their own size, everything else at canvas size.
+        // Set viewport to the OUTPUT's dimensions — fixed-size buffers (config.size)
+        // render at their own size, everything else at canvas size.
         const [vw, vh] = this.resourceManager.getBufferSize(outputs[0]);
         gl.viewport(0, 0, vw, vh);
 

@@ -1,5 +1,5 @@
 // compiler/generate/schema.ts
-// Schema-driven struct generation (§3.4 made literal, impl-plan-descriptor-reorg R2):
+// Schema-driven struct generation (§3.4 made literal, impl-plan-descriptor-reorg):
 // the properties structs are the UNION of fields declared by the models PRESENT — a
 // program contains no field nothing reads. The union scales with scene diversity (a
 // handful of models), never with library size; a single-model scene's struct IS that
@@ -9,7 +9,7 @@ import { isLaneSpectrum, isRadiometric, type PropertySchema, type ParamKind, typ
 import { emitSpectrum, type SpectrumSite } from './color.js';
 import { formatFloat } from '../../components/glsl-format.js';
 
-/** A struct-emittable row (A1): geometry PrimitiveParamSpec, LightParamSpec, and
+/** A struct-emittable row: geometry PrimitiveParamSpec, LightParamSpec, and
  *  DerivedFieldSpec all satisfy this. */
 export interface StructRow {
     name: string;
@@ -30,9 +30,9 @@ export function rowGlslType(row: StructRow): string {
     return 'vec3';
 }
 
-/** GENERATED struct from rows (A1: one declaration — the occupant's .glsl declares
+/** GENERATED struct from rows (one declaration — the occupant's .glsl declares
  *  only functions; the row is the single source for struct, ctor, resolution, and
- *  validation, so the field-order/name/type drift class is structurally dead). */
+ *  validation, so field order, name and type cannot drift). */
 export function structFromRows(structName: string, rows: StructRow[]): string {
     return [
         `struct ${structName} {`,

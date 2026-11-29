@@ -1,8 +1,6 @@
 // components/accel/light_tree/light_tree.ts — the LIGHT tree builder (fable-light-bvh §3.1).
 //
-// A FEEDER of the shared binned-SAH core (accel/bvh buildBVHCore — the builder
-// consolidation, Aug 10 2026; previously a fork of the scaffolding with an O(BINS²)
-// sweep). The build differs from the ray trees in exactly the core's parameters: the
+// A FEEDER of the shared binned-SAH core (accel/bvh buildBVHCore). The build differs from the ray trees in exactly the core's parameters: the
 // split cost is ENERGY-weighted (weights = Φ — the no-cones degenerate of the SAOH
 // cost), leaves hold exactly ONE light (leafSize 1 + alwaysSplit), the 48-level trail
 // cap rides the core's depthCap, and coincident lights (identical centroids — SAH has

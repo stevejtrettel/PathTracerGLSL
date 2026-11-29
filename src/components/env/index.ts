@@ -1,8 +1,7 @@
-// Environment-chart registry (estimator pick-one axis — plan D11: WHICH chart the env
+// Environment-chart registry (estimator pick-one axis: WHICH chart the env
 // sampler's CDF table lives in; radiance is chart-independent). A chart occupant = one
 // folder (env_chart_uv / env_chart_dir / env_texel_dOmega behind the pinned seam names)
-// + one line below (D3: the name-ternaries in generate/features/environment.ts and
-// EnvironmentBake.ts are dead). `sampler_cdf.glsl` at the family root is the SHARED
+// + one line below. `sampler_cdf.glsl` at the family root is the SHARED
 // chart-independent sampler both charts feed (structure-test allowlisted).
 // A chart's GLSL is keyed by ambient space (descriptors.ts SpaceBodies): the charts serve
 // only sky SAMPLING (the image lookup reads EQUIRECT_MAP whichever chart samples).
@@ -42,7 +41,7 @@ export const ENV_CHARTS: Record<string, EnvChartDescriptor> = {
     },
 };
 
-/** The env extern-texture naming contract (E6): the compiler's `extern:` sources, the
+/** The env extern-texture naming contract: the compiler's `extern:` sources, the
  *  app's load orchestration, and the engine's registration all speak THESE names —
  *  declared once, here, beside the charts. Variant tables append envVariantSuffix
  *  (generate/features/environment.ts) per (chart, compensation). */

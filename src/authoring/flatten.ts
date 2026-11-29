@@ -2,8 +2,7 @@
 //
 // The AUTHORING layer is the top of the stack (Authoring → App → Engine → Compiler →
 // Components): trees, groups, names, and (later) the live-manipulation graph live
-// HERE and only here. SceneDescription stays FLAT forever (owner-decided July 16
-// 2026, doc §3) — GroupNode does not exist in the compiler's vocabulary, so a tree
+// HERE and only here. SceneDescription stays FLAT (doc §3) — GroupNode does not exist in the compiler's vocabulary, so a tree
 // physically cannot reach it. This file is the build-time half: one pure function
 // that composes constant transform chains into per-leaf `Transform`s. The future
 // runtime half (the `updateMatrixWorld` equivalent for driven groups) shares this
@@ -135,10 +134,8 @@ function walk(nodes: SceneNode[], parent: Similarity, path: string[], out: Objec
         out.push({
             ...node,
             transform: transformFromSimilarity(composed),
-            // A leaf's name is a PATH SEGMENT like a group's (D5): two `ball` leaves in
-            // different groups flatten to distinct provenance paths — the old
-            // name-replaces-path rule collided them, caught only by the compiler's
-            // symbol-clobber guard with a worse message.
+            // A leaf's name is a PATH SEGMENT like a group's: two `ball` leaves in
+            // different groups flatten to distinct provenance paths.
             name: [...path, node.name ?? `#${i}`].join('/'),
         });
     });

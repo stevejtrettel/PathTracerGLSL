@@ -6,10 +6,10 @@
 // The §6.1 BYTE-MATCH INVARIANT lives here as two ADJACENT functions: quad_light_pdf must
 // mirror quad_light_sample's density exactly — same struct, same file, same math.
 // Pitfall 1: radiance carries NO 1/d² — the falloff IS the d²/(A·cosθ) measure (double-falloff bug).
-// Pitfall 2: back-face samples/queries return pdf = 0 (the old pdf=1,radiance=0 poisons MIS).
+// Pitfall 2: back-face samples/queries return pdf = 0 (pdf=1 with radiance=0 would poison MIS).
 // METRIC EXEMPTION (trace-loop contract): raw dot() on world-space physical directions is
 // deliberate — light samplers are Euclidean closed forms; curved spaces get new bodies (§5.3).
-// Provides (struct GENERATED from descriptor rows — A1): quad_light_sample(), quad_light_pdf().
+// Provides (struct GENERATED from descriptor rows): quad_light_sample(), quad_light_pdf().
 
 LightSample quad_light_sample(QuadLight l, Point p, vec2 xi) {
     Point q = l.corner + xi.x * l.edge1 + xi.y * l.edge2;

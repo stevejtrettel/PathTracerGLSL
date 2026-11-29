@@ -1,6 +1,5 @@
-// app/utils/worker.ts — THE one off-thread run skeleton (the worker consolidation,
-// Aug 10 2026: instancePack and lightTreePack carried verbatim copies of this wiring,
-// and their policies had begun to diverge by accident rather than decision).
+// app/utils/worker.ts — THE one off-thread run skeleton, shared by instancePack and
+// lightTreePack so their policies differ only by decision.
 //
 // What stays at each call site is exactly the POLICY: the worker constructor (the
 // literal `new Worker(new URL('./x.ts', import.meta.url))` must appear at the call
@@ -10,14 +9,13 @@
 // promise wiring, error mapping, loud-but-graceful main-thread fallback, terminate.
 
 /** Below this item count the sync path is faster than worker spin-up — the ONE
- *  threshold policy (lightTreePack's gate, now shared; instancePack previously spun a
- *  worker for a 1-instance batch). */
+ *  threshold policy, shared by every caller. */
 export const WORKER_MIN_ITEMS = 4096;
 
 /** The message a worker entry posts when the WORK itself throws (not the worker machinery).
  *  runInWorker rejects with it instead of falling back: the sync core would throw the same
  *  error on the main thread, after freezing the page for the whole build (a CWBVH over a
- *  1M-instance cloud did exactly that before failing, Sep 25 2026 audit). */
+ *  1M-instance cloud does exactly that before failing). */
 export interface WorkerTaskFailure { workerError: string }
 
 export function isWorkerTaskFailure(data: unknown): data is WorkerTaskFailure {

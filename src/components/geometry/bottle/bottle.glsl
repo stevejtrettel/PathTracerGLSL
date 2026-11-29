@@ -14,7 +14,7 @@
 // The local frame: origin at the CENTRE of the body cylinder, +Y up the neck. So the
 // body spans y ∈ [−baseHeight, +baseHeight] and the neck sits on top of it — see
 // bottle.ts, whose bound is derived from exactly these extents.
-// Provides (struct + march/normal GENERATED — A1, fable-sdf-contract §4): bottle_sdf().
+// Provides (struct + march/normal GENERATED — fable-sdf-contract §4): bottle_sdf().
 
 // ---- the operators this shape is built from (file-private) ------------------
 // All three are 1-Lipschitz in 1-Lipschitz operands, which is what keeps the composed

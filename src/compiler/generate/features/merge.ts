@@ -39,9 +39,9 @@ export function mergeContributions(
     const textures: PlannedTexture[] = [];
     const texturesByName = new Map<string, PlannedTexture>();
 
-    // T4 structural link check: every provided seam is unique; every required seam is
-    // provided by SOME feature. This replaces ordering discipline held by comments —
-    // a missing definition is a named compile-time diagnostic, not a GLSL error later.
+    // Structural link check: every provided seam is unique; every required seam is
+    // provided by SOME feature, so a missing definition is a named compile-time
+    // diagnostic, not a GLSL error later.
     const providedBy = new Map<string, string>();
     for (const c of contributions) {
         for (const p of c.provides) {

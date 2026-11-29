@@ -1,8 +1,8 @@
 // components/transport/techniques/equiangular.ts
-// Equiangular medium NEE — glue for the T2 placement variant (impl-plan-equiangular).
+// Equiangular medium NEE — glue for the light-sampling technique's placement variant (impl-plan-equiangular).
 // The MATH lives in equiangular.glsl (static); this file declares the inclusion and
-// the seams. No carried state, no combiner call in v1 (nee-only, weight 1 —
-// placement-MIS is the deferred exit). The technique replaces light_medium.glsl's
+// the seams. No carried state, no combiner call (nee-only, weight 1 —
+// placement-MIS is deferred). The technique replaces light_medium.glsl's
 // at-vertex site: the walk emits ONE of the two at the medium sites, per the
 // estimator.mediumLightSampling axis — the roster in action.
 

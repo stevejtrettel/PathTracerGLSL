@@ -26,11 +26,11 @@ export interface PlannedTexture {
 }
 
 /**
- * A cross-feature GLSL seam this feature's blocks DEFINE (impl-plan-decision-hoist T4).
+ * A cross-feature GLSL seam this feature's blocks DEFINE (impl-plan-decision-hoist).
  * Declared seams are forward-declared in the generated interface header — declaration
  * order stops mattering across features — and validated against every `requires`.
  * `signature` is the full prototype without the trailing ';' and must match the
- * definition's parameter/return types exactly (glslang enforces this — T3).
+ * definition's parameter/return types exactly (glslang enforces this).
  */
 export interface ProvidedSeam {
     name: string;
@@ -52,12 +52,12 @@ export interface FeatureContribution {
     uniforms: PlannedUniform[];
     /** UI/behavior metadata for parameter-driven uniforms, keyed by param path. */
     parameters: Record<string, ParameterMetadata>;
-    /** External textures (unused until the environment feature lands). */
+    /** External textures. */
     textures: PlannedTexture[];
-    /** Cross-feature seams this feature's blocks define (T4). */
+    /** Cross-feature seams this feature's blocks define. */
     provides: ProvidedSeam[];
     /** Names of seams this feature's blocks call but do not define — merge validates
-     *  every one is provided by some feature (structural link check, T4). */
+     *  every one is provided by some feature (structural link check). */
     requires: string[];
 }
 

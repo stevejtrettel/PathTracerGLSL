@@ -17,11 +17,11 @@
 // then returns the bent ray from just INSIDE the wall — the wall's MATERIAL owns the interface
 // (impl-plan-grin-interface): 'none' = continuous-n pass-through, dielectric = Snell/Fresnel/TIR
 // with the local n(exit_p) via ior_of(region, p). Per-step Beer–Lambert absorption (σ_a, colored,
-// value-consumed via scene_medium_properties) + per-step EMISSION collection (impl-plan-grin-media
-// batch 1: the E1.5 closed form per step × the (n₀/n)² basic-radiance source factor) + the
+// value-consumed via scene_medium_properties) + per-step EMISSION collection (impl-plan-grin-media:
+// the closed form ε·(1 − e^{−σ_a·ds})/σ_a per step × the (n₀/n)² basic-radiance source factor) + the
 // interior L/n² factor. The absorbing walker's path is DETERMINISTIC (xi unused there — only
 // Verlet truncation bounded by the adaptive step) up to the long-traversal roulette, which draws
-// from the stream only past GRIN_ROUND_STEPS steps; the SCATTERING arm below (batch 2) consumes
+// from the stream only past GRIN_ROUND_STEPS steps; the SCATTERING arm below consumes
 // xi for the analytic channel-MIS draw in arc length. t_max IS respected (the near-wall
 // straight-transmit guard). Geometry-free interior (§7).
 //
@@ -64,8 +64,8 @@
 #define GRIN_BISECT_ITERS 8     // exit refinement: crossing bracketed to n·h/2^8 before the pull-back
 #endif
 // GRIN_EXIT_PULLBACK — how far INSIDE the wall the handoff point lands. Keyed to the
-// WALKER'S OWN residuals, never to fp (impl-plan-epsilon-discipline; the Aug 12 audit
-// killed an fp-relative re-key): the bisection above brackets the crossing only to
+// WALKER'S OWN residuals, never to fp (impl-plan-epsilon-discipline): the bisection
+// above brackets the crossing only to
 // ds/2^GRIN_BISECT_ITERS ≤ GRIN_DS_MAX·(1+GRIN_DTOL/2)/256 ≈ 2.0e-4, and a MARCHED wall
 // additionally has its acceptance band (march_epsilon ≤ 5e-4) — the handoff must land
 // strictly inside `med`, because the walk neither flips current_medium nor re-spawns
@@ -116,11 +116,8 @@ vec3 grin_grad_n(int med, vec3 p, Wavelengths wl) {
 
 // Is p still inside this walker's medium? `med` is a MATERIAL id — the dispatcher passes the
 // material, and ior_at / scene_medium_properties take the same id — so the exit test asks
-// the material at p, via material_of. (Until Sep 25 2026 it compared scene_region_at's REGION
-// id with `med` directly, which is right only when the two numberings coincide: in every GRIN
-// demo the lens was region 1 AND material 1, but in the six-plane furnaces it is region 6 and
-// material 1 or 2, so the walker "left" at its first step, rewound outside, re-entered, and
-// burned the bounce budget — those lenses rendered black.) Leaving the MEDIUM rather than the
+// the material at p, via material_of (a REGION id equals the material id only by accident: in
+// the six-plane furnaces the lens is region 6 and material 1 or 2). Leaving the MEDIUM rather than the
 // region is also the physically right exit: a wall between two regions of the same material
 // has the same n(p) on both sides, so walking through it changes nothing; and an ambient GRIN
 // medium (region −1) is handled by the same test.
@@ -138,8 +135,8 @@ vec3 grin_force(int med, vec3 r, Wavelengths wl) {
 // continuous twin of the dielectric's η² line. |T| = n is carried by the integrator, so the
 // factor is free — and |T|, not a fresh ior_at(p), is the RIGHT n here: Verlet exactly
 // conserves a nearby "shadow" Hamiltonian, whose index along the computed trajectory is |T|,
-// so ratios of |T| are consistent with the ray actually traced. (Sep 25 2026, measured:
-// evaluating n exactly at the exit/event points instead biased grin-furnace-scatter +0.25%,
+// so ratios of |T| are consistent with the ray actually traced. (Measured: evaluating n
+// exactly at the exit/event points instead biases grin-furnace-scatter +0.25%,
 // 0.40101 ± 0.00002 over salts; the |T| form reads 0.4000.) Mirrored into ms.eta_scale so the §7.2 RR metric divides the compression
 // back out (exactly the surface transmission site's bookkeeping). Books close: enter (1/n_A)²
 // · interior (n_A/n_B)² · exit (n_B/1)² = 1 for a lossless region — and under the continuous
@@ -192,7 +189,7 @@ MediumSample medium_sample_grin(int med, Ray ray, float t_max, vec2 xi) {
     // GRIN_EXIT_PULLBACK inside the wall). Deflection below one step is below the integrator's
     // resolution anyway — declared, consistent truncation. Transmitted outcome: the walk falls
     // through to the surface hit and the wall material fires there. Emission over the
-    // micro-segment rides the E1.5 closed form (n change is sub-resolution — factor 1).
+    // micro-segment rides the per-step closed form (n change is sub-resolution — factor 1).
     if (t_max <= min(n0 * GRIN_STEP, GRIN_DS_MAX)) {
         MediumProperties mg = scene_medium_properties(med, ray.origin, ray.wl);
         ms.deflected = false;
@@ -285,7 +282,7 @@ MediumSample medium_sample_grin(int med, Ray ray, float t_max, vec2 xi) {
     return grin_no_return(ms, t_max);
 }
 
-// Seam-1 GRIN SCATTERING arm (impl-plan-grin-media batch 2): the analytic arm's channel-MIS
+// Seam-1 GRIN SCATTERING arm (impl-plan-grin-media): the analytic arm's channel-MIS
 // (fable-volumetric-component §4, pbrt-v3 uniform channel selection) transcribed to ARC LENGTH.
 // For CONSTANT σ_t (Validator-guaranteed on a scattering deflecting medium) free flight along
 // the bent path obeys the same exponential law in arc length, so the draw happens UP FRONT and

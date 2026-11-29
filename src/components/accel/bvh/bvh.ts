@@ -1,7 +1,6 @@
-// components/accel/bvh/bvh.ts — binned-SAH BVH builder (impl-plan-mesh-bvh v1; audit
-// batch 3 moved it to accel/ — the spatial-index SUBSTRATE family; typed-array core
-// Aug 8 2026 — the fable-instance-clouds §8 "~500k+ dataset" trigger, fired by
-// steiner/crixxi/octic at 724k/745k/1.4M).
+// components/accel/bvh/bvh.ts — binned-SAH BVH builder (impl-plan-mesh-bvh), in accel/ —
+// the spatial-index SUBSTRATE family. The core is typed-array based so datasets of
+// ~10⁶ items (steiner/crixxi/octic at 724k/745k/1.4M) build quickly.
 //
 // Pure TS ("precompute the HOW" — the GPU consumes a flat node array, never builds).
 // `buildBVHNodesFlat` is the SAH core over ANY flat AABB list — one builder, many
@@ -10,13 +9,12 @@
 // shared and execution-agnostic; QUERIES live with their domains (the ray walks read
 // this node layout via accel/bvh/bvh.glsl + the generated TLAS walk).
 //
-// ALLOCATION DISCIPLINE (the Aug 8 rewrite): the old core built per-item AABB objects,
-// per-split bin-box object arrays, and a growing number[] — tens of millions of
-// short-lived allocations at 1M items, and GC dominated build time. This core touches
-// ONLY preallocated flat arrays. The ALGORITHM is unchanged and every float op keeps
-// its original order/precision (f64 box math, f32 centroid/area stores — matching the
-// old object fields), so output is BYTE-IDENTICAL to the previous builder — enforced
-// by the reference-twin gate in tests/components/bvhFlat.test.ts.
+// ALLOCATION DISCIPLINE: per-item AABB objects, per-split bin-box object arrays and a
+// growing number[] would mean tens of millions of short-lived allocations at 1M items,
+// with GC dominating build time. This core touches ONLY preallocated flat arrays. Every
+// float op has a fixed order/precision (f64 box math, f32 centroid/area stores), so
+// output is BYTE-IDENTICAL to the object-based reference builder in
+// tests/components/bvhFlat.test.ts.
 //
 // Node encoding (2 RGBA32F texels — no bit-packing, no usampler2D; impl-plan-mesh-bvh §3):
 //   texel 0 = (min.x, min.y, min.z, A)
@@ -25,8 +23,8 @@
 //   A <  0  → INTERNAL: splitAxis = -A - 1 (0|1|2),  rightChild = B,  leftChild = nodeIdx + 1
 
 export const BVH_LEAF_SIZE = 2;   // stop splitting at ≤ this many triangles
-/** Leaf size for the instance-cloud TLAS — MEASURED, not assumed (the accel research
- *  batch, Aug 9 2026). The collapsing argument (Meister 2021 §4.6: cheap primitives →
+/** Leaf size for the instance-cloud TLAS — MEASURED, not assumed. The collapsing
+ *  argument (Meister 2021 §4.6: cheap primitives →
  *  bigger leaves) predicted 4–8 should win; the perf-cloud sweep REFUTED it:
  *  200k spheres @512², params tier, M1 Pro — leaf 2: 31.3, leaf 4: 32.9, leaf 8:
  *  38.1 ms/frame. With t-pruned ordered traversal a sphere test (1 texel + quadratic)
@@ -49,13 +47,12 @@ export const BVH_TFAR_PAD = 1.00000024;
 
 /** The binary-BVH stack-DFS walk skeleton — THE one emitter for every generated walk over
  *  the 2-texel node format on `u_data_nodes` (the instance TLAS occupant AND the scene-table
- *  walks; the walk-emitter consolidation, Aug 10 2026 — this skeleton previously existed as
- *  byte-identical copies, and one static sibling had already drifted). Lines are emitted at
+ *  walks). Lines are emitted at
  *  4-space function-body indent. `nodesBase` is the walk's baked node region base; `bound`
  *  is the pruning distance expression (`hit.t` nearest / `maxDist` any); `leafRange` lines
  *  land inside the leaf branch (relative indent 0) with `off`/`cnt` in scope. `range`
  *  swaps the slab test for its entry/exit form, putting `lt0`/`lt1` (the node-box ray
- *  interval) in leaf scope — the LEAF_SDF march consumes it (impl-plan-sdf-accel T3). */
+ *  interval) in leaf scope — the LEAF_SDF march consumes it. */
 export function bvhWalkLines(nodesBase: number, bound: string, leafRange: string[], range = false): string[] {
     return [
         '    vec3 inv = 1.0 / ray.direction;   // hoisted — the slab test takes it',
@@ -98,15 +95,14 @@ function emptyAABB(): AABB { return { min: [Infinity, Infinity, Infinity], max: 
 function growPoint(b: AABB, p: [number, number, number]): void {
     for (let a = 0; a < 3; a++) { if (p[a] < b.min[a]) b.min[a] = p[a]; if (p[a] > b.max[a]) b.max[a] = p[a]; }
 }
-/** The binned-SAH build MECHANICS, shared by every tree this family builds (the builder
- *  consolidation, Aug 10 2026 — the light tree previously forked ~150 lines of this
- *  scaffolding, with an accidentally O(BINS²) sweep). One recursion, parameterized by
+/** The binned-SAH build MECHANICS, shared by every tree this family builds (the light
+ *  tree included). One recursion, parameterized by
  *  exactly the two mathematical inputs the builds differ in — the per-item WEIGHT in the
- *  split cost (omitted → count: Σ1 is exact in f64, so the weighted cost degenerates
- *  bit-for-bit to the old area·count cost — the byte gate holds) and the STOP policy
+ *  split cost (omitted → count: Σ1 is exact in f64, so the weighted cost reduces
+ *  bit-for-bit to the area·count cost) and the STOP policy
  *  (leafSize / alwaysSplit / the depth-capped sorted-median fallback) — plus emit
- *  callbacks so each feeder owns its node format. Flat scalars throughout (the Aug 8
- *  allocation discipline). */
+ *  callbacks so each feeder owns its node format. Flat scalars throughout (the
+ *  allocation discipline above). */
 interface BVHCoreOpts {
     leafSize: number;
     /** Per-item split-cost weight (the light tree's Φ). Omitted → count-weighted SAH. */
@@ -131,15 +127,15 @@ interface BVHCoreOpts {
 
 function buildBVHCore(boxes: Float64Array, n: number, opts: BVHCoreOpts): { order: Uint32Array; nodeCount: number; maxDepth: number } {
     const { leafSize, weights, alwaysSplit = false, depthCap, fallback } = opts;
-    // Centroids: f32 stores (matching the old core's Float32Array centroids exactly).
+    // Centroids: f32 stores (matching the reference builder's Float32Array centroids).
     const cx = new Float32Array(n), cy = new Float32Array(n), cz = new Float32Array(n);
     for (let t = 0; t < n; t++) {
         cx[t] = (boxes[6 * t] + boxes[6 * t + 3]) * 0.5;
         cy[t] = (boxes[6 * t + 1] + boxes[6 * t + 4]) * 0.5;
         cz[t] = (boxes[6 * t + 2] + boxes[6 * t + 5]) * 0.5;
     }
-    // Hot loops select the axis ARRAY once, never per item (the old per-item
-    // `centroid(t, axis)` closure was a branchy call in the innermost pass).
+    // Hot loops select the axis ARRAY once, never per item (a per-item
+    // `centroid(t, axis)` closure would be a branchy call in the innermost pass).
     const centroidOf = (a: number): Float32Array => (a === 0 ? cx : a === 1 ? cy : cz);
 
     // order[] is the working permutation of item ids; leaves become contiguous slices of it.
@@ -153,7 +149,7 @@ function buildBVHCore(boxes: Float64Array, n: number, opts: BVHCoreOpts): { orde
     const binBox = new Float64Array(3 * BVH_BINS * 6);   // all three axes, one binning pass
     const binCnt = new Int32Array(3 * BVH_BINS);
     const binW = new Float64Array(3 * BVH_BINS);         // per-bin weight (== count when unweighted)
-    // f32 area stores — matching the old core's Float32Array sweeps (the SAH cost
+    // f32 area stores — matching the reference builder's Float32Array sweeps (the SAH cost
     // comparisons happen on these f32-rounded values; keeping that keeps the tree).
     const leftArea = new Float32Array(BVH_BINS - 1), rightArea = new Float32Array(BVH_BINS - 1);
     const leftCnt = new Int32Array(BVH_BINS - 1), rightCnt = new Int32Array(BVH_BINS - 1);
@@ -218,9 +214,9 @@ function buildBVHCore(boxes: Float64Array, n: number, opts: BVHCoreOpts): { orde
         const balancedOnly = depthCap !== undefined && depth + ceilLog2(count) >= depthCap;
 
         // Binned SAH, best of all three axes. ALL THREE axes bin in ONE pass over the
-        // range (the old core re-walked the range per axis — 3 passes). Per-axis bin
-        // contents are accumulated in the same ascending item order as the per-axis
-        // loops were, so every bin box/count — and hence every cost — is value-identical.
+        // range. Per-axis bin contents are accumulated in ascending item order, as
+        // per-axis loops would, so every bin box/count — and hence every cost — is
+        // value-identical to the reference builder's.
         let bestAxis = -1, bestSplit = -1, bestCost = Infinity;
         const v0 = cb[3] - cb[0] >= 1e-12, v1 = cb[4] - cb[1] >= 1e-12, v2 = cb[5] - cb[2] >= 1e-12;
         if (!balancedOnly && (v0 || v1 || v2)) {
@@ -253,10 +249,10 @@ function buildBVHCore(boxes: Float64Array, n: number, opts: BVHCoreOpts): { orde
                 }
             }
             // Per-axis PREFIX/SUFFIX sweeps over the BVH_BINS-1 candidate planes (bins only —
-            // cheap; the light tree's fork re-walked all bins per plane, ~12× the work).
-            // Axis order ascending, bins ascending, strict `<` — the old tie-breaking.
+            // cheap; re-walking all bins per plane would be ~12× the work).
+            // Axis order ascending, bins ascending, strict `<` — the reference tie-breaking.
             // Cost = A_L·w_L + A_R·w_R; unweighted w == count exactly (Σ1 exact in f64),
-            // so this IS the old area·count cost bit-for-bit.
+            // so this IS the area·count cost bit-for-bit.
             for (let axis = 0; axis < 3; axis++) {
                 if (axis === 0 ? !v0 : axis === 1 ? !v1 : !v2) continue;
                 const base = axis * BVH_BINS;
@@ -334,13 +330,12 @@ function buildBVHCore(boxes: Float64Array, n: number, opts: BVHCoreOpts): { orde
 }
 
 /** The SAH core over a FLAT box list — `boxes` is 6 f64 per item (min.xyz, max.xyz).
- *  Float64Array deliberately: the old core held box coords as f64 object fields, and the
- *  SAH cost comparisons see f64 values — an f32 store here would perturb splits and break
- *  the byte gate. Returns the flat node array (2 texels/node) + the item ORDER permutation
+ *  Float64Array deliberately: the SAH cost comparisons see f64 values (as in the reference
+ *  builder) — an f32 store here would perturb splits and break bit-equality with it.
+ *  Returns the flat node array (2 texels/node) + the item ORDER permutation
  *  (leaves are contiguous ranges of it) + max depth. The caller re-emits its own per-item
  *  payload (triangle indices / placement rows) in `order`. A count-weighted feeder of
- *  buildBVHCore — output stays BYTE-IDENTICAL to the pre-consolidation builder (the
- *  bvhFlat reference-twin gate). */
+ *  buildBVHCore — output is BYTE-IDENTICAL to the reference builder (bvhFlat.test.ts). */
 export function buildBVHNodesFlat(boxes: Float64Array, n: number, leafSize: number = BVH_LEAF_SIZE, alwaysSplit: boolean = false): { nodes: Float32Array; nodeCount: number; order: Uint32Array; maxDepth: number } {
     // ONE allocation for the node array (≤ 2N−1 nodes over N leaves).
     const nodes = new Float32Array(n > 0 ? 8 * (2 * n - 1) : 0);
@@ -392,7 +387,7 @@ export function bvhNodeBound(n: number): number {
 export { buildBVHCore };
 export type { BVHCoreOpts };
 
-/** THE point-query walk (impl-plan-sdf-as-shape T6) — `bvhWalkLines`' sibling for
+/** THE point-query walk — `bvhWalkLines`' sibling for
  *  classification rather than tracing: descend nodes whose box CONTAINS p, and run
  *  `leafRange` on the leaves that survive. Correct by containment: a point outside a
  *  leaf's box cannot be inside the object that box bounds, so a skipped leaf can never
@@ -412,12 +407,10 @@ export function bvhPointWalkLines(nodesBase: number, leafRange: string[]): strin
         ...leafRange.map((l) => '            ' + l),
         '        } else {',
         // The node layout is buildBVHCore's: LEFT is implicit at ni + 1 (never stored),
-        // B = n1.w is the RIGHT child. This walk read n1.w as the left child and assumed
-        // the sibling sat at l + 1, so it descended the right subtree twice and NEVER
-        // VISITED THE LEFT ONE — silent for opaque tabled scenes (a missed containment
-        // only matters where region identity is read: ior_of, current_medium), which is
-        // why it survived until instanced dielectrics became its first real consumer
-        // (glass instances in the left subtree reported no interior ⇒ η = 1 ⇒ invisible).
+        // B = n1.w is the RIGHT child. Misreading it would skip a subtree: silent for
+        // opaque tabled scenes (a missed containment only matters where region identity
+        // is read: ior_of, current_medium), but instanced glass in it would report no
+        // interior (η = 1).
         // No traversal order here: containment visits every node whose box holds p.
         '            int L = ni + 1, R = int(n1.w);',
         '            if (ptr + 2 < BVH_STACK_DEPTH) { stack[++ptr] = L; stack[++ptr] = R; }',

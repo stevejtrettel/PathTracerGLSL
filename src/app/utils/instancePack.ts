@@ -1,5 +1,5 @@
 // app/utils/instancePack.ts — the off-thread instance pack wrapper
-// (fable-instance-clouds §8 stage 2). Same signature and BYTE-IDENTICAL output as the
+// (fable-instance-clouds §8). Same signature and BYTE-IDENTICAL output as the
 // sync packInstanceBatch (same core runs, different thread). Plumbing rides the shared
 // runInWorker skeleton; the policy here: inputs CLONE in (the scene's typed arrays —
 // .inst table views — must not detach; packWorker documents this), small batches pack

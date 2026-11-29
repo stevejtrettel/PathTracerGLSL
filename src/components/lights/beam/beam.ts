@@ -1,6 +1,6 @@
-// Beam-light descriptor — co-located with beam.glsl (impl-plan-directional-beam T2).
+// Beam-light descriptor — co-located with beam.glsl (impl-plan-directional-beam).
 // Authored as {position (aperture center), direction (propagation), radius, emission}.
-// `emission` authors IRRADIANCE E (W/m²) across the aperture — the B2 ladder's
+// `emission` authors IRRADIANCE E (W/m²) across the aperture — the emission ladder's
 // delta-direction rung, shared with `directional` (the class's other member).
 
 import type { LightKindDescriptor } from '../../descriptors.js';
@@ -30,7 +30,7 @@ export const beamLightDescriptor: LightKindDescriptor = {
         const r = v.radius as number;
         return Math.max(1e-8, Math.PI * r * r * radiantScalar(v.irradiance as number[]));
     },
-    // Desugar (A3): delta — registry entry only, no region.
+    // Desugar: delta — registry entry only, no region.
     toValues: (a, product) => ({
         position: a.position as number[],
         direction: unitVec3(a.direction as number[]),

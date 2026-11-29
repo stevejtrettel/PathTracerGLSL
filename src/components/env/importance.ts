@@ -22,7 +22,7 @@ export function buildEnvImportanceTable(
     opts: {
         /** Support-coverage blur (pbrt-v3 §14.2.4 / env-plan D2.3) — default true. */
         blur?: boolean;
-        /** Chart the table lives in (T5, D11): 'equirect' weights texels by the sinθ
+        /** Chart the table lives in: 'equirect' weights texels by the sinθ
          *  Jacobian; 'octahedral' texels are equal-area (constant weight). */
         chart?: string;
         /** MIS compensation (pbrt-v4 / Karlík et al. 2019): subtract the dΩ-weighted mean

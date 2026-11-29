@@ -214,12 +214,12 @@ export class RendererManager {
         }
 
         // Phase 3 — commit: replace programs/resources in the engine. Every new
-        // shader is known to compile, so this no longer fails partway. The caller (App)
+        // shader is known to compile, so this cannot fail partway. The caller (App)
         // must rebuild the scene data for the new layout before the next frame.
         this.scene = target;
         this.sceneData = compiledScene.sceneData;
-        // E9: renderer ids embed the scene id — a recompile with a DIFFERENT scene mints
-        // all-new ids, and the old renderers (programs + GPU framebuffers) used to leak,
+        // Renderer ids embed the scene id — a recompile with a DIFFERENT scene mints
+        // all-new ids, and the old renderers (programs + GPU framebuffers) would leak,
         // staying selectable and shifting the 1-9 keys. Diff-and-unload the stale ids.
         const newIds = new Set(compiled.map((c) => c.renderer.id));
         for (const staleId of [...this.renderers.keys()]) {

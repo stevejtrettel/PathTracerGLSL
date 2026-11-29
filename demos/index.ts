@@ -38,7 +38,7 @@ import { originalPresetsScene, originalPresetsStrategy, originalPresetsDeepStrat
 import { gyroidFieldScene, gyroidFieldStrategy } from './gyroidFieldScene.js';
 import { chromeScene, chromeMisStrategy, chromeNeeStrategy, chromePtStrategy } from './chromeScene.js';
 import { torusRoomScene, torusRoomStrategy, torusRoomPtStrategy } from './torusScene.js';
-import { seifertWeberRoomScene, seifertWeberRoomStrategy, seifertWeberRoomPtStrategy } from './seifertWeberScene.js';
+import { seifertWeberRoomScene, seifertWeberRoomStrategy, seifertWeberRoomPtStrategy, seifertWeberHollowScene, seifertWeberHollowStrategy } from './seifertWeberScene.js';
 import { laserScene, laserSoftScene, laserNeeStrategy, laserMisStrategy } from './laserScene.js';
 import { hearthScene, hearthNeeStrategy, hearthPtStrategy, hearthWhiteBalanceStrategy } from './hearthScene.js';
 import { spectralShowcaseScene, spectralShowcaseStrategies } from './spectralShowcaseScene.js';
@@ -99,6 +99,16 @@ export const demoSuite: Record<string, AnySceneSuiteEntry> = {
             + 'small balls. NEE samples one of 13 images of each lamp face (partition MIS); farClip 6. Keys 1/2 = pt-mis / pt '
             + '(same image).',
         expected: 'the lamp at the center of a cage of pale nodes joined by teal rings, the cage repeating outward and shrinking quickly into a fine lattice',
+    },
+    'seifert-weber-hollow': {
+        scene: seifertWeberHollowScene,
+        strategies: posed([0, -0.21, -0.34], [0, 1.05, 1.7], seifertWeberHollowStrategy),
+        exercises:
+            'DEMO — the Seifert–Weber space with the ball of radius 1.25 about the cell center removed: one opaque sphere '
+            + 'about o, cut at the cell faces, is the union of its images because the cell is the Dirichlet domain at o. '
+            + 'Every face opens into a round window and beams remain along the edges; a lamp at the center lights every '
+            + 'copy of the hollow. farClip 9.',
+        expected: 'a polished bronze chamber seen down one face axis: a round window in the middle opening into the next chamber and its twisted windows, bright rim highlights from a warm lamp, the pattern repeating and shrinking outward',
     },
     spherical: {
         scene: sphericalScene,

@@ -4,7 +4,7 @@
 the compiler generates the light structs, the hoisted consts, the selection CDF, and
 the `lighting_sample` dispatcher.
 
-## What an occupant supplies (struct-alignment + door batches, July 17 2026)
+## What an occupant supplies
 
 **GLSL** (`<kind>.glsl`) — FUNCTIONS ONLY (the `<Kind>Light` struct is GENERATED from
 the descriptor rows). Type-first symbols; the `_light_` infix is deliberate:
@@ -15,7 +15,7 @@ the descriptor rows). Type-first symbols; the `_light_` infix is deliberate:
   multiplies in at the dispatcher), `flags`.
 - Hittable (non-delta) kinds ALSO define
   `float <kind>_light_pdf(<Kind>Light l, Point p, Point light_p, Direction wi)` —
-  the MIS density, which MUST mirror the sampler (§6.1). The mirror is now two
+  the MIS density, which MUST mirror the sampler (§6.1). The mirror is two
   ADJACENT functions over one struct in one file — never TS strings.
 
 **Curved bodies** (`<kind>_<space>.glsl`) take the query and, for the pdf, the transport's
@@ -92,7 +92,7 @@ desugared materials into `program.materials.models`, and the DOOR TEST
 end to end. (Residue: a new kind's authored-input interface still extends
 `LightDescription` — the scene-side union is the authoring language's business.)
 
-Authoring note (B2): lights author **`emission`** — Le for area kinds, radiant
+Authoring note: lights author **`emission`** — Le for area kinds, radiant
 intensity (W/sr) for delta-position kinds, irradiance (W/m², ⊥ to the propagation
 direction) for delta-direction kinds — the same word materials use; scalar
 broadcasts. `power(values, ctx?)` may read the Planner-stamped `ctx.worldRadius`

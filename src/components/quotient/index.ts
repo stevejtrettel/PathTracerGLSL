@@ -34,6 +34,11 @@ export interface QuotientDescriptor {
      *  whether the geodesic ball of `radius` about `center` lies inside D. The Validator's
      *  placement rule for such a group; a torus checks world boxes instead. */
     ballInside?(center: Vec4, radius: number): boolean;
+    /** True when D is the Dirichlet domain at o (each face bisects o and a neighbor's center).
+     *  Then a ball about o of any radius, cut at D's faces, is exactly the union of its images: a
+     *  point of B(o, R) in another cell gD is nearer g·o than o, so it lies in g·(B(o, R) ∩ D).
+     *  The Validator accepts such a ball, though it crosses faces. */
+    dirichletAtOrigin?: boolean;
     /** Present when the walk needs every ray to start in D: the camera pose moved into D (its
      *  point, and its frame vectors carried along), on the CPU. Absent when the walk starts
      *  anywhere. */

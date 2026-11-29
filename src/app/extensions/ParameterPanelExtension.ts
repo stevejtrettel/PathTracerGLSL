@@ -240,11 +240,9 @@ export class ParameterPanelExtension extends UIExtension {
     private sortGroups(
         groups: Map<string, Array<{ path: string; meta: ParameterMetadata }>>
     ): Map<string, Array<{ path: string; meta: ParameterMetadata }>> {
-        // E10: group order = FIRST APPEARANCE in the compiled parameter record — the
+        // Group order = FIRST APPEARANCE in the compiled parameter record — the
         // compiler's feature order IS the ordering, so the panel is compiler-built like
-        // everything else about the parameters. (The old hardcoded GROUP_ORDER list was
-        // dead-architecture vocabulary: only two of its nine names still existed, and
-        // 'Placement' plus every object-named group fell to an unsorted bucket.)
+        // everything else about the parameters.
         // Map iteration preserves insertion order, and buildGroups inserts groups as it
         // walks the compiled record — so the input order is already the compiler's.
         return groups;

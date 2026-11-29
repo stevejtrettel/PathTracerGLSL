@@ -1,8 +1,7 @@
 // Material-model registry (mix-many family, module-anatomy §5). Feature planners iterate
 // the models PRESENT in the plan and look descriptors up here — adding a model is one
-// GLSL file + one descriptor + one line below, and NOTHING else (true since the
-// July 2026 union→string batch: model ids are strings like every other family;
-// this registry + the Validator's unknown-model rejection gatekeep).
+// GLSL file + one descriptor + one line below, and NOTHING else (model ids are strings
+// like every other family; this registry + the Validator's unknown-model rejection gatekeep).
 
 import type { MaterialModel } from '../../compiler/types.js';
 import type { MaterialDerivedSpec, MaterialModelDescriptor, PropertySchema } from '../descriptors.js';

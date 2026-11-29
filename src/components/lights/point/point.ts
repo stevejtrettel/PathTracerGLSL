@@ -32,7 +32,7 @@ export const pointLightDescriptor: LightKindDescriptor = {
     power(v) {
         return Math.max(1e-8, 4 * Math.PI * radiantScalar(v.intensity as number[]));
     },
-    // Desugar (A3): delta — registry entry only, no region.
+    // Desugar: delta — registry entry only, no region.
     toValues: (a, product) => ({ position: a.position as number[], intensity: product }),
     // Light-tree leaf box (fable-light-bvh §5): a point light is its position.
     treeBounds(v) {

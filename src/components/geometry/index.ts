@@ -1,9 +1,9 @@
 // Geometry primitive registry (impl-plan-geometry-descriptors) — one descriptor per
 // primitive, both backends' facts together. Adding a primitive = one folder + one
-// registry line, NOTHING else (B1: object `type` is a string; this registry + the
+// registry line, NOTHING else (object `type` is a string; this registry + the
 // Validator gatekeep — no type union exists).
 //
-// GLSL is STRUCT-SHAPED (owner-decided; the MaterialProperties house pattern): each
+// GLSL is STRUCT-SHAPED (the MaterialProperties house pattern): each
 // primitive declares `struct <Type>` and the uniform function surface over it —
 // <type>_sdf(p, X), <type>_intersect(ray, X, out t), <type>_normal(p, X) — type-first,
 // the ONE symbol convention across families (lambert_eval). Everything
@@ -83,12 +83,11 @@ export function structName(d: PrimitiveDescriptor): string {
  *  at the AABB door. A shape with no authored `bounds` but a CROSS-TYPE `marchBound`
  *  gets its AABB DERIVED: the bound primitive's own box at the mapped values
  *  (fable-sdf-contract §3 — the same numbers expressed twice is how a bound silently
- *  starts clipping; menger/apollonian/bottle restated theirs verbatim before this). */
+ *  starts clipping). */
 /** Values-free boundedness probe — TRUE iff primitiveBounds can produce a box
  *  (authored `bounds` OR a derivable cross-type `marchBound`). The ONE presence
  *  predicate for eligibility checks (instance prototypes, table membership) — a
- *  direct `d.bounds === undefined` test silently excludes every derived-bound shape
- *  (found when the first instanced scene-local gyroid was rejected). */
+ *  direct `d.bounds === undefined` test silently excludes every derived-bound shape. */
 export function primitiveIsBounded(type: string): boolean {
     const d = PRIMITIVES[type];
     if (d === undefined) return false;
@@ -136,7 +135,7 @@ export function marchBoundIn(d: PrimitiveDescriptor, space: string): PrimitiveDe
     return d.kleinChart === true && space === 'hyperbolic' ? 'unbounded' : d.marchBound;
 }
 
-/** Backend resolution (B1 — shape, not backend): auto = analytic if provided, else
+/** Backend resolution (shape, not backend): auto = analytic if provided, else
  *  sdf; an explicit pin wins (the Validator rejects pins the primitive can't honor).
  *  undefined = unregistered type or unhonorable pin — callers diagnose. */
 export function resolveBackend(type: string, pin?: 'sdf' | 'analytic'): 'sdf' | 'analytic' | undefined {
@@ -243,8 +242,8 @@ export function emitSignedDistance(d: PrimitiveDescriptor, values: PrimitiveValu
  * plus the [t0, t1] interval its bound handed us. Nothing here knows about the
  * scene — no minimum over other objects, no region ids.
  *
- * The rules (transcribed from the verified leaf marcher, fable-sdf-accel §3 —
- * formerly documented in sphere.glsl, now stated at their ONE author):
+ * The rules (transcribed from the verified leaf marcher, fable-sdf-accel §3; stated
+ * here, at their ONE author):
  *   · step by |sdf| (unsigned) so a ray INSIDE the shape marches to its exit —
  *     the field must never OVERESTIMATE true distance (the sdf clauses; a field
  *     built from a value/gradient estimate applies its own safety factor
@@ -261,9 +260,8 @@ export function emitSignedDistance(d: PrimitiveDescriptor, values: PrimitiveValu
  * The caller applies its own nearest-hit test (t < hit.t), exactly as it does for
  * the closed-form intersects — this returns the nearest hit WITHIN the interval.
  *
- * THE REFINEMENT (`<type>_sdf_refine` — owner-ordered after the tangle's ring
- * banding; NEED-DECLARED via the `refine` fact after it made the fractals pay for
- * nothing): acceptance tests the ESTIMATE, so for a conservative field (a /L
+ * THE REFINEMENT (`<type>_sdf_refine` — NEED-DECLARED via the `refine` fact, so
+ * shapes that don't need it pay nothing): acceptance tests the ESTIMATE, so for a conservative field (a /L
  * divide) the accepted point's TRUE residual can be up to ~L× march_epsilon —
  * larger than EPS_INTERFACE, which breaks the §4.2 classification band and reads
  * as contour-following rings and wrong-side speckle in interiors. The polish uses
@@ -272,9 +270,8 @@ export function emitSignedDistance(d: PrimitiveDescriptor, values: PrimitiveValu
  * factor (cover ~2·refine acceptance radii, no more: an unbounded search would
  * walk through a fine-featured field's holes and commit a FARTHER surface), then
  * a fixed BISECTION nails the crossing to bracket/2⁸. The committed t is the
- * STARTING-side end of the bracket — deterministically on the approach side (the
- * old tracer's landing-offset lesson: an exact-surface landing makes
- * inside/outside a float-noise coin flip). No bracket = a graze/tangent: the
+ * STARTING-side end of the bracket — deterministically on the approach side (an
+ * exact-surface landing makes inside/outside a float-noise coin flip). No bracket = a graze/tangent: the
  * accepted point stands, which is exactly the stall behavior. A shape with NO
  * `refine` fact gets no polish and no cost — a true distance field's accepted
  * residual is already ≤ march_epsilon.
@@ -286,9 +283,7 @@ export function emitSdfIntersect(d: PrimitiveDescriptor, curved = false): string
     const f = (at: string) => curved
         ? `${d.type}_sdf(ambient_geodesic(ray.origin, ray.direction, ${at}), s)`
         : `${d.type}_sdf(ray.origin + ${at} * ray.direction, s)`;
-    // With `refine`: acceptance must be CONFIRMED BY A SIGN CROSSING (the glass-lab
-    // ring finding, Aug 11 round 3 — exact normals + refinement both exonerated the
-    // artifact): a near-tangent ray can dip inside the acceptance shell and MISS,
+    // With `refine`: acceptance must be CONFIRMED BY A SIGN CROSSING: a near-tangent ray can dip inside the acceptance shell and MISS,
     // and committing that point manufactures a phantom surface along the near-miss
     // locus — on a curved lobe at the critical angle, a thin concentric ring. An
     // exact intersector only reports true crossings; a confirmed marcher matches its
@@ -321,7 +316,7 @@ export function emitSdfIntersect(d: PrimitiveDescriptor, curved = false): string
         //   14 bisections, not 8: the bracket width is octave-quantized (the doubling
         //   search), so the residual bracket/2^k JUMPS by powers of two across a
         //   surface — at k = 8 those octave boundaries render as nested contour rings
-        //   seen through refraction (the glass-lab bullseye, Aug 11 round 3). At
+        //   seen through refraction. At
         //   k = 14 the worst residual is ~eps/128: octaves fall below visibility.
         `    for (int i = 0; i < 14; i++) {`,
         `        float m = 0.5 * (a + b);`,
@@ -331,7 +326,7 @@ export function emitSdfIntersect(d: PrimitiveDescriptor, curved = false): string
         `    return true;`,
         `}`,
     ];
-    // SIGN-TRACKED marching (the overestimation tripwire — glass-lab, Aug 11): a
+    // SIGN-TRACKED marching (the overestimation tripwire): a
     // sign flip between consecutive samples PROVES the field overestimated and the
     // ray stepped across a wall (a conservative field can never cross zero by its
     // own step). The two samples bracket the crossing — 12 bisections snap the hit
@@ -352,9 +347,8 @@ export function emitSdfIntersect(d: PrimitiveDescriptor, curved = false): string
         //  Guard the FIRST acceptance too: mid-loop iterations are bounded by the
         //  step-then-check below, but the restart floor can already exceed a sliver
         //  interval's dilated end — without this line the first acceptance could commit a
-        //  hit OUTSIDE the shape's own interval (previously papered over by the interval
-        //  producers clipping tf ≤ clearance; those clips are now the pure geometric
-        //  behind-the-ray test, and this guard is the honest home of the bound).
+        //  hit OUTSIDE the shape's own interval (the interval producers apply only the
+        //  geometric behind-the-ray test; this guard is the home of the bound).
         `    if (t > t_stop) return false;`,
         `    float t_prev = t;`,
         `    float dv = ${f('t')};`,
@@ -422,7 +416,7 @@ export function emitCurvedSdfNormal(d: PrimitiveDescriptor): string {
     ].join('\n');
 }
 
-/** The kind-derived fold (T2): each row transforms independently by its declared
+/** The kind-derived fold: each row transforms independently by its declared
  *  geometric kind. Correct exactly for SEPARABLE parameter sets — a coupled rule
  *  (plane's offset) declares a descriptor `fold` override instead. Exported for the
  *  closure contract test (which must show a non-closed shape's kind-fold genuinely
@@ -468,12 +462,11 @@ function foldsTranslation(d: PrimitiveDescriptor): boolean {
 }
 
 /** RESOLUTION + canonicalization at a Planner entry point (the plane/disk unit-normal
- *  rule) — replaces the old per-type name branches. This is THE resolve site
+ *  rule). This is THE resolve site
  *  (fable-sdf-contract §3's pin): every Planner path passes through it, so every
  *  downstream descriptor function — `marchBound.values`, `bounds`, `fold`,
- *  `validateValues` — receives COMPLETE values per its documented contract. Before
- *  this, the driven and retained-frame paths shipped unresolved values: a driven
- *  bottle with defaulted optional rows got NaN extents and silently disappeared.
+ *  `validateValues` — receives COMPLETE values per its documented contract (unresolved
+ *  values give, e.g., a driven bottle with defaulted optional rows NaN extents).
  *  The framework's single-application guarantee: each parameter set passes through
  *  EXACTLY ONE of the Planner entry points (constant-analytic fold below,
  *  driven-analytic, SDF placement), each of which resolves + canonicalizes once
@@ -487,7 +480,7 @@ export function canonicalizePrimitiveParameters(type: string, parameters: Primit
 
 /**
  * Constant-placement lowering into canonical parameters (fable-transforms §5.1/§5.2 —
- * BACKEND-NEUTRAL since impl-plan-placement-fold: folding is a property of the
+ * BACKEND-NEUTRAL: folding is a property of the
  * placement↔params relationship, not of any intersection method). Total for
  * `similarityClosed` primitives; for non-closed primitives it is exact ONLY when the
  * rotation is identity (T,s always fold through the kind rows) — a rotated non-closed
@@ -515,8 +508,7 @@ export function foldPlacementIntoParameters(
     return d.fold ? d.fold(canonical, g) : derivedFold(d, canonical, g);
 }
 
-/** Params-tier record width in FLOATS (impl-plan-placement-fold stage 3, the §6.1
- *  stride amendment), or null when the shape cannot take the params tier. A params-tier
+/** Params-tier record width in FLOATS (impl-plan-placement-fold), or null when the shape cannot take the params tier. A params-tier
  *  instance record is the shape's FOLDED canonical parameters — one texel, intersected
  *  in world space with no conjugation — so the shape must be similarityClosed (the fold
  *  is total), analytic (the leaf calls <type>_intersect), free of derived ctor fields
@@ -537,7 +529,7 @@ export function paramsRecordFloats(type: string): number | null {
 
 /** A maximally-folded constant placement: canonical parameters with everything the
  *  rows can absorb folded in, plus the residual similarity the emitted wrapper must
- *  still apply (fable-transforms §5.2 as built — impl-plan-placement-fold stage 2). */
+ *  still apply (fable-transforms §5.2). */
 export interface ClassifiedPlacement {
     parameters: PrimitiveValues;
     /** Identity (closed shapes / rotation-free placements — no wrapper at all) or a
@@ -557,7 +549,7 @@ export interface ClassifiedPlacement {
  *   g·Shape(c,ℓ) = {g(c) + sR·u} = {c′ + R·v : v ∈ Shape₀(s·ℓ)}, so
  *   residual = (1, R, c′ − R·c′), which the rigid query tier emits unchanged;
  * - anything else (no current primitive) → untouched canonical params, residual = g —
- *   today's behavior as the safe fallback. A non-closed shape with direction/vector
+ *   the safe fallback. A non-closed shape with direction/vector
  *   rows must NOT take the partial fold (the kind-fold would rotate those rows while
  *   the residual rotates them again).
  */

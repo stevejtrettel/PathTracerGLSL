@@ -11,9 +11,9 @@
 #define EPS_INTERFACE 0.001   // §4.2 classification probe depth — 10× MARCH_EPSILON so a probe
                               // along the normal clears the marcher's stop-short residual
 
-// ── Surface-proximity clearances (impl-plan-epsilon-discipline, Aug 2026) ──────────────
-// The old single EPSILON (1e-3 — a marcher constant that J1–J5 inherited) is GONE; each
-// job now derives its clearance from the provenance of the hit it protects. Analytic
+// ── Surface-proximity clearances (impl-plan-epsilon-discipline) ─────────────────────────
+// There is no single EPSILON: each job derives its clearance from the provenance of the
+// hit it protects. Analytic
 // hits are fp-accurate and get fp_uncertainty(); marched and mesh hits keep the 1e-3
 // magnitude under the names below. Couplings pinned by tests/components/epsilonCoupling.test.ts.
 
@@ -22,7 +22,7 @@
 // the generated march's restart floor, and the dispatcher's conservative Hit.eps seed.
 // NEVER shrink it toward fp scale: a 2·march_epsilon(t) offset sits at a ZERO-margin
 // knife edge against the marcher's first acceptance test, and grazing escapes feed the
-// 16× stall-commit (the Aug 12 six-agent audit). Lives here, not march.glsl: the
+// 16× stall-commit. Lives here, not march.glsl: the
 // dispatcher seed is emitted into every program, march code present or not.
 #define MARCH_CLEARANCE 0.001
 

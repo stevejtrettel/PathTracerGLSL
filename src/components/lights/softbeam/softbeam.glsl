@@ -16,11 +16,11 @@
 //      valid sample of zero radiance). The SAME step(cos_divergence, axis·ω) formula
 //      gates the hit-side emission dispatch via the descriptor's emissionCone fact —
 //      one profile truth, two readers (pt ≡ pt-nee).
-// `radiance` is Le INSIDE the cone (B2: area kinds author Le); irradiance across the
+// `radiance` is Le INSIDE the cone (area kinds author Le); irradiance across the
 // aperture is E = Le·π·sin²δ, power Φ = Le·π²·r²·sin²δ.
 // METRIC EXEMPTION (trace-loop contract): raw dot() on world-space physical directions is
 // deliberate — light samplers are Euclidean closed forms; curved spaces get new bodies (§5.3).
-// Provides (struct GENERATED from descriptor rows — A1): softbeam_light_sample(), softbeam_light_pdf().
+// Provides (struct GENERATED from descriptor rows): softbeam_light_sample(), softbeam_light_pdf().
 // Depends on: concentric_disk + build_basis (core math).
 
 LightSample softbeam_light_sample(SoftbeamLight l, Point p, vec2 xi) {

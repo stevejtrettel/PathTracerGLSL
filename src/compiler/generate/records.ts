@@ -1,7 +1,7 @@
 // compiler/generate/records.ts — the analytic RECORD pair (fable-object-tables §3),
 // BOTH SIDES GENERATED FROM THE DESCRIPTOR ROWS (a strengthening of the doc's sketch:
 // no per-descriptor record code at all — rows are already the ONE truth for struct/
-// ctor/validation (A1), so the pack layout and the GLSL reader derive from the same
+// ctor/validation, so the pack layout and the GLSL reader derive from the same
 // field walk and cannot drift; a contract test pins the float counts).
 //
 // Record wire format (fixed stride ANALYTIC_RECORD_TEXELS):
@@ -47,7 +47,7 @@ export function recordPack(d: PrimitiveDescriptor, values: Record<string, number
     return floats;
 }
 
-/** RECORD-relative texel index of an SDF record's rigid tail (impl-plan-sdf-accel T2):
+/** RECORD-relative texel index of an SDF record's rigid tail (impl-plan-sdf-accel):
  *  header texel 0, params floats texel-PADDED, then the q_inv texel (ts follows at
  *  +1). Texel-aligned so the tail is two clean vec4 fetches. ONE layout truth for the
  *  App packer and the generated leaf-march readers. */
@@ -56,7 +56,7 @@ export function sdfTailTexel(d: PrimitiveDescriptor): number {
     return 1 + Math.ceil(floats / 4);
 }
 
-/** Pack one boxed-SDF leaf record's payload (impl-plan-sdf-accel T2): the CANONICAL
+/** Pack one boxed-SDF leaf record's payload (impl-plan-sdf-accel): the CANONICAL
  *  T,s-folded values (texel-padded), then the §6.1 rigid-residual tail — the q_inv
  *  texel and the (t_rigid.xyz, s) texel — zero-padded to the shared stride. Identity
  *  residuals write the identity tail (the leaf conjugates ONCE per visit —

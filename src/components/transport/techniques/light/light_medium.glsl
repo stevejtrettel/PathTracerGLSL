@@ -1,4 +1,4 @@
-// T2's medium site (included when NEE ∧ scattering media).
+// The light technique's medium site (included when NEE ∧ scattering media).
 // Provides: light_sample_direct_medium().
 // Depends on: PathState core, combiner_w_light_medium (generated), lighting_sample,
 //             shadow_transmittance, shadow_crossings_left (generated), scene_medium_properties, make_ray,

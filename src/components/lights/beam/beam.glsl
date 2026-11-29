@@ -13,14 +13,14 @@
 // wall). Outside the cylinder: pdf = 0, the NEE techniques' existing invalid-sample
 // guard (`if (ls.pdf <= 0.0) return;` at both the surface and medium sites).
 // The visible-beam-in-fog shot needs no new machinery: distance sampling puts a medium
-// vertex on the eye ray; vertices landing inside the cylinder connect. v1 noise
-// ceiling (plan P7): vertex placement ignores beam proximity — tight beams in thin fog
+// vertex on the eye ray; vertices landing inside the cylinder connect. Noise
+// ceiling: vertex placement ignores beam proximity — tight beams in thin fog
 // firefly at low spp; the beam-segment mediumLightSampling technique is the deferred fix.
-// v1 cross-section is a HARD-EDGED disk (exact witness numbers); Gaussian profile = one
+// The cross-section is a HARD-EDGED disk (exact witness numbers); Gaussian profile = one
 // deferred row. ANISOTROPIC delta — no deltaQuery fact (equiangular rejects, spot's path).
 // METRIC EXEMPTION (trace-loop contract): raw dot() on world-space physical directions is
 // deliberate — light samplers are Euclidean closed forms; curved spaces get new bodies (§5.3).
-// Provides (struct GENERATED from descriptor rows — A1): beam_light_sample().
+// Provides (struct GENERATED from descriptor rows): beam_light_sample().
 // Depends on: LightSample, LIGHT_DELTA, Point, Spectrum.
 
 LightSample beam_light_sample(BeamLight l, Point p, vec2 xi) {
