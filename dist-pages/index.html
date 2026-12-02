@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PathTracerGLSL</title>
+  <style>
+    :root { --bg:#f7f5f0; --ink:#2c2c2c; --teal:#3e938f; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 40px 32px 64px;
+      background: var(--bg); color: var(--ink);
+      font: 14px/1.6 ui-monospace, monospace;
+    }
+    header { max-width: 1100px; margin: 0 auto 28px; }
+    h1 { font-size: 20px; font-weight: 600; margin: 0 0 6px; }
+    .count { opacity: 0.5; font-size: 12px; }
+    #filter {
+      display: block; width: 100%; max-width: 340px; margin-top: 18px;
+      padding: 8px 11px; font: inherit; color: inherit;
+      background: #fff; border: 1px solid rgba(0,0,0,0.15); border-radius: 6px;
+    }
+    #filter:focus { outline: none; border-color: var(--teal); }
+    .grid {
+      max-width: 1100px; margin: 0 auto;
+      display: grid; gap: 7px;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    }
+    .demo {
+      display: block; padding: 9px 12px;
+      background: #fff; border: 1px solid rgba(0,0,0,0.10); border-radius: 6px;
+      color: inherit; text-decoration: none;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .demo:hover { border-color: var(--teal); color: var(--teal); }
+    .demo[hidden] { display: none; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#1c1c1a; --ink:#e8e6e0; }
+      #filter, .demo { background: #262624; border-color: rgba(255,255,255,0.12); }
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <h1>PathTracerGLSL</h1>
+    <div class="count">35 demos</div>
+    <input id="filter" type="search" placeholder="filter…" autocomplete="off" />
+  </header>
+  <div class="grid" id="grid">
+      <a class="demo" href="/PathTracerGLSL/accretionScene/">accretionScene</a>
+      <a class="demo" href="/PathTracerGLSL/analyticScenes/">analyticScenes</a>
+      <a class="demo" href="/PathTracerGLSL/blackholeScene/">blackholeScene</a>
+      <a class="demo" href="/PathTracerGLSL/bottleArrayScene/">bottleArrayScene</a>
+      <a class="demo" href="/PathTracerGLSL/cactiScene/">cactiScene</a>
+      <a class="demo" href="/PathTracerGLSL/cameraScenes/">cameraScenes</a>
+      <a class="demo" href="/PathTracerGLSL/chromeScene/">chromeScene</a>
+      <a class="demo" href="/PathTracerGLSL/customFieldsScene/">customFieldsScene</a>
+      <a class="demo" href="/PathTracerGLSL/cylinderScene/">cylinderScene</a>
+      <a class="demo" href="/PathTracerGLSL/dataScenes/">dataScenes</a>
+      <a class="demo" href="/PathTracerGLSL/demoScenes/">demoScenes</a>
+      <a class="demo" href="/PathTracerGLSL/dielectricScenes/">dielectricScenes</a>
+      <a class="demo" href="/PathTracerGLSL/embersScene/">embersScene</a>
+      <a class="demo" href="/PathTracerGLSL/exprMaterialsScene/">exprMaterialsScene</a>
+      <a class="demo" href="/PathTracerGLSL/forestScene/">forestScene</a>
+      <a class="demo" href="/PathTracerGLSL/fractalsScene/">fractalsScene</a>
+      <a class="demo" href="/PathTracerGLSL/glassLabScene/">glassLabScene</a>
+      <a class="demo" href="/PathTracerGLSL/grandBazaarScene/">grandBazaarScene</a>
+      <a class="demo" href="/PathTracerGLSL/grinScene/">grinScene</a>
+      <a class="demo" href="/PathTracerGLSL/gyroidFieldScene/">gyroidFieldScene</a>
+      <a class="demo" href="/PathTracerGLSL/hearthScene/">hearthScene</a>
+      <a class="demo" href="/PathTracerGLSL/index/">index</a>
+      <a class="demo" href="/PathTracerGLSL/laserScene/">laserScene</a>
+      <a class="demo" href="/PathTracerGLSL/mediaScenes/">mediaScenes</a>
+      <a class="demo" href="/PathTracerGLSL/meshScene/">meshScene</a>
+      <a class="demo" href="/PathTracerGLSL/modelsScene/">modelsScene</a>
+      <a class="demo" href="/PathTracerGLSL/originalPresetsScene/">originalPresetsScene</a>
+      <a class="demo" href="/PathTracerGLSL/porcelainScene/">porcelainScene</a>
+      <a class="demo" href="/PathTracerGLSL/sdfFieldScene/">sdfFieldScene</a>
+      <a class="demo" href="/PathTracerGLSL/sdfKnotScene/">sdfKnotScene</a>
+      <a class="demo" href="/PathTracerGLSL/sdfShapesScene/">sdfShapesScene</a>
+      <a class="demo" href="/PathTracerGLSL/spheresScene/">spheresScene</a>
+      <a class="demo" href="/PathTracerGLSL/sssLabScene/">sssLabScene</a>
+      <a class="demo" href="/PathTracerGLSL/tonemapScenes/">tonemapScenes</a>
+      <a class="demo" href="/PathTracerGLSL/uvChartsScene/">uvChartsScene</a>
+  </div>
+  <script>
+    const input = document.getElementById('filter');
+    const items = [...document.querySelectorAll('.demo')];
+    input.addEventListener('input', () => {
+      const q = input.value.toLowerCase();
+      for (const el of items) el.hidden = !el.textContent.toLowerCase().includes(q);
+    });
+  </script>
+</body>
+
+</html>
