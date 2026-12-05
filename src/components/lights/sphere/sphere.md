@@ -3,8 +3,8 @@
 A spherical emitter sampled by the **visible cone**: from outside, only the spherical
 cap facing p can contribute, and that cap subtends a circular cone of directions —
 sampling the cone uniformly gives a pdf directly in solid angle, no area→angle
-conversion and no wasted back-hemisphere samples (pitfall 3: uniform-surface sampling
-throws away half its budget).
+conversion and no wasted back-hemisphere samples (uniform sampling over the surface
+would throw away half of them).
 
 `sphere_light_sample(SphereLight l, Point p, vec2 xi)` and its pdf mirror
 `sphere_light_pdf(l, p, light_p, wi)`:
@@ -22,11 +22,12 @@ throws away half its budget).
   construction up to rounding.
 - `radiance = Le`, no falloff — as with the quad, distance is the pdf's business:
   as p recedes, `1 − cos_max` shrinks like r²/d² and the constant pdf grows.
-- **p inside the sphere: `pdf = 0` punt** (OPEN — pbrt falls back to uniform-area
-  sampling there; on the deferred list). `sphere_light_pdf` punts identically, keeping
-  sampler and pdf query consistent.
+- **p inside the sphere: the sampler gives up (`pdf = 0`).** pbrt falls back to
+  uniform-area sampling there; that is not built. `sphere_light_pdf` returns 0 there too,
+  keeping sampler and pdf query consistent. Emissive spheres are opaque, so a path should
+  not reach their interior.
 
 Descriptor facts (`sphere.ts`): `power = π·4πr²·mean(Le)`; the pdf arm depends only
-on p and the precompiled center/radius — the same cone formula as the sampler (§6.1
-byte-match). Witnesses: orb (sampleAsLight route + glass reflections of the emitter),
+on p and the compiled-in center and radius — the same cone formula as the sampler,
+exactly, as the MIS weights require. Witnesses: orb (sampleAsLight route + glass reflections of the emitter),
 veach-mis (three sizes at equal power — the MIS stress test).

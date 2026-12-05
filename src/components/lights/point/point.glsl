@@ -1,12 +1,11 @@
-// Point light — delta light sampler (§6.1 / reference §6.3). Struct-shaped (the house
-// pattern): the struct is the light's record; the generated dispatcher constructs it
-// from compile-time literals (hoisted const) and calls the uniform surface over it.
-// Delta light: 1/d² falloff is folded into radiance; per-light pdf = 1; no pdf function
-// (never hittable, never MIS-queried).
-// METRIC EXEMPTION (trace-loop contract): raw dot() on world-space physical directions is
-// deliberate — light samplers are Euclidean closed forms; curved spaces get new bodies (§5.3).
-// Provides (struct GENERATED from descriptor rows — A1): point_light_sample().
-// Depends on: LightSample, LIGHT_DELTA, Point, Spectrum.
+// Point light: all of its power at one position, with radiant intensity I (W/sr) in every
+// direction. A delta light: the sample below is the only direction that receives light, the
+// 1/d² falloff is folded into `radiance`, and the per-light pdf is 1 (the dispatcher multiplies
+// in the selection probability). A BSDF ray can never hit it, so it has no pdf function and MIS
+// gives its sample weight 1.
+// Light samplers use raw dot() on world-space directions on purpose: they are Euclidean closed
+// forms, and a curved ambient space would need its own sampler bodies.
+// The PointLight struct is generated from the descriptor's rows (point.ts).
 
 LightSample point_light_sample(PointLight l, Point p, vec2 xi) {
     vec3 d = l.position - p;
@@ -15,9 +14,9 @@ LightSample point_light_sample(PointLight l, Point p, vec2 xi) {
     LightSample ls;
     ls.wi       = d * inversesqrt(d2);
     ls.distance = sqrt(d2);
-    ls.radiance = l.intensity / d2;    // falloff folded in (delta light, §6.1)
-    ls.pdf      = 1.0;                 // per-light pdf; selection pdf applied by the dispatcher
+    ls.radiance = l.intensity / d2;    // delta light: the 1/d² falloff is part of the radiance
+    ls.pdf      = 1.0;                 // per-light pdf; the dispatcher multiplies in selection
     ls.flags    = LIGHT_DELTA;
-    ls.light_id = -1;                  // dispatcher sets the real id
+    ls.light_id = -1;                  // the dispatcher sets the real id
     return ls;
 }

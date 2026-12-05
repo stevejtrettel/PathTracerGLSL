@@ -1,7 +1,6 @@
-// Beam-light descriptor — co-located with beam.glsl (impl-plan-directional-beam T2).
-// Authored as {position (aperture center), direction (propagation), radius, emission}.
-// `emission` authors IRRADIANCE E (W/m²) across the aperture — the B2 ladder's
-// delta-direction rung, shared with `directional` (the class's other member).
+// Beam-light descriptor. Authored as {position (aperture center), direction (propagation),
+// radius, emission}: `emission` is the IRRADIANCE E (W/m²) across the aperture, as for the
+// directional light, the other light that is a delta in direction.
 
 import type { LightKindDescriptor } from '../../descriptors.js';
 import { unitVec3 } from '../../geometry/index.js';
@@ -12,8 +11,8 @@ export const beamLightDescriptor: LightKindDescriptor = {
     kind: 'beam',
     glsl: lightBeamGLSL,
     delta: true,   // not hittable: no region, LIGHT_DELTA, no pdf function
-    // NO deltaQuery fact: anisotropic delta (emission confined to one direction — an
-    // equiangular pivot at the aperture would bias the estimate; spot's rejection path).
+    // No deltaQuery fact: the emission is confined to one direction, so the equiangular medium
+    // sampler's single intensity would bias the estimate; the Validator rejects beams under it.
     authoredParams: [
         { name: 'position', shape: 'vec3', required: true, kind: 'point' },
         { name: 'direction', shape: 'vec3', required: true, kind: 'direction', constraint: { kind: 'min-length', value: 1e-8 } },
@@ -25,12 +24,12 @@ export const beamLightDescriptor: LightKindDescriptor = {
         { name: 'radius', shape: 'number', kind: 'length' },
         { name: 'irradiance', shape: 'vec3', role: 'emission' },   // E (W/m²), precomputed product
     ],
-    // Beam power: Φ = E·π·r² (the aperture area — pure over rows, no scene context).
+    // Beam power: Φ = E·π·r², the irradiance times the aperture area.
     power(v) {
         const r = v.radius as number;
         return Math.max(1e-8, Math.PI * r * r * radiantScalar(v.irradiance as number[]));
     },
-    // Desugar (A3): delta — registry entry only, no region.
+    // A delta light: a light entry only, with no backing geometry.
     toValues: (a, product) => ({
         position: a.position as number[],
         direction: unitVec3(a.direction as number[]),

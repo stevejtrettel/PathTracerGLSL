@@ -1,27 +1,24 @@
-// Beam light — collimated finite-cross-section source: the honest laser
-// (impl-plan-directional-beam). The delta² idealization (delta in position AND
-// direction) is unbuildable in an unbiased tracer — its single-scatter visibility is
-// supported on a measure-zero set (eye line × beam line; the degeneracy behind the
-// photon-beams blur kernel) — so the beam is a disk APERTURE (`position` = center,
-// `radius`) emitting delta-in-direction: from any point p inside the forward cylinder
-// exactly one emitted ray arrives, and the sample is a pure EVALUATION (no RNG read).
-// Delta light: never hittable, per-light pdf = 1, MIS weight 1 (§6.4). NOTHING folds
-// into radiance — collimation means transmittance is the ONLY attenuation, and the
-// shadow walker supplies it: the shadow target is the aperture point p − s·direction,
-// so occluders and media BETWEEN aperture and p attenuate, nothing behind blocks, and
-// occlusion is what terminates the beam (no range parameter — a laser stops at the
-// wall). Outside the cylinder: pdf = 0, the NEE techniques' existing invalid-sample
-// guard (`if (ls.pdf <= 0.0) return;` at both the surface and medium sites).
-// The visible-beam-in-fog shot needs no new machinery: distance sampling puts a medium
-// vertex on the eye ray; vertices landing inside the cylinder connect. v1 noise
-// ceiling (plan P7): vertex placement ignores beam proximity — tight beams in thin fog
-// firefly at low spp; the beam-segment mediumLightSampling technique is the deferred fix.
-// v1 cross-section is a HARD-EDGED disk (exact witness numbers); Gaussian profile = one
-// deferred row. ANISOTROPIC delta — no deltaQuery fact (equiangular rejects, spot's path).
-// METRIC EXEMPTION (trace-loop contract): raw dot() on world-space physical directions is
-// deliberate — light samplers are Euclidean closed forms; curved spaces get new bodies (§5.3).
-// Provides (struct GENERATED from descriptor rows — A1): beam_light_sample().
-// Depends on: LightSample, LIGHT_DELTA, Point, Spectrum.
+// Beam light: a collimated beam with a finite cross-section, the idealized laser. A source that
+// is a delta in both position and direction cannot be rendered by an unbiased tracer (the eye
+// path would have to meet the beam line exactly, a set of measure zero), so the beam is a disk
+// APERTURE (`position` = center, `radius`) emitting in exactly one direction. From any point p
+// inside the forward cylinder exactly one emitted ray arrives, so the sample is a pure
+// evaluation and reads no random numbers. Outside the cylinder the sample has pdf 0, which the
+// NEE techniques treat as an invalid sample.
+// A delta light in direction: never hit by BSDF rays, per-light pdf 1, MIS weight 1. Nothing
+// folds into `radiance` (E, W/m²): collimated light does not spread, so transmittance is its
+// only attenuation, and the shadow walker supplies it. The shadow target is the aperture point
+// p - s·direction, so occluders and media between the aperture and p attenuate it and nothing
+// behind the aperture blocks it; there is no range parameter, since occlusion ends the beam.
+// A visible beam in fog needs nothing extra: distance sampling puts medium vertices on the eye
+// ray, and those inside the cylinder connect. Vertex placement ignores the beam, so a thin
+// beam in thin fog is noisy at low sample counts.
+// The cross-section is a hard-edged disk.
+// Its emission is confined to one direction, so the equiangular medium sampler cannot use it
+// (no deltaQuery; the Validator rejects it under 'equiangular').
+// Light samplers use raw dot() on world-space directions on purpose: they are Euclidean closed
+// forms, and a curved ambient space would need its own sampler bodies.
+// The BeamLight struct is generated from the descriptor's rows (beam.ts).
 
 LightSample beam_light_sample(BeamLight l, Point p, vec2 xi) {
     LightSample ls;
@@ -34,9 +31,9 @@ LightSample beam_light_sample(BeamLight l, Point p, vec2 xi) {
     }
     ls.wi       = -l.direction;                        // back toward the aperture
     ls.distance = s;                                   // shadow target = the aperture point p - s*direction
-    ls.radiance = l.irradiance;                        // nothing folds: collimated (T is the walker's job)
-    ls.pdf      = 1.0;                                 // per-light pdf; selection pdf applied by the dispatcher
+    ls.radiance = l.irradiance;                        // nothing folds: collimated (transmittance is the walker's job)
+    ls.pdf      = 1.0;                                 // per-light pdf; the dispatcher multiplies in selection
     ls.flags    = LIGHT_DELTA;
-    ls.light_id = -1;                                  // dispatcher sets the real id
+    ls.light_id = -1;                                  // the dispatcher sets the real id
     return ls;
 }

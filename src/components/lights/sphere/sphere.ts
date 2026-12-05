@@ -1,5 +1,5 @@
-// Sphere area-light descriptor — co-located with sphere.glsl (struct-alignment batch).
-// Sampled via the visible cone; inside-the-sphere the sampler punts (deferred fallback).
+// Sphere area-light descriptor. Sampled by the visible cone (sphere.glsl); from inside the
+// sphere the sampler gives up.
 
 import type { LightKindDescriptor } from '../../descriptors.js';
 import { radiantScalar } from '../power.js';
@@ -9,8 +9,8 @@ export const sphereLightDescriptor: LightKindDescriptor = {
     kind: 'sphere',
     glsl: lightSphereGLSL,
     delta: false,
-    // Authored input (besides kind/emission): authored `position` maps to the registry
-    // row `center` in toValues — the proof the authored language needs its own schema.
+    // Authored input besides kind and emission. The authored `position` becomes the row
+    // `center` in toValues.
     authoredParams: [
         { name: 'position', shape: 'vec3', required: true, kind: 'point' },
         { name: 'radius', shape: 'number', required: true, kind: 'length', constraint: { kind: 'positive' } },
@@ -20,20 +20,20 @@ export const sphereLightDescriptor: LightKindDescriptor = {
         { name: 'radius', shape: 'number', kind: 'length' },
         { name: 'radiance', shape: 'vec3', role: 'emission' },   // Le, precomputed product
     ],
-    // pbrt PowerLightSampler: π·4πr²·Le.
+    // Power Φ = π·(4πr²)·Le (pbrt's PowerLightSampler weight).
     power(v) {
         const r = v.radius as number;
         return Math.max(1e-8, Math.PI * 4 * Math.PI * r * r * radiantScalar(v.radiance as number[]));
     },
-    // Desugar (A3): authored 'position' becomes the struct/primitive 'center'.
+    // The authored `position` becomes the struct's and the primitive's `center`.
     toValues: (a, product) => ({ center: a.position as number[], radius: a.radius as number, radiance: product }),
     region: {
         primitive: 'sphere',
         parameters: (a) => ({ center: a.position as number[], radius: a.radius as number }),
     },
     valuesFromRegion: (p, Le) => ({ center: p.center, radius: p.radius, radiance: Le }),
-    // No validateAuthored: every rule is separable and lives on the rows (D1).
-    // Light-tree leaf box (fable-light-bvh §5): center ± r.
+    // No validateAuthored: every rule concerns one value and is on the rows.
+    // Light-tree leaf box: center ± r.
     treeBounds(v) {
         const c = v.center as [number, number, number];
         const r = v.radius as number;

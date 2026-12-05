@@ -1,21 +1,21 @@
-// Sphere area light — VISIBLE-CONE sampling, pdf directly in solid angle (§6.1 / reference §6.2).
-// Struct-shaped (the house pattern). The §6.1 BYTE-MATCH INVARIANT lives here as two
-// ADJACENT functions: sphere_light_pdf mirrors the sampler's cone density exactly.
-// Pitfall 3: cone sampling, NOT uniform-surface (the old sphere-light.glsl wasted half its
-// samples on the back hemisphere). p inside the light: pdf = 0 punt — OPEN; pbrt falls back to
-// uniform-area sampling there (deferred).
-// METRIC EXEMPTION (trace-loop contract): raw dot() on world-space physical directions is
-// deliberate — light samplers are Euclidean closed forms; curved spaces get new bodies (§5.3).
-// Provides (struct GENERATED from descriptor rows — A1): sphere_light_sample(), sphere_light_pdf().
-//
-// PRECISION (Sep 25 2026): for a small or distant sphere, 1 − cosθmax computed as
-// 1 − sqrt(1 − sin²θmax) keeps almost no bits (f32: ±12% at sin²θmax = 1e-6, i.e. r/d = 1e-3
-// — an ember in a cloud), and that number IS the pdf, so the light was biased. Everything below
-// uses forms without cancellation: 1 − cosθmax = sin²θmax / (1 + cosθmax); the sampled polar
-// angle via w = 1 − cosθ = u·(1 − cosθmax) and sin²θ = w·(2 − w) (the old cosθ = 1 − u·(…)
-// then sin²θ = 1 − cos²θ quantized small cones onto a few rings); and the distance to the
-// sphere as the robust near root (sphere_intersect's form). The pdf mirror uses the same
-// expression, so the §6.1 byte match holds.
+// Sphere area light, sampled by its VISIBLE CONE: seen from an outside point p, the sphere
+// subtends a cone of directions, and sampling that cone uniformly gives a pdf directly in solid
+// angle, pdf = 1 / (2π (1 − cos θ_max)), and no samples on the hidden back half (uniform
+// sampling over the surface would waste half of them).
+// For a point p inside the sphere the sampler gives up (pdf 0), and the pdf query returns 0 to
+// match. pbrt falls back to uniform-area sampling there; that is not built. Emissive spheres
+// are opaque, so a path should not reach their interior.
+// PRECISION: for a small or distant sphere, 1 − cos θ_max computed as 1 − sqrt(1 − sin²θ_max)
+// keeps almost no bits (in f32, ±12% at sin²θ_max = 1e-6, i.e. r/d = 1e-3), and that number IS
+// the pdf. Everything below avoids the cancellation: 1 − cos θ_max = sin²θ_max / (1 + cos θ_max);
+// the sampled polar angle is drawn as w = 1 − cos θ = u·(1 − cos θ_max) with sin²θ = w(2 − w);
+// and the distance to the sphere is the near root in the robust form sphere_intersect uses.
+// The pdf query uses the same expression as the sampler, so the two agree exactly.
+// sphere_light_pdf must reproduce sphere_light_sample's density exactly, or the MIS weights stop
+// summing to 1; the two functions sit side by side so they are read and changed together.
+// Light samplers use raw dot() on world-space directions on purpose: they are Euclidean closed
+// forms, and a curved ambient space would need its own sampler bodies.
+// The SphereLight struct is generated from the descriptor's rows (sphere.ts).
 
 // 1 − cosθmax for the cone subtending the sphere from a point at squared distance dc2.
 float sphere_light_one_minus_cos_max(float r, float dc2) {
@@ -28,18 +28,18 @@ LightSample sphere_light_sample(SphereLight l, Point p, vec2 xi) {
     float dc2 = dot(to_c, to_c);
 
     LightSample ls;
-    ls.radiance = l.radiance;               // NO distance falloff (§6.1)
+    ls.radiance = l.radiance;               // no distance falloff: it is in the pdf
     ls.flags    = 0u;
-    ls.light_id = -1;                       // dispatcher sets the real id
+    ls.light_id = -1;                       // the dispatcher sets the real id
 
-    if (dc2 <= l.radius * l.radius) {       // p inside the light: degenerate, punt (OPEN)
+    if (dc2 <= l.radius * l.radius) {       // p inside the light: no cone to sample
         ls.wi = Direction(0.0, 1.0, 0.0);
         ls.distance = 1.0;
         ls.pdf = 0.0;
         return ls;
     }
 
-    // Sample the cone of directions subtending the sphere — pdf is DIRECTLY solid-angle.
+    // Sample the cone of directions subtending the sphere; the pdf is directly in solid angle.
     float omc_max  = sphere_light_one_minus_cos_max(l.radius, dc2);
     float w_t      = xi.x * omc_max;                    // 1 − cosθ, uniform in the cone
     float cos_t    = 1.0 - w_t;
@@ -61,11 +61,11 @@ LightSample sphere_light_sample(SphereLight l, Point p, vec2 xi) {
     return ls;
 }
 
-// The MIS cone density — depends only on p (mirrors the sampler above, §6.1); inside the
-// sphere returns 0, matching the sampler's punt. light_p/wi unused (uniform pdf signature).
+// The cone density: depends only on p, and must match the sampler above. Inside the sphere it
+// returns 0, as the sampler does. light_p and wi are unused (the shared pdf signature).
 float sphere_light_pdf(SphereLight l, Point p, Point light_p, Direction wi) {
     vec3 to_c = l.center - p;
     float dc2 = dot(to_c, to_c);
-    if (dc2 <= l.radius * l.radius) return 0.0;   // inside: sampler punts too
+    if (dc2 <= l.radius * l.radius) return 0.0;   // inside: the sampler gives up too
     return 1.0 / (TWO_PI * sphere_light_one_minus_cos_max(l.radius, dc2));
 }

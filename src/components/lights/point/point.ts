@@ -1,5 +1,5 @@
-// Point-light descriptor — co-located with point.glsl (struct-alignment batch).
-// Rows + facts only; the lighting feature constructs PointLight from values.
+// Point-light descriptor: the PointLight rows and the facts the compiler needs about a point
+// light. The lighting feature builds the struct from these values.
 
 import type { LightKindDescriptor } from '../../descriptors.js';
 import { radiantScalar } from '../power.js';
@@ -9,8 +9,8 @@ export const pointLightDescriptor: LightKindDescriptor = {
     kind: 'point',
     glsl: lightPointGLSL,
     delta: true,   // not hittable: no region, LIGHT_DELTA, no pdf function
-    // ISOTROPIC delta: the equiangular delta query may read these rows directly
-    // (intensity is direction-independent — the anisotropy contrast is spot).
+    // Its intensity is the same in every direction, so the equiangular medium sampler may read
+    // these rows directly (contrast spot, whose intensity depends on direction).
     deltaQuery: { positionRow: 'position', intensityRow: 'intensity' },
     // Authored input (besides kind/emission): the position.
     authoredParams: [
@@ -20,13 +20,13 @@ export const pointLightDescriptor: LightKindDescriptor = {
         { name: 'position', shape: 'vec3', kind: 'point' },
         { name: 'intensity', shape: 'vec3', role: 'emission' },   // W/sr, precomputed product
     ],
-    // pbrt PowerLightSampler: 4π·I (§6.1 conventions fold 1/d² into radiance).
+    // Total power Φ = 4π·I, the weight pbrt's PowerLightSampler uses.
     power(v) {
         return Math.max(1e-8, 4 * Math.PI * radiantScalar(v.intensity as number[]));
     },
-    // Desugar (A3): delta — registry entry only, no region.
+    // A delta light: a light entry only, with no backing geometry.
     toValues: (a, product) => ({ position: a.position as number[], intensity: product }),
-    // Light-tree leaf box (fable-light-bvh §5): a point light is its position.
+    // Light-tree leaf box: a point light is its position.
     treeBounds(v) {
         const p = v.position as [number, number, number];
         return { min: [p[0], p[1], p[2]], max: [p[0], p[1], p[2]] };

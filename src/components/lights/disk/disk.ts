@@ -1,10 +1,7 @@
-// Disk area-light descriptor — co-located with disk.glsl. ONE-SIDED: emits from the
-// +normal side. The normal is normalized through geometry's shared unitVec3 — the ONE
-// formula the disk primitive's canonicalize also applies, so the light struct and the
-// hit-side geometry carry bit-identical normals (the one-sided pin, quadNormal's
-// precedent). Authored `position` maps to the row `center` (sphere light's precedent);
-// `normal` is optional (defaults up — a flat panel), the one optional authored field
-// in the library so far.
+// Disk area-light descriptor. ONE-SIDED: it emits from the +normal side. The normal is
+// normalized with geometry's unitVec3, which the disk primitive's canonicalize also applies, so
+// the light and the geometry carry identical normals and agree on the emitting side. The
+// authored `position` becomes the row `center`; `normal` is optional and defaults to up.
 
 import type { LightKindDescriptor } from '../../descriptors.js';
 import { unitVec3 } from '../../geometry/index.js';
@@ -15,9 +12,9 @@ export const diskLightDescriptor: LightKindDescriptor = {
     kind: 'disk',
     glsl: lightDiskGLSL,
     delta: false,
-    // Authored input (besides kind/emission): position → row `center`; optional normal.
-    // The normal's default lives ON THE ROW (D1) — applied once by the framework, so
-    // toValues and region.parameters below read a plain value and cannot disagree.
+    // Authored input besides kind and emission. The normal's default is on the row and is
+    // applied once (applyAuthoredDefaults), so toValues and region.parameters below read the
+    // same plain value.
     authoredParams: [
         { name: 'position', shape: 'vec3', required: true, kind: 'point' },
         { name: 'radius', shape: 'number', required: true, kind: 'length', constraint: { kind: 'positive' } },
@@ -29,19 +26,18 @@ export const diskLightDescriptor: LightKindDescriptor = {
         { name: 'normal', shape: 'vec3', kind: 'direction' },
         { name: 'radiance', shape: 'vec3', role: 'emission' },   // Le, precomputed product
     ],
-    // pbrt PowerLightSampler: one-sided disk π·A·Le = π·(π r²)·Le.
+    // Power of a one-sided emitter, Φ = π·A·Le = π·(π r²)·Le (pbrt's PowerLightSampler weight).
     power(v) {
         const r = v.radius as number;
         return Math.max(1e-8, Math.PI * Math.PI * r * r * radiantScalar(v.radiance as number[]));
     },
-    // Desugar (A3): hittable — a backing disk region + the registry entry from the
-    // SAME authored fields. The region's raw normal is canonicalized by the framework
-    // (canonicalizePrimitiveParameters at the desugar site) through the SAME unitVec3
-    // this toValues applies — bit-identical by construction.
+    // Hittable: an authored disk light becomes a backing disk region plus a light entry, both
+    // from the same authored fields. The region's normal is normalized later
+    // (canonicalizePrimitiveParameters) with the same unitVec3 toValues applies here.
     toValues: (a, product) => ({
         center: a.position as number[],
         radius: a.radius as number,
-        normal: unitVec3(a.normal as number[]),   // row default pre-applied (D1)
+        normal: unitVec3(a.normal as number[]),   // the row default is already applied
         radiance: product,
     }),
     region: {
@@ -49,13 +45,13 @@ export const diskLightDescriptor: LightKindDescriptor = {
         parameters: (a) => ({
             center: a.position as number[],
             radius: a.radius as number,
-            normal: a.normal as number[],         // row default pre-applied (D1)
+            normal: a.normal as number[],         // the row default is already applied
         }),
     },
     valuesFromRegion: (p, Le) => ({ center: p.center, radius: p.radius, normal: p.normal, radiance: Le }),
-    // No validateAuthored: every rule is separable and lives on the rows (D1).
-    // Light-tree leaf box (fable-light-bvh §5): center ± r (conservative — ignores the
-    // orientation's slab-thinning, like the tree ignores the cone).
+    // No validateAuthored: every rule concerns one value and is on the rows.
+    // Light-tree leaf box: center ± r. Conservative: it ignores that a tilted disk is thin
+    // along its normal.
     treeBounds(v) {
         const c = v.center as [number, number, number];
         const r = v.radius as number;

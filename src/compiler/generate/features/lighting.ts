@@ -1,8 +1,8 @@
 // compiler/generate/features/lighting.ts
-// Direct lighting (NEE): per-kind sampler libraries + the generated selection dispatcher +
-// the light_of region table (§6.2 registry). Only present when the plan enables NEE.
-// Mirrors the material pattern: fixed per-kind GLSL (light_point/quad/sphere.glsl) + a
-// generated `lighting_sample` that CDF-selects a light and calls its kind sampler (§6.1/§3.3).
+// Direct lighting (next-event estimation): the per-kind sampler files, the generated
+// `lighting_sample` dispatcher (choose a light, call its kind's sampler), the MIS pdf query,
+// the region → light table `light_of`, and the shadow query. Present only when the plan
+// enables NEE. Like materials: fixed GLSL per kind, plus generated code that composes them.
 
 import { emitSpectrum, glslValue } from '../color.js';
 import type { RenderPlan, PlannedLight, AttributeValue } from '../../plan/types.js';
@@ -36,17 +36,17 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
     const uniforms: FeatureContribution['uniforms'] = [];
     const parameters: FeatureContribution['parameters'] = {};
 
-    // Environment as a light: the env joins selection through a TWO-STAGE draw — stage 0
-    // picks env-vs-finite with probability u_envSelectProb, stage 1 is the baked CDF
-    // (rescaled). u_envSelectProb is a DERIVED uniform whose value the selection method
-    // defines (envSelectionProbability). An authored estimator.envSelectWeight overrides it
-    // with a constant (+ the slider), Validator-checked (0,1).
+    // The environment as a light joins selection through a TWO-STAGE draw: stage 0 picks the
+    // environment with probability u_envSelectProb, otherwise stage 1 picks a finite light
+    // (with the random rescaled). u_envSelectProb is computed from the scene by the selection
+    // method (envSelectionProbability); an authored estimator.envSelectWeight replaces it with
+    // a constant and a slider (the Validator checks it lies in (0, 1)).
     const envSamplable = plan.program.environmentSamplable;
-    // The uniform exists iff the selection draw is LIVE (finite lights split mass with
-    // the env — the environmentSelectionLive decision). Env-only programs fold the
-    // selection to the constant 1 on BOTH sides (sampler here, pdf in the combiner):
-    // there is no other technique to absorb the remaining mass — changing 1.0 would be
-    // bias, so no dead uniform is declared either.
+    // The uniform exists only when the draw is live, i.e. finite lights share the probability
+    // with the environment (the plan's environmentSelectionLive). A program whose only light
+    // is the environment uses the constant 1 on both sides (the sampler here, the pdf in the
+    // combiner): nothing else could take the remaining probability, so any other value would
+    // be bias, and no uniform is declared.
     if (plan.program.environmentSelectionLive) {
         const override = plan.program.estimator.lighting.envSelectWeight;
         if (override !== undefined) {
@@ -56,8 +56,8 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
                 name: 'Env select P', group: 'Environment', triggersReset: true,
             };
         } else {
-            // DERIVED (category 5): no slider — the probability rides its inputs' sliders
-            // through the closure (a manual env.selectProb would fight the recompute).
+            // Computed, with no slider of its own: it is recomputed from its inputs' sliders
+            // (a separate env.selectProb slider would fight the recomputation).
             const deps = envSelectionDeps(plan);
             uniforms.push({
                 name: 'u_envSelectProb', type: 'float',
@@ -67,29 +67,30 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
             });
         }
     }
-    // Shadow query behind the §6.3 contract — the compiler specializes: the boolean-fast-path
-    // opaque form for media-free scenes, the spectral segment walker (composing the generated
-    // medium_transmittance, seam 2) when media exist. The NEE call sites never change.
+    // The shadow query has one signature and two bodies: a boolean any-hit test for scenes
+    // without media, and a walker over segments that multiplies in medium_transmittance when
+    // media exist. The NEE call sites are the same either way.
     if (plan.program.media.shadowWalker) {
         blocks.push({ origin: 'components/transport/shadow/media/media.glsl', source: shadowMediaGLSL });
     } else {
         blocks.push({ origin: 'components/transport/shadow/opaque/opaque.glsl', source: shadowOpaqueGLSL });
     }
 
-    // Selection occupant (fable-light-bvh §2/§7 — LIGHT_SELECTIONS registry id),
-    // resolved BEFORE the kind census: batch instance lights (stage 2) exist only
-    // under 'bvh' and pull the sphere kind in even when no registry light is one.
+    // The selection method (an id from LIGHT_SELECTIONS), read before the census of kinds:
+    // instanced lights exist only under 'bvh', and they bring in the sphere kind even when no
+    // other light is a sphere.
     const selection = plan.program.estimator.lighting.selection;
     const instanceLights = selection === 'bvh' ? (plan.lightTree?.instanceLights ?? []) : [];
     const bvh = selection === 'bvh' && (plan.lights.length > 0 || instanceLights.length > 0);
     if (bvh && plan.lightTree === undefined) {
-        // The Validator's eligibility pin guarantees the tenant; this is the backstop.
+        // The Validator rejects 'bvh' for scenes that cannot have a light tree; this is a backstop.
         throw new Error("lighting: lightSelection 'bvh' but the plan carries no lightTree slot (roster ineligible — Validator should have rejected)");
     }
-    // Batch light arms (fable-light-bvh §7/§7.1): the params-tier placement record IS
-    // the sphere-light row; Le is the batch material's constant literal OR the minted
-    // per-instance emission ATTRIBUTE ref (the same records row the hit-side fill
-    // reads — sampler, pdf, and chance-hit emission share one storage truth).
+    // Instanced lights: each instance of an emissive sphere batch is a light. The instance's
+    // placement record (center, radius) is the SphereLight's geometry. Le is the batch
+    // material's constant, or its per-instance emission attribute, read from the same record
+    // the hit-side material code reads, so the sampler, the pdf and a BSDF ray that hits the
+    // instance all see the same emission.
     const batchArms: BatchLightArm[] = instanceLights.map((il) => {
         const b = plan.instanceBatches.find((x) => x.ordinal === il.ordinal);
         if (b === undefined) throw new Error(`lighting: instanceLights ordinal ${il.ordinal} has no planned batch`);
@@ -100,14 +101,14 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
         return { base: il.base, count: il.count, region: b.index, placementsBase: b.slot.placementsBase, le: Array.isArray(le) ? le as Vec3 : le as BlackbodyValue | AttributeValue, leRole: emissionRow.role as RadiometricRole };
     });
 
-    // Per-kind sampler libraries for the kinds present (registry-driven, R1b; declared
-    // before the dispatcher). Structs generated from the rows first (A1).
+    // The sampler files of the kinds present, declared before the dispatcher, after the structs
+    // generated from each kind's rows.
     const presentKinds = Object.keys(LIGHT_KINDS).filter((kind) =>
         plan.lights.some((l) => l.kind === kind) || (kind === 'sphere' && batchArms.length > 0));
     if (presentKinds.length > 0) {
         blocks.push({
             origin: 'generated:light-structs',
-            source: ['// Generated light structs (rows are the single source — A1)',
+            source: ['// Generated light structs (from each kind\'s descriptor rows)',
                 ...presentKinds.map((kind) => {
                     const d = LIGHT_KINDS[kind];
                     const sn = kind[0].toUpperCase() + kind.slice(1) + 'Light';
@@ -119,16 +120,15 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
         blocks.push({ origin: `components/lights/${kind}/${kind}.glsl`, source: LIGHT_KINDS[kind].glsl });
     }
 
-    // Under 'bvh' the registry lights are TABLE-resident and selection is the
-    // generated tree-walk pair; the accessor/CDF machinery below is structurally
-    // absent. Under 'power'/'uniform' nothing changes (the carve gate).
+    // Under 'bvh' the lights live in a table in the data textures and selection is the
+    // generated pair of tree walks; the per-light accessors and the CDF below are not
+    // emitted. Under 'power' and 'uniform' they are.
     const layout = bvh ? lightTableLayout(plan.lights.map((l) => l.kind)) : null;
 
-    // Hoisted light consts (struct-alignment batch, the N5 pattern): every light is
-    // One accessor per light (`light_get_<id>(wl)`), the single construction site shared by the
-    // sampler dispatcher, the MIS pdf query, and the delta query — constants baked inside,
-    // driven rows reading their uniforms (Model B). Table-resident (bvh) programs read
-    // records rows through the generated loaders instead — no accessors emitted.
+    // One accessor per light (`light_get_<id>(wl)`): the single place the light's struct is
+    // built, read by the sampler dispatcher, the MIS pdf query and the equiangular query.
+    // Constant rows are baked inside; slider-driven rows read their uniforms. Under 'bvh' the
+    // generated row loaders read the table instead, and no accessors are emitted.
     if (plan.lights.length > 0 && !bvh) {
         blocks.push({ origin: 'generated:light-accessors', source: generateLightAccessors(plan.lights, plan.program.measurement.color) });
     }
@@ -140,19 +140,21 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
         blocks.push({ origin: 'generated:light-tree-walks', source: generateLightTreeWalks(plan.lightTree) });
     }
 
-    // Selection pdfs are computed ONCE and shared by the sampler and the MIS pdf query —
-    // lighting_pdf must byte-match lighting_sample's selection (the env-sampling lesson,
-    // pitfall 11, applied to the CDF). Inert under bvh (the tree IS the selection pdf).
+    // Selection probabilities are computed once and shared by the sampler and the MIS pdf
+    // query: lighting_pdf must use exactly the probabilities lighting_sample drew with.
+    // Unused under 'bvh', where the tree walk gives the selection probability.
     const selectPdf = bvh ? [] : computeSelectPdf(plan.lights, selection);
 
-    // Driven-lights Stage A: literal→uniform substitutions + the CPU-recomputed selection
-    // arrays. Constant scenes have driven=false → nothing below fires, byte-identical.
+    // Lights with slider-driven emission: uniforms for those rows, and the selection arrays,
+    // recomputed on the CPU when a slider moves. For constant scenes `driven` is false and
+    // nothing below is emitted.
     const driven = plan.program.emitters.driven;
     if (driven) {
         const seen = new Set<string>();
-        // Emission uniforms for driven DELTA lights (point/spot/…) via the shared minter — a
-        // hittable light's emission rides the synthesized __light_n material's uniform (same
-        // path, same name; merge dedups). mintValueUniform no-ops on constant rows.
+        // Emission uniforms for driven delta lights (point, spot, …). A hittable light's
+        // emission uses the uniform of its generated __light_n material instead (the same
+        // parameter path and name; merging removes the duplicate). mintValueUniform does
+        // nothing for constant rows.
         for (const l of plan.lights) {
             if (l.regionId !== undefined) continue;   // hittable: material owns the uniform
             for (const [row, v] of Object.entries(l.values)) {
@@ -160,19 +162,20 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
                 // (e.g. a future driven cone angle) mints a float, not a mistyped vec3.
                 const spec = LIGHT_KINDS[l.kind]?.params.find((p) => p.name === row);
                 const isVec3 = (spec?.shape ?? 'vec3') === 'vec3';
-                mintValueUniform(v as ParamValue, isVec3 ? 'vec3' : 'float', isVec3 ? 'color' : 'float', uniforms, parameters, seen, isVec3, plan.program.measurement.color, spec?.role);   // E2: light radiometrics are HDR
+                mintValueUniform(v as ParamValue, isVec3 ? 'vec3' : 'float', isVec3 ? 'color' : 'float', uniforms, parameters, seen, isVec3, plan.program.measurement.color, spec?.role);   // light emission is HDR (not clamped to [0, 1])
             }
         }
-        // Selection CDF + per-light select-pdf as CPU-computed float arrays (>1 light only;
-        // a single light has select_pdf ≡ 1). ONE computeSelectPdf call per array, run at
-        // plan time (default) and on any driven-emission change (compute) — the bake≡ship truth.
+        // The selection CDF and per-light probabilities as float arrays computed on the CPU
+        // (only with more than one light; a single light has probability 1). Each array is
+        // one computeSelectPdf call: at plan time for the default, and again whenever a
+        // driven emission changes.
         if (plan.lights.length > 1) {
             const paths = drivenEmissionPaths(plan.lights);
             const n = plan.lights.length;
             uniforms.push({
                 name: 'u_light_selpdf', type: 'float[]', arrayLength: n,
                 parameterPath: paths[0], parameterPaths: paths,
-                default: selectPdf,   // the ONE plan-time computation above
+                default: selectPdf,   // the plan-time computation above
                 compute: (p) => computeSelectPdf(plan.lights, selection, p),
             });
             uniforms.push({
@@ -191,32 +194,30 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
             : generateLightSampling(plan.lights, selectPdf, envSamplable, plan.program.environmentSelectionLive, driven),
     });
 
-    // Equiangular placement needs the light's POSITION before choosing t — a query the
-    // solid-angle-from-p sampler cannot answer (impl-plan-equiangular). Emitted only under
-    // the knob; the Validator has already guaranteed every light is delta (v1 pin 1).
+    // Equiangular sampling needs a light's POSITION before it chooses a distance t along the
+    // ray, which the ordinary sampler (a direction from p) cannot give. Emitted only under
+    // 'equiangular', where the Validator has already required every light to be delta.
     if (plan.program.estimator.mediumLightSampling === 'equiangular') {
         blocks.push({ origin: 'generated:lighting-query-delta', source: generateLightingQueryDelta(plan.lights, selectPdf, driven, plan.program.measurement.color) });
     }
 
-    // §6.2 registry table + the transport emission-bookkeeping gate: only when a samplable
-    // NON-DELTA emitter exists (delta-only scenes preprocess to the pre-area-light program).
-    // The DECISIONS are Planner-made (program.emitters, T2); the list is codegen data.
+    // The region → light table, needed only when a hittable light exists (with delta lights
+    // only, a BSDF ray can never hit a light). The Planner decides this (program.emitters).
     const samplable = plan.lights.filter((l) => l.regionId !== undefined);
     if (plan.program.emitters.samplable) {
         blocks.push({ origin: 'generated:light-of', source: generateLightOf(samplable, batchArms) });
-        // The MIS pdf query (§6.1): only under 'mis' — its sole reader is the emitter-hit weight.
+        // The MIS pdf query, only under 'mis': its one reader is the weight of an emitter hit.
         if (plan.program.emitters.lightingPdf) {
             blocks.push({
                 origin: 'generated:lighting-pdf',
                 source: bvh && layout !== null && plan.lightTree !== undefined
                     ? generateLightingPdfBvh(layout, plan.lightTree, plan.program.environmentSelectionLive, batchArms, plan.program.measurement.color)
                     : generateLightingPdf(plan.lights, selectPdf, plan.program.environmentSelectionLive, driven),
-                // (mesh pdf arms need no per-light bases — the mesh pdf is identity-free)
             });
         }
     }
 
-    // T4 seams: the §6.1/§6.2/§6.3 direct-lighting contract surface.
+    // The functions this feature provides to the transport loop.
     const provides = [
         { name: 'lighting_sample', signature: 'LightSample lighting_sample(LightQuery q, vec2 xi, Wavelengths wl)' },
         { name: 'shadow_transmittance', signature: 'Spectrum shadow_transmittance(Ray shadow_ray, Point light_p, int crossings_left)' },
@@ -231,10 +232,9 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
         provides.push({ name: 'lighting_query_delta', signature: 'float lighting_query_delta(float uc, out Point pos, out Spectrum intensity, Wavelengths wl)' });
     }
     const requires: string[] = [];
-    // DATA-DRIVEN mesh lights (fable-mesh-lights, rail v2): the sampler reads three
-    // CHANNELS — declared where consumed (merge dedups with the intersection feature's
-    // declarations of the same channels). The rail's addressing (data_texel1d) is
-    // provided by the intersection feature (a mesh light implies meshes).
+    // Mesh lights read three data textures, declared here where they are read (merging
+    // removes the duplicates of the intersection feature's declarations). The addressing
+    // function data_texel1d comes from the intersection feature (a mesh light implies meshes).
     const textures: FeatureContribution['textures'] = [];
     if (plan.lights.some((l) => l.mesh !== undefined)) {
         textures.push(
@@ -244,10 +244,9 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
         );
         requires.push('data_texel1d');
     }
-    // The light tree (fable-light-bvh §5): nodes + table/trails ride the shared
-    // channels — declared where consumed (merge dedups with the intersection feature's
-    // declarations); the rail's addressing comes from intersection's needDataRail,
-    // which learned the bvh-selection condition.
+    // The light tree: its nodes, the light table and each light's stored path live in the
+    // shared data textures, declared here where they are read (merging removes duplicates).
+    // The addressing comes from the intersection feature, which provides it under 'bvh'.
     if (bvh) {
         textures.push(
             { name: 'u_data_nodes', source: 'extern:data_nodes' },
@@ -256,27 +255,27 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
         requires.push('data_texel1d');
     }
     if (envSamplable) requires.push('environment_sample');
-    // The env pdf query links only from the MIS sites (the environmentPdf decision):
-    // under plain NEE the sampler carries its own ls.pdf and nothing queries by direction.
+    // The environment pdf query is needed only for MIS (the plan's environmentPdf): under plain
+    // NEE the sampler returns its own ls.pdf and nothing queries by direction.
     if (plan.program.environmentPdf) requires.push('environment_pdf');
     if (plan.program.media.shadowWalker) {
-        // shadow_media walks segments: re-spawned scene_intersect + the generated seams.
+        // The media shadow walker intersects segment by segment and reads the medium functions.
         requires.push('scene_intersect', 'material_of', 'material_has_medium', 'is_null_interface', 'medium_transmittance');
     } else {
-        requires.push('scene_intersect_any');   // the §6.3 boolean fast path
+        requires.push('scene_intersect_any');   // the boolean any-hit test
     }
 
     return { ...emptyContribution('lighting'), blocks, defines, uniforms, parameters, textures, provides, requires };
 }
 
 // ============================================================================
-// Generated region → light-id table (§6.2: identity lives on REGIONS, never materials —
-// two panels sharing one emissive material are two lights)
+// Generated region → light-id table. A light's identity belongs to its region, not its
+// material: two panels sharing one emissive material are two lights.
 // ============================================================================
 
 function generateLightOf(samplable: PlannedLight[], batchArms: BatchLightArm[]): string {
-    const lines: string[] = ['// Generated (region, element) -> samplable-light table (§6.2 + fable-light-bvh §7;'];
-    lines.push('// -1 = path-only or non-emitter; element indexes batch instances, ignored elsewhere)');
+    const lines: string[] = ['// Generated (region, element) -> light id. -1: not a sampled light. element is the'];
+    lines.push('// instance index for instanced lights and is ignored elsewhere.');
     lines.push('int light_of(int region, int element) {');
     for (const l of samplable) {
         lines.push(`    if (region == ${l.regionId}) return ${l.id};`);
@@ -290,28 +289,26 @@ function generateLightOf(samplable: PlannedLight[], batchArms: BatchLightArm[]):
 }
 
 // ============================================================================
-// Generated delta-light query — equiangular placement (impl-plan-equiangular)
+// Generated delta-light query, for equiangular sampling in media
 // ============================================================================
 
-/** Position + radiant intensity (color·intensity, WITHOUT 1/d² — §6.1 folds that at
- *  the estimate site) + selection pdf, selected by the SAME compile-time CDF as
- *  lighting_sample (one selection truth, two readers — the pitfall-11 discipline).
- *  Rows come from the kind's ISOTROPIC deltaQuery fact — never by hardcoded name
- *  (the spot lesson: an anisotropic delta's on-axis intensity would BIAS the
- *  equiangular estimate, so such kinds declare no fact and the Validator rejects
- *  them under 'equiangular'; every light reaching here is delta AND isotropic). */
+/** Returns a chosen light's position, its radiant intensity (without 1/d²; the estimate
+ *  applies that) and its selection probability, chosen with the same CDF as lighting_sample.
+ *  The rows come from the kind's deltaQuery fact, never by name. Only kinds whose intensity is
+ *  the same in every direction declare it: a single on-axis intensity would bias the
+ *  equiangular estimate for a spot light, so the Validator rejects such kinds under
+ *  'equiangular'. Every light reaching here is delta and isotropic. */
 function generateLightingQueryDelta(lights: PlannedLight[], selectPdf: number[], driven: boolean, color: 'rgb' | 'spectral'): string {
     const lines = [
         '// Generated delta-light query (equiangular placement): position + intensity + select pdf.',
         'float lighting_query_delta(float uc, out Point pos, out Spectrum intensity, Wavelengths wl) {',
     ];
-    // Same selection builder as the sampler — so the threshold (cdf) and the returned pdf are
-    // driven-aware in lockstep (a driven delta light under equiangular now reads the live
-    // u_light_cdf threshold, not a stale baked literal).
+    // The same selection expressions as the sampler, so the thresholds and the returned
+    // probability both follow driven emission (the live u_light_cdf, not a baked literal).
     const sel = selectionExprs(selectPdf, driven && lights.length > 1);
     const arm = (l: PlannedLight, i: number) => {
-        const q = lightKind(l).deltaQuery!;   // Validator-guaranteed (the isotropy pin)
-        // Position is geometry (constant in v1); intensity routes through the shared split.
+        const q = lightKind(l).deltaQuery!;   // the Validator guarantees it (isotropic kinds only)
+        // The position is geometry, always constant; the intensity may be constant or driven.
         const intensityRow = lightKind(l).params.find((r) => r.name === q.intensityRow)!;
         const intensityE = emitSpectrum(l.values[q.intensityRow] as ParamValue, intensityRow.role!, { wl: 'wl', color });
         return [
@@ -347,9 +344,9 @@ export function resolveLightValues(l: Pick<PlannedLight, 'kind' | 'values'>, par
     return out;
 }
 
-/** Emitted power for CDF selection — the kind descriptors carry the pbrt formulas
- *  (area-aware, pitfall 6). Reads RESOLVED values (driven rows substituted). Exported
- *  for the H6 invariant tests. */
+/** Emitted power, the weight for power-proportional selection (each kind's descriptor has
+ *  the pbrt formula). Reads resolved values, with driven rows at the given slider values.
+ *  Exported for tests. */
 export function lightPower(l: PlannedLight, params: Record<string, unknown> = {}): number {
     const d = LIGHT_KINDS[l.kind];
     return d !== undefined ? d.power(resolveLightValues(l, params), l.powerCtx) : 1e-8;   // backstop; the Validator rejects unregistered kinds
@@ -362,7 +359,7 @@ function lightKind(l: PlannedLight): LightKindDescriptor {
 }
 
 // ============================================================================
-// Driven-lights Stage A: CPU-side minting (the precompute-and-ship rule)
+// Lights with slider-driven emission: what the CPU recomputes
 // ============================================================================
 
 /** Distinct driven-emission parameter paths across all lights — the `parameterPaths` the
@@ -379,12 +376,11 @@ function cumulative(sp: number[]): number[] {
     return out;
 }
 
-/** THE ONE builder + reader for the selection CDF (G1/G2): the prefix-sum is computed once
- *  (via `cumulative`), and every reader — the sampler, the MIS pdf query, the equiangular delta
- *  query — asks for the SAME `cdf(i)` / `selpdf(i)` expression. When the arrays are live
- *  (`useArrays` = driven emission AND >1 light, exactly when contributeLighting mints them) the
- *  reader reads the shipped `u_light_cdf`/`u_light_selpdf`; otherwise it bakes the literal. This
- *  kills the three independent prefix-sums that previously had to agree by hand. */
+/** The one builder of the selection CDF's GLSL expressions. The prefix sum is computed once
+ *  (via `cumulative`), and every reader (the sampler, the MIS pdf query, the equiangular
+ *  query) uses the same `cdf(i)` / `selpdf(i)` expressions. When the arrays exist (`useArrays`:
+ *  driven emission and more than one light, exactly when contributeLighting declares them)
+ *  the expressions read `u_light_cdf` / `u_light_selpdf`; otherwise they are literals. */
 function selectionExprs(selectPdf: number[], useArrays: boolean): { cdf: (i: number) => string; selpdf: (i: number) => string } {
     const cdf = cumulative(selectPdf);
     return {
@@ -393,42 +389,40 @@ function selectionExprs(selectPdf: number[], useArrays: boolean): { cdf: (i: num
     };
 }
 
-/** `<Kind>Light(…rows[, …derived])` — the struct ctor from the descriptor's rows
- *  (row order = ctor order; radiometric values through the colour model, §2.5). The lights
- *  twin of geometry's emitCtor — all compile-time literals until Value<T> lights. */
-/** How every reader names light `l`'s struct: always the accessor `light_get_<id>(wl)`
- *  (Model B — structure is uniform-shaped; a driven light MUST use an accessor since a const
- *  can't read a uniform, so a constant light does too, baking its literals inside). */
+/** How every reader names light `l`'s struct: always through the accessor `light_get_<id>(wl)`.
+ *  A driven light needs a function, since a const cannot read a uniform, so every light uses
+ *  one; a constant light's accessor just returns literals. */
 function lightRef(l: PlannedLight, wl: string): string {
     return `light_get_${l.id}(${wl})`;
 }
 
+/** `<Kind>Light(…rows, …derived)`: the struct constructor from the descriptor's rows (row
+ *  order is constructor order; radiometric values go through the color model). */
 function lightCtor(l: PlannedLight, color: 'rgb' | 'spectral'): string {
     const d = lightKind(l);
     const structName = d.kind[0].toUpperCase() + d.kind.slice(1) + 'Light';
     const args = d.params.map((row) => {
-        // The constant/driven split is emitValue's: a driven radiometric row reads its uniform
-        // (for a HITTABLE light the SAME one the synthesized material's emission declares),
-        // a constant row bakes its literal via the row's formatter.
+        // emitValue decides constant versus driven: a driven radiometric row reads its uniform
+        // (for a hittable light, the same uniform its generated material's emission declares),
+        // and a constant row becomes a literal.
         const fmt = (row.shape === 'number' ? formatFloat
             : formatVec3) as (x: never) => string;
         return row.role !== undefined
             ? emitSpectrum(l.values[row.name] as ParamValue, row.role, { wl: 'wl', color })
             : emitValue(l.values[row.name] as ParamValue, fmt);
     });
-    // Derived fields (quad normal/area) read GEOMETRY rows, constant in v1 — pass RESOLVED
-    // values so the signature stays on concrete numbers (the driven-row substitution is inert
-    // here: geometry is never driven in Stage A).
+    // Derived fields (the quad's normal and area) read geometry rows, which are always
+    // constant, so they are computed from the resolved values.
     const derived = (d.derivedCtorFields?.(resolveLightValues(l)) ?? [])
         .map((v) => (Array.isArray(v) ? formatVec3(v) : formatFloat(v)));
     return `${structName}(${[...args, ...derived].join(', ')})`;
 }
 
-/** One wavelength-indexed accessor per light (§6.1), `light_get_<id>(wl)` — the uniform structural shape.
- *  A constant light bakes its literals inside; a driven light reads its uniforms. The GPU
- *  inlines a constant accessor to nothing, so this costs nothing and unifies the readers. */
+/** One accessor per light, `light_get_<id>(wl)` (wavelength-dependent in spectral programs).
+ *  A constant light returns literals; a driven light reads its uniforms. The shader compiler
+ *  inlines a constant accessor away, so this costs nothing and gives every reader one form. */
 function generateLightAccessors(lights: PlannedLight[], color: 'rgb' | 'spectral'): string {
-    const lines = ['// Generated light accessors (§6.1) — constants baked inline, driven read u_'];
+    const lines = ['// Generated light accessors: constants inline, driven rows read their uniforms'];
     for (const l of lights) {
         const d = lightKind(l);
         const structName = d.kind[0].toUpperCase() + d.kind.slice(1) + 'Light';
@@ -437,10 +431,9 @@ function generateLightAccessors(lights: PlannedLight[], color: 'rgb' | 'spectral
     return lines.join('\n');
 }
 
-/** GLSL call that samples light `l` at point `p` — kind sampler over the const/accessor.
- *  DATA-DRIVEN kinds (mesh — fable-mesh-lights) take their rail textures as args: the
- *  shared index texture (the intersection feature's extern, merge-deduped) + the light's
- *  world-position and area-CDF textures. */
+/** The GLSL call that samples light `l` at q.p: the kind's sampler over the light's accessor.
+ *  A mesh light also takes the data textures and its offsets in them: the shared triangle
+ *  indices, its world-space vertex positions and its cumulative-area table. */
 function sampleCall(l: PlannedLight, xiExpr: string): string {
     if (l.mesh !== undefined) {
         const m = l.mesh;
@@ -473,7 +466,7 @@ function sceneRadiusEstimate(plan: RenderPlan): number {
     return r;
 }
 
-/** P(select env) in the two-stage NEE draw, by selection method:
+/** The probability of choosing the environment in the two-stage NEE draw, by selection method:
  *  - 'uniform' → 1/(N+1);
  *  - 'bvh' → 1/2, the env against the whole tree, as in pbrt-v4's light-tree sampler: the
  *    tree weighs the finite lights, and a fixed half bounds the cost of a mismatch, where a
@@ -494,7 +487,7 @@ export function envSelectionProbability(plan: RenderPlan, params: Record<string,
 
     const env = plan.program.environment;
     const intensity = (params['env.intensity'] as number)
-        ?? (env.type !== 'none' ? env.intensity : 1.0);   // C2: plan-resolved
+        ?? (env.type !== 'none' ? env.intensity : 1.0);   // the plan's resolved intensity
     let meanL = 1.0;
     if (env.type === 'constant') {
         const arr = projectRGB(env.color, params);
@@ -531,9 +524,9 @@ function envSelectionDeps(plan: RenderPlan): string[] {
     return [...deps];
 }
 
-/** Compile-time selection pdfs — shared by lighting_sample and lighting_pdf.
- *  Exported for the H6 invariant tests. ('bvh' never calls this — the tree walk IS
- *  its selection pdf; any non-'uniform' id weighs by power.) */
+/** Compile-time selection probabilities, shared by lighting_sample and lighting_pdf.
+ *  Exported for tests. ('bvh' never calls this: its tree walk gives the probability. Any id
+ *  other than 'uniform' weighs by power.) */
 export function computeSelectPdf(lights: PlannedLight[], selection: string, params: Record<string, unknown> = {}): number[] {
     if (lights.length === 0) return [];
     const weights = lights.map((l) => (selection === 'uniform' ? 1 : lightPower(l, params)));
@@ -544,11 +537,11 @@ export function computeSelectPdf(lights: PlannedLight[], selection: string, para
 // envSamplable: the sky has a sampler (a sky-only program samples it directly). selectionLive:
 // the plan's environmentSelectionLive, whether the two-stage sky-vs-lights draw exists.
 function generateLightSampling(lights: PlannedLight[], selectPdf: number[], envSamplable: boolean, selectionLive: boolean, driven: boolean): string {
-    const lines: string[] = ['// Generated light selection dispatcher (§6.1)'];
+    const lines: string[] = ['// Generated light selection dispatcher'];
 
     if (lights.length === 0) {
         if (envSamplable) {
-            // Env-only: selection probability 1 — lighting_sample IS the env sampler.
+            // The environment is the only light: probability 1, and lighting_sample is its sampler.
             lines.push('LightSample lighting_sample(LightQuery q, vec2 xi, Wavelengths wl) {');
             lines.push('    return environment_sample(q.p, xi, wl);');
             lines.push('}');
@@ -560,26 +553,27 @@ function generateLightSampling(lights: PlannedLight[], selectPdf: number[], envS
         return lines.join('\n');
     }
 
-    // With a samplable env, the finite-light dispatcher keeps its exact body under a private
-    // name and a two-stage wrapper owns the env-vs-finite draw (cdf_rescale on stage 0's
-    // random — pitfall 4 applies across stages too).
+    // When the environment shares the draw, the finite-light dispatcher is emitted under a
+    // private name and a two-stage wrapper makes the environment-or-finite choice, rescaling
+    // stage 0's random before stage 1 reuses it.
     const finiteName = selectionLive ? 'lighting_sample_finite' : 'lighting_sample';
 
     lines.push(`LightSample ${finiteName}(LightQuery q, vec2 xi, Wavelengths wl) {`);
     lines.push('    LightSample ls;');
 
     if (lights.length === 1) {
-        // Single light: selection is trivial (select_pdf = 1); total pdf = per-light pdf.
+        // A single light: selection probability 1, so the total pdf is the light's own pdf.
         lines.push(`    ls = ${sampleCall(lights[0], 'xi')};`);
         lines.push('    ls.light_id = 0;');
     } else {
-        // Power-weighted (or uniform) CDF over samplable lights, via the ONE selection builder.
-        // Driven emission reads the shipped u_light_cdf/u_light_selpdf arrays (CPU-recomputed);
-        // constant scenes bake the literals — byte-identical. The GPU never accumulates/normalizes.
+        // The selection CDF (by power or uniform), from the one selection builder. With driven
+        // emission it reads the u_light_cdf / u_light_selpdf arrays the CPU recomputes;
+        // otherwise literals. The shader never sums or normalizes.
         const sel = selectionExprs(selectPdf, driven && lights.length > 1);
 
-        // Selection + cdf_rescale (pitfall 4: NEVER reuse the raw selection random for surface
-        // sampling — recover a fresh stratified coordinate from the selection interval).
+        // Choose a light, then rescale the random within the chosen interval: the raw selection
+        // random must not be reused to sample the light's surface, since it is correlated with
+        // the choice.
         lines.push('    int light_id; float select_pdf; float xr;');
         for (let i = 0; i < lights.length - 1; i++) {
             const kw = i === 0 ? 'if' : 'else if';
@@ -588,19 +582,18 @@ function generateLightSampling(lights: PlannedLight[], selectPdf: number[], envS
         }
         const last = lights.length - 1;
         const lastLo = sel.cdf(last - 1);
-        // The final else closes the CDF — no fallthrough (pitfall 5: the old fallback masked an
-        // uninitialized-LightSample bug).
+        // The final else closes the CDF, so every draw chooses some light and ls is always set.
         lines.push(`    else { light_id = ${last}; select_pdf = ${sel.selpdf(last)}; xr = (xi.x - ${lastLo}) / ${sel.selpdf(last)}; }`);
         lines.push('    vec2 light_xi = vec2(clamp(xr, 0.0, 0.9999999), xi.y);');
 
         for (let i = 0; i < lights.length; i++) {
             if (i === 0) lines.push(`    if (light_id == ${i}) ls = ${sampleCall(lights[i], 'light_xi')};`);
             else if (i < lights.length - 1) lines.push(`    else if (light_id == ${i}) ls = ${sampleCall(lights[i], 'light_xi')};`);
-            else lines.push(`    else ls = ${sampleCall(lights[i], 'light_xi')};`); // else guarantees ls is assigned
+            else lines.push(`    else ls = ${sampleCall(lights[i], 'light_xi')};`); // the else guarantees ls is assigned
         }
 
         lines.push('    ls.light_id = light_id;');
-        lines.push('    ls.pdf *= select_pdf;'); // total = per-light × selection (§6.1)
+        lines.push('    ls.pdf *= select_pdf;'); // total pdf = the light's pdf × its selection probability
     }
 
     lines.push('    return ls;');
@@ -608,9 +601,9 @@ function generateLightSampling(lights: PlannedLight[], selectPdf: number[], envS
 
     if (selectionLive) {
         lines.push('');
-        lines.push('// Two-stage selection (env-as-light D3): stage 0 picks env vs the finite set;');
-        lines.push('// pdfs scale by the SAME uniform on both sides (and in lighting_pdf and the');
-        lines.push("// miss-MIS weight) — the byte-match invariant extends across the stage.");
+        lines.push('// Two-stage selection: stage 0 picks the environment or the finite lights. Both');
+        lines.push('// pdfs are scaled by the same uniform, as are lighting_pdf and the MIS weight of');
+        lines.push('// a ray that escapes to the environment.');
         lines.push('LightSample lighting_sample(LightQuery q, vec2 xi, Wavelengths wl) {');
         lines.push('    if (xi.x < u_envSelectProb) {');
         lines.push('        vec2 env_xi = vec2(clamp(xi.x / u_envSelectProb, 0.0, 0.9999999), xi.y);');
@@ -629,38 +622,36 @@ function generateLightSampling(lights: PlannedLight[], selectPdf: number[], envS
 }
 
 // ============================================================================
-// Generated MIS pdf query (§6.1): the density with which lighting_sample(q, ·) would have
-// produced direction wi TOWARD THE LIGHT THAT WAS HIT — identity is known (light_of at the
-// emitter hit), no search. Per-kind solid-angle pdf recomputed from the hit geometry, × the
-// SAME baked selection pdf as the sampler. Delta lights are never queried (pitfall 12) and
-// carry no arm; unknown ids return 0 (weight → 1 on the BSDF side, conservative).
+// Generated MIS pdf query: the density with which lighting_sample(q, ·) would have produced
+// direction wi toward the light that was hit. The light is known (light_of at the hit), so
+// there is no search: the kind's solid-angle pdf from the hit geometry, times the same
+// selection probability the sampler used. Delta lights are never hit and have no arm; an
+// unknown id returns 0, which gives the BSDF sample weight 1.
 // ============================================================================
 
 function generateLightingPdf(lights: PlannedLight[], selectPdf: number[], selectionLive: boolean, driven: boolean): string {
-    const lines: string[] = ['// Generated MIS pdf query (§6.1) — must mirror lighting_sample exactly'];
-    // With the sky-vs-lights draw live (the plan's environmentSelectionLive), every finite light's
-    // selection pdf carries the stage-0 factor — exactly what the sampler applied. The env itself
-    // has no arm here (never hit; the miss branch queries u_envSelectProb * environment_pdf
-    // directly, reference §8 line 3).
+    const lines: string[] = ['// Generated MIS pdf query: must reproduce lighting_sample\'s density exactly'];
+    // When the environment shares the draw (the plan's environmentSelectionLive), every finite
+    // light's selection probability carries the stage-0 factor, as in the sampler. The
+    // environment has no arm here: it is never hit, and a ray that escapes queries
+    // u_envSelectProb * environment_pdf directly.
     const stage0 = selectionLive ? ' * (1.0 - u_envSelectProb)' : '';
     const sel = selectionExprs(selectPdf, driven && lights.length > 1);
     lines.push('float lighting_pdf(LightQuery q, Direction wi, int light_id, Hit light_hit) {');
     for (let i = 0; i < lights.length; i++) {
         const l = lights[i];
-        if (l.regionId === undefined) continue;   // delta: not hittable, never queried
+        if (l.regionId === undefined) continue;   // delta: never hit, never queried
         const d = lightKind(l);
         if (d.delta) continue;                    // backstop; regionId already filtered
-        // Selection pdf = same value the sampler used (the ONE selection builder): the shipped
-        // array under driven emission, else the baked literal. Single light ⇒ selection ≡ 1.
+        // The selection probability the sampler used (the one selection builder): the array
+        // under driven emission, else a literal. A single light has probability 1.
         const selBase = lights.length === 1 ? '1.0' : sel.selpdf(i);
         const select = selBase + stage0;
-        // The kind's density lives in its GLSL file, ADJACENT to its sampler (the §6.1
-        // byte-match invariant is now two functions over one struct) — the arm here is
-        // pure composition: selection pdf × the kind's solid-angle pdf. The mesh kind's
-        // emitting normal varies per hit (unlike the quad's struct field), so its arm passes
-        // the emitter hit's GEOMETRIC normal: the sampler converts area to solid angle with
-        // the triangle's plane normal, and the two pdfs must agree (the shading normal of a
-        // smooth mesh would not).
+        // The kind's density is in its GLSL file beside its sampler; this arm only multiplies
+        // the selection probability by it. A mesh's emitting normal varies per hit, so its arm
+        // passes the hit's GEOMETRIC normal: the sampler converts area to solid angle with the
+        // triangle's plane normal, and the two pdfs must agree (a smooth mesh's interpolated
+        // shading normal would not).
         if (l.mesh !== undefined) {
             lines.push(`    if (light_id == ${l.id}) return ${select} * mesh_light_pdf(${lightRef(l, 'light_hit.wl')}, q.p, light_hit.p, light_hit.ng, wi);`);
             continue;
@@ -673,11 +664,10 @@ function generateLightingPdf(lights: PlannedLight[], selectPdf: number[], select
 }
 
 // ============================================================================
-// Light-tree selection (fable-light-bvh) — the 'bvh' occupant: table-resident lights
-// + the generated walk pair. All bases/strides are ledger-baked literals; the ONLY
-// shared math (the importance measure) is the static light_tree.glsl, called from
-// both walks with the SAME p_l arithmetic — the selectionExprs byte-match discipline
-// transported to the tree.
+// Light-tree selection ('bvh'): the lights in a table in the data textures, and a generated
+// pair of walks over the tree. Offsets and strides are literals from the data layout. The
+// shared math, the importance estimate, is the static light_tree.glsl, called by both walks
+// with identical arithmetic so they compute the same probabilities.
 // ============================================================================
 
 type LightTreeSlotBaked = {
@@ -686,14 +676,13 @@ type LightTreeSlotBaked = {
     instanceLights: Array<{ ordinal: number; base: number; count: number }>;
 };
 
-/** One batch's instance-light arm (fable-light-bvh §7/§7.1): the global-index window
- *  [base, base+count), the batch's region, its placement-record base (the record IS
- *  the sphere-light row: center.xyz, radius), and Le — a baked constant, or the
- *  minted per-instance emission attribute ref (base/slot/count into records). */
+/** One instanced-light batch: its light ids [base, base + count), its region, where its
+ *  placement records start (a record is the sphere light's geometry: center.xyz, radius),
+ *  and Le: a constant, or the per-instance emission attribute. */
 interface BatchLightArm { base: number; count: number; region: number; placementsBase: number; le: Vec3 | BlackbodyValue | AttributeValue; leRole: RadiometricRole }
 
-/** The batch instance's SphereLight ctor from its placement record (params tier);
- *  attribute Le fetches the SAME records texel the hit-side fill reads (one truth). */
+/** The instance's SphereLight, built from its placement record. A per-instance Le is read
+ *  from the same record the hit-side material code reads. */
 function batchSphereExpr(a: BatchLightArm, indexExpr: string, wl: string, color: 'rgb' | 'spectral'): { fetch: string; ctor: string } {
     // The batch material's emission, per instance or constant, at this instance's index; the
     // same row, role and binding the hit-side material fill emits.
@@ -713,8 +702,8 @@ function texelFloatExpr(f: number): string {
     return `t${f >> 2}.${'xyzw'[f & 3]}`;
 }
 
-/** A row field's expression: swizzle when the vec3 sits inside one texel, gather when
- *  it spans a boundary (the layout packs floats positionally — fable-light-bvh §4). */
+/** A row field's expression: a swizzle when the vec3 sits inside one texel, a gather when it
+ *  straddles two (the layout packs floats in sequence; table.ts). */
 function fieldExpr(f: number, vec3: boolean): string {
     if (!vec3) return texelFloatExpr(f);
     const o = f & 3;
@@ -723,11 +712,10 @@ function fieldExpr(f: number, vec3: boolean): string {
     return `vec3(${texelFloatExpr(f)}, ${texelFloatExpr(f + 1)}, ${texelFloatExpr(f + 2)})`;
 }
 
-/** One loader per present kind: `<Kind>Light <kind>_light_row(int li, Wavelengths wl)` — positional
- *  float reads in ctor order (rows then derived), mirroring packLightTable exactly
- *  (the ONE layout truth on both sides). */
+/** One loader per kind present: `<Kind>Light <kind>_light_row(int li, Wavelengths wl)` reads
+ *  floats in constructor order (rows, then derived fields), the order packLightTable writes. */
 function generateLightRowLoaders(layout: LightTableLayout, slot: LightTreeSlotBaked, spectrumKinds: string[], color: 'rgb' | 'spectral'): string {
-    const lines: string[] = ['// Generated light-table row loaders (fable-light-bvh §4) — mirror packLightTable'];
+    const lines: string[] = ['// Generated light-table row loaders (the layout packLightTable writes)'];
     // Spectrum kinds this program evaluates that pack their own numbers into the row header.
     const packedKinds = spectrumKinds.map(kindById).filter((k) => k.packed !== undefined);
     for (const kind of layout.kinds) {
@@ -758,15 +746,16 @@ function generateLightRowLoaders(layout: LightTableLayout, slot: LightTreeSlotBa
     return lines.join('\n');
 }
 
-/** The walk pair (fable-light-bvh §3.3) — BORN ADJACENT: same node fetches, same
- *  importance call, same `p_l` / `1.0 - p_l` expressions (never IR/sum — not bit-equal
- *  to 1 − IL/sum), so the pmf the MIS weight reads IS the pmf the sampler drew from.
- *  Fresh RNG per level (§3.4: pcg4d is counter-based — no stratification to preserve,
- *  and the papers' ξ-rescale exhausts fp32 by ~24 levels). The 48-iteration bound is
- *  the builder's enforced trail cap. */
+/** The pair of tree walks, generated from the same lines: the same node fetches, the same
+ *  importance call, and the same `p_l` / `1.0 - p_l` expressions (iw_r / isum would not equal
+ *  1 − iw_l / isum to the bit), so the probability the MIS weight reads is exactly the one the
+ *  sampler drew with. Each level draws a fresh random number: the sampler is counter-based, so
+ *  there is no stratification to preserve, and rescaling one number level after level (as the
+ *  papers do) runs out of f32 precision by about 24 levels. 48 levels is the depth the tree
+ *  builder enforces. */
 function generateLightTreeWalks(slot: LightTreeSlotBaked): string {
     const TB = slot.treeBase;
-    // The four child fetches + both importances, shared VERBATIM by the two walks.
+    // The four child fetches and both importances, shared verbatim by the two walks.
     const step = [
         '        int L = ni + 1;',
         '        int R = int(n1.w);',
@@ -779,10 +768,10 @@ function generateLightTreeWalks(slot: LightTreeSlotBaked): string {
         '        float isum = iw_l + iw_r;',
     ];
     return [
-        '// Generated light-tree walk pair (fable-light-bvh §3.3) — adjacent by construction.',
+        '// Generated light-tree walks: pick a light, and replay a light\'s path for its probability.',
         'float random();   // ambient RNG (sampler family) — forward-declared, order-independent',
         '',
-        '// Stochastic descent: importance-weighted child choice, product pmf out.',
+        '// Random descent: choose each child with probability proportional to its importance.',
         'int light_tree_pick(LightQuery q, float xi, out float pmf) {',
         '    pmf = 1.0;',
         '    int ni = 0;',
@@ -799,8 +788,8 @@ function generateLightTreeWalks(slot: LightTreeSlotBaked): string {
         '    return int(-n1.w - 1.0);',
         '}',
         '',
-        '// MIS pmf: replay the light\'s stored bit trail (two u24 halves, LSB-first),',
-        '// with the STORED query — the exact context the sampler drew from.',
+        '// MIS probability: replay the light\'s stored path bits (two 24-bit halves, lowest',
+        '// bit first) with the stored query, the context the sampler drew with.',
         'float light_tree_pmf(LightQuery q, int light_index) {',
         `    vec4 trail = texelFetch(u_data_records, data_texel1d(uint(${slot.trailsBase} + light_index)), 0);`,
         '    uint tw = uint(trail.x);',
@@ -830,14 +819,14 @@ function lightKindHeaderExpr(slot: LightTreeSlotBaked): string {
 function generateLightSamplingBvh(layout: LightTableLayout, slot: LightTreeSlotBaked, selectionLive: boolean, batchArms: BatchLightArm[], meshLights: PlannedLight[], color: 'rgb' | 'spectral'): string {
     const finiteName = selectionLive ? 'lighting_sample_finite' : 'lighting_sample';
     const R = slot.registryCount;
-    const lines: string[] = ['// Generated light selection dispatcher (fable-light-bvh §3/§7): tree descent over'];
-    lines.push('// the GLOBAL index space — [0, R) table-resident registry lights, then per-batch');
-    lines.push('// instance windows whose placement records ARE the sphere-light rows.');
+    const lines: string[] = ['// Generated light selection dispatcher: a tree descent over all light ids:'];
+    lines.push('// [0, R) the lights in the table, then each instanced batch\'s window of ids,');
+    lines.push('// whose placement records give the sphere lights.');
     lines.push(`LightSample ${finiteName}(LightQuery q, vec2 xi, Wavelengths wl) {`);
     lines.push('    LightSample ls;');
     lines.push('    float select_pdf;');
     lines.push('    int light_id = light_tree_pick(q, xi.x, select_pdf);');
-    lines.push('    if (light_id < 0) { ls.pdf = 0.0; return ls; }   // dead descent: unbiased zero-contribution event');
+    lines.push('    if (light_id < 0) { ls.pdf = 0.0; return ls; }   // the descent ended with no light: a zero sample, still unbiased');
     lines.push('    vec2 light_xi = vec2(random(), xi.y);');
     let opened = false;
     if (R > 0) {
@@ -846,9 +835,8 @@ function generateLightSamplingBvh(layout: LightTableLayout, slot: LightTreeSlotB
         layout.kinds.forEach((kind, code) => {
             const kw = code === 0 ? 'if' : 'else if';
             if (kind === 'mesh') {
-                // DATA-DRIVEN kind (fable-mesh-lights): the row carries (radiance, area);
-                // the CDF walk's rail bases are per-LIGHT baked constants — an id chain
-                // inside the kind arm (mesh lights are few; the CDF-regime shape).
+                // Mesh: the row holds (radiance, area); the data offsets are literals per light,
+                // so the kind arm holds a chain over light ids (mesh lights are few).
                 lines.push(`        ${kw} (kind == ${code}) {`);
                 lines.push('            MeshLight mrow = mesh_light_row(light_id, wl);');
                 meshLights.forEach((l, i) => {
@@ -877,13 +865,13 @@ function generateLightSamplingBvh(layout: LightTableLayout, slot: LightTreeSlotB
     }
     lines.push('    else { ls.pdf = 0.0; return ls; }   // out of range — defensive, never picked');
     lines.push('    ls.light_id = light_id;');
-    lines.push('    ls.pdf *= select_pdf;   // total = per-light × selection (§6.1)');
+    lines.push('    ls.pdf *= select_pdf;   // total pdf = the light\'s pdf × its selection probability');
     lines.push('    return ls;');
     lines.push('}');
     if (selectionLive) {
         lines.push('');
-        lines.push('// Two-stage selection (env-as-light D3): identical to the CDF regime — the tree');
-        lines.push('// replaces only the finite stage; u_envSelectProb is the pInfinite stage.');
+        lines.push('// Two-stage selection, as with the CDF: the tree replaces only the finite stage;');
+        lines.push('// u_envSelectProb is the probability of choosing the environment.');
         lines.push('LightSample lighting_sample(LightQuery q, vec2 xi, Wavelengths wl) {');
         lines.push('    if (xi.x < u_envSelectProb) {');
         lines.push('        vec2 env_xi = vec2(clamp(xi.x / u_envSelectProb, 0.0, 0.9999999), xi.y);');
@@ -901,13 +889,12 @@ function generateLightSamplingBvh(layout: LightTableLayout, slot: LightTreeSlotB
 }
 
 function generateLightingPdfBvh(layout: LightTableLayout, slot: LightTreeSlotBaked, selectionLive: boolean, batchArms: BatchLightArm[], color: 'rgb' | 'spectral'): string {
-    // Registry arms exist only for HITTABLE kinds present; delta kinds are never
-    // queried, so the header check runs BEFORE the pmf walk (no wasted descent).
-    // Batch arms replay the instance's trail and recompute the sphere pdf from its
-    // placement record — the same row the sampler read.
+    // Arms exist only for hittable kinds; delta lights are never queried, so the kind check
+    // runs before the walk (no wasted descent). Instanced lights replay the instance's path
+    // and compute the sphere pdf from its placement record, the record the sampler read.
     const stage0 = selectionLive ? ' * (1.0 - u_envSelectProb)' : '';
     const R = slot.registryCount;
-    const lines: string[] = ['// Generated MIS pdf query (fable-light-bvh §3.3/§7) — the trail-replayed selection pmf'];
+    const lines: string[] = ['// Generated MIS pdf query: the selection probability from the replayed tree path'];
     lines.push('float lighting_pdf(LightQuery q, Direction wi, int light_id, Hit light_hit) {');
     if (R > 0) {
         lines.push(`    if (light_id < ${R}) {`);
@@ -916,9 +903,8 @@ function generateLightingPdfBvh(layout: LightTableLayout, slot: LightTreeSlotBak
             const d = LIGHT_KINDS[kind];
             if (d.delta) return;   // delta: not hittable, never queried
             if (kind === 'mesh') {
-                // The mesh pdf is IDENTITY-FREE (area measure over the row's world total)
-                // — no rail bases needed; the emitting normal varies per hit, so the arm
-                // passes the emitter hit's geometric normal (as in the CDF regime).
+                // The mesh pdf does not depend on the triangle (uniform over the total area), so
+                // it needs no data offsets; it takes the hit's geometric normal, as with the CDF.
                 lines.push(`        if (kind == ${code}) return light_tree_pmf(q, light_id)${stage0} * mesh_light_pdf(mesh_light_row(light_id, light_hit.wl), q.p, light_hit.p, light_hit.ng, wi);`);
                 return;
             }

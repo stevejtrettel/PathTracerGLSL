@@ -1,18 +1,16 @@
-// components/lights/table.ts — the light TABLE's layout truth (fable-light-bvh §4).
-// Family-root shared part (the power.ts precedent): under lightSelection 'bvh' every
-// registry light is table-RESIDENT in the records channel — the per-light accessor/
-// dispatch chains (O(n) GLSL text) are not emitted. ONE function decides the row
-// geometry; three readers consume it: dataTenantsOf (region size), the App packer
-// (bytes), and the Generator's per-kind loaders (float offsets) — stride, codes, and
-// field positions cannot drift.
+// components/lights/table.ts — the layout of the light TABLE. Under lightSelection 'bvh' every
+// light lives in a table in the `records` data texture, instead of in per-light GLSL functions
+// (which would make the shader text grow with the number of lights). This file is the one place
+// that decides the row layout; three readers use it: dataTenantsOf (how much space to reserve),
+// the App's packer (the bytes) and the generated per-kind loaders (the float offsets).
 //
-// Row = 1 HEADER texel (light-kind code, packed spectrum-kind code, and that spectrum kind's two
-// header numbers — zero for a plain RGB payload) + payload texels: the light kind's schema rows
-// in declared order followed by its derived ctor fields — exactly the generated
-// struct's ctor order, so a loader fills the struct by positional float reads (a vec3
-// may span texel boundaries; the generator emits the gather). Stride = the max over
-// PRESENT kinds (uniform stride — the walk indexes rows by light id alone); kind
-// codes = registry order over present kinds (the scene-table precedent).
+// A row is 1 HEADER texel (the light-kind code, the packed spectrum-kind code, and that spectrum
+// kind's two numbers; zeros for a plain RGB emission) followed by payload texels: the kind's
+// rows in declared order, then its derived fields, which is the generated struct's constructor
+// order, so a loader fills the struct by reading floats in sequence (a vec3 may straddle two
+// texels; the generator emits the gather). Every row has the same stride, the largest over the
+// kinds present, so the tree walk can find a row from the light id alone. Kind codes follow
+// registry order over the kinds present.
 
 import { LIGHT_KINDS } from './index.js';
 import { packedEmissionHeader } from '../color/values.js';
@@ -46,8 +44,8 @@ export function lightTableLayout(presentKinds: Iterable<string>): LightTableLayo
     return { strideTexels: 1 + Math.ceil(maxFloats / 4), codeOf, kinds };
 }
 
-/** One packed table-input light: kind + RESOLVED registry values (constants by the
- *  bvh v1 pins — driven emission is Validator-rejected under the tree). */
+/** One light to pack: its kind and its resolved values. They are constants: the Validator
+ *  rejects slider-driven emission under the light tree. */
 export interface LightTableEntry {
     kind: string;
     emission?: SpectrumValue;

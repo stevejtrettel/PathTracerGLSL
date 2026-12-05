@@ -1,11 +1,9 @@
-// Soft-beam descriptor — co-located with softbeam.glsl (fable-emitter-profiles.md v0:
-// the finite-divergence laser as a standalone hittable kind; the profile AXIS stays a
-// future possibility). Authored as {position (aperture center), direction (propagation
-// = the one-sided normal), radius, divergence (cone half-angle, radians), emission}.
-// `emission` authors Le — the B2 area-kind word (in-cone radiance); the aperture
-// irradiance is E = Le·π·sin²δ, so δ → 0 at fixed E is the delta `beam` kind's limit.
-// Validator pins divergence ∈ (0, π/2): δ = 0 is the delta beam's job — no silent
-// kind-crossing at the limit.
+// Soft-beam descriptor: a laser with finite divergence, as a hittable light. Authored as
+// {position (aperture center), direction (propagation, also the one-sided normal), radius,
+// divergence (cone half-angle, radians), emission}. `emission` is Le, the radiance inside the
+// cone, as for every area light; the aperture irradiance is E = Le·π·sin²δ, so δ → 0 at fixed E
+// is the delta `beam` kind's limit. The Validator requires divergence in (0, π/2): δ = 0 is the
+// beam kind's job, and a hemispherical emitter is a disk light.
 
 import type { LightKindDescriptor } from '../../descriptors.js';
 import { unitVec3 } from '../../geometry/index.js';
@@ -42,10 +40,10 @@ export const softbeamLightDescriptor: LightKindDescriptor = {
         cos_divergence: Math.cos(a.divergence as number),
         radiance: product,
     }),
-    // Hittable: the backing aperture disk (one-sided; normal = the propagation axis —
-    // the SAME unitVec3 formula toValues applies, via canonicalize at the desugar site).
-    // Deliberately NO valuesFromRegion: an emissive disk OBJECT is a disk light — the
-    // sampleAsLight inverse maps by primitive over kinds that DECLARE the inverse.
+    // Hittable: backed by a one-sided aperture disk whose normal is the propagation axis,
+    // normalized by the same unitVec3 toValues applies (the disk primitive's canonicalize).
+    // Deliberately no valuesFromRegion: an emissive disk OBJECT becomes a disk light, and only
+    // kinds that declare valuesFromRegion are built from objects.
     region: {
         primitive: 'disk',
         parameters: (a) => ({
@@ -54,21 +52,21 @@ export const softbeamLightDescriptor: LightKindDescriptor = {
             normal: a.direction as number[],
         }),
     },
-    // The directional-emission fact (the profile miniature): the hit-side dispatch
-    // gates this kind's backing material by the SAME cone the sampler's step() reads.
+    // The emission cone: the hit-side emission is gated by the same cone the sampler's step()
+    // uses, so hitting the beam and sampling it see the same emitter.
     emissionCone: (v) => ({
         direction: v.direction as [number, number, number],
         cosDivergence: v.cos_divergence as number,
     }),
-    // Coupled rule: the (0, π/2) upper bound (positivity is the row's).
+    // The (0, π/2) upper bound (positivity is checked on the row).
     validateAuthored(a) {
         const d = a.divergence as number;
         return d >= Math.PI / 2
             ? ['softbeam divergence (cone half-angle, radians) must be in (0, π/2) — a hemispherical emitter is a disk light; δ = 0 is the delta beam kind']
             : [];
     },
-    // Light-tree leaf box (fable-light-bvh §5): the aperture disk, center ± r
-    // (conservative box; the beam's directionality is the deferred cone term).
+    // Light-tree leaf box: center ± r around the aperture. Conservative; the tree ignores the
+    // beam's direction.
     treeBounds(v) {
         const c = v.position as [number, number, number];
         const r = v.radius as number;

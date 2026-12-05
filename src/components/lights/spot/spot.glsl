@@ -1,16 +1,15 @@
-// Spot light — delta light with a smooth cone falloff (transcribed from pbrt-v4
-// SpotLight: I(w) = I · smoothstep(cosFalloffEnd, cosFalloffStart, cosθ)). Struct-shaped
-// (the house pattern). Delta: 1/d² AND the falloff fold into radiance; per-light pdf = 1;
-// no pdf function (never hittable, never MIS-queried). ANISOTROPIC delta — deliberately
-// declares NO deltaQuery fact: the equiangular estimate consumes a queried intensity
-// directly, and an on-axis value would bias it (the Validator rejects spot under
-// 'equiangular'; a direction-dependent query is the deferred fix).
-// cos_falloff_start > cos_falloff_end strictly (Validator: falloffStart < angle —
-// smoothstep is undefined at equal edges).
-// METRIC EXEMPTION (trace-loop contract): raw dot() on world-space physical directions is
-// deliberate — light samplers are Euclidean closed forms; curved spaces get new bodies (§5.3).
-// Provides (struct GENERATED from descriptor rows — A1): spot_light_sample().
-// Depends on: LightSample, LIGHT_DELTA, Point, Spectrum.
+// Spot light: a point light whose intensity falls off smoothly across a cone (pbrt-v4's
+// SpotLight): I(ω) = I · smoothstep(cos_falloff_end, cos_falloff_start, cos θ), θ measured from
+// the axis `direction`. A delta light, like the point light: the falloff and the 1/d² both fold
+// into `radiance`, the per-light pdf is 1, and there is no pdf function.
+// cos_falloff_start > cos_falloff_end strictly (the Validator requires falloffStart < angle);
+// smoothstep is undefined when its edges are equal.
+// Its intensity depends on direction, so the equiangular medium sampler, which reads one
+// intensity per light, cannot use it; the descriptor declares no deltaQuery and the Validator
+// rejects spot lights under 'equiangular'.
+// Light samplers use raw dot() on world-space directions on purpose: they are Euclidean closed
+// forms, and a curved ambient space would need its own sampler bodies.
+// The SpotLight struct is generated from the descriptor's rows (spot.ts).
 
 LightSample spot_light_sample(SpotLight l, Point p, vec2 xi) {
     vec3 d = l.position - p;
@@ -22,9 +21,9 @@ LightSample spot_light_sample(SpotLight l, Point p, vec2 xi) {
     // Emission direction is -wi; the cone falloff rides the axis cosine.
     float cos_theta = dot(l.direction, -ls.wi);
     float falloff = smoothstep(l.cos_falloff_end, l.cos_falloff_start, cos_theta);
-    ls.radiance = l.intensity * (falloff / d2);   // falloff + 1/d² folded (delta, §6.1)
-    ls.pdf      = 1.0;                 // per-light pdf; selection pdf applied by the dispatcher
+    ls.radiance = l.intensity * (falloff / d2);   // delta light: falloff and 1/d² fold into radiance
+    ls.pdf      = 1.0;                 // per-light pdf; the dispatcher multiplies in selection
     ls.flags    = LIGHT_DELTA;
-    ls.light_id = -1;                  // dispatcher sets the real id
+    ls.light_id = -1;                  // the dispatcher sets the real id
     return ls;
 }

@@ -1,11 +1,10 @@
-// Spot-light descriptor — co-located with spot.glsl. Authored as {position, direction,
-// angle (outer cone HALF-angle, radians), falloffStart? (inner half-angle where the
-// smooth band begins — defaults to 0.8·angle; a hard edge is both ugly and
-// smoothstep-undefined, so falloffStart < angle is Validator-enforced), emission
-// (radiant intensity, B2's one word)}. Registry rows store the COSINES — kind 'angle'
-// (similarity-INVARIANT: neither rotation nor scale changes an angle), the kind that
-// exists because neither `length` (scales) nor `direction` (vec3) describes them.
-// NO deltaQuery fact: spot emission is anisotropic (see spot.glsl header).
+// Spot-light descriptor. Authored as {position, direction, angle, falloffStart?, emission}:
+// `angle` is the outer cone HALF-angle in radians; `falloffStart` is the inner half-angle where
+// the smooth band begins (default 0.8·angle; it must be < angle, since a hard edge is both ugly
+// and undefined for smoothstep); `emission` is the on-axis radiant intensity (W/sr).
+// The rows store the COSINES of the two angles, with kind 'angle': an angle is unchanged by
+// rotation and scaling, unlike a `length`.
+// No deltaQuery fact: the intensity depends on direction (see spot.glsl).
 
 import type { LightKindDescriptor } from '../../descriptors.js';
 import { unitVec3 } from '../../geometry/index.js';
@@ -19,9 +18,9 @@ export const spotLightDescriptor: LightKindDescriptor = {
     authoredParams: [
         { name: 'position', shape: 'vec3', required: true, kind: 'point' },
         { name: 'direction', shape: 'vec3', required: true, kind: 'direction', constraint: { kind: 'min-length', value: 1e-8 } },
-        // angle's (0, π) bound and falloffStart < angle are COUPLED/range rules —
-        // validateAuthored territory (D1), not row constraints. falloffStart's default
-        // is COMPUTED (0.8·angle), so it is not a row default either.
+        // angle's (0, π) bound and falloffStart < angle relate two values or bound a range, so
+        // validateAuthored checks them, not the rows. falloffStart's default is computed
+        // (0.8·angle), so it is not a row default either.
         { name: 'angle', shape: 'number', required: true, kind: 'angle', constraint: { kind: 'positive' } },
         { name: 'falloffStart', shape: 'number', required: false, kind: 'angle' },
     ],
@@ -39,8 +38,8 @@ export const spotLightDescriptor: LightKindDescriptor = {
         const ce = v.cos_falloff_end as number;
         return Math.max(1e-8, 2 * Math.PI * ((1 - cs) + (cs - ce) / 2) * radiantScalar(v.intensity as number[]));
     },
-    // Desugar (A3): delta — registry entry only, no region. falloffStart defaults to
-    // 0.8·angle (a 20% smooth band — the photographic default; pbrt's is 5° at 30°).
+    // A delta light: a light entry only, with no backing geometry. falloffStart defaults to
+    // 0.8·angle, a 20% smooth band (pbrt's default is 5° at 30°).
     toValues: (a, product) => {
         const angle = a.angle as number;
         const start = (a.falloffStart as number | undefined) ?? 0.8 * angle;
@@ -52,8 +51,8 @@ export const spotLightDescriptor: LightKindDescriptor = {
             intensity: product,
         };
     },
-    // COUPLED rules only (D1): the separable direction/angle-positivity checks live on
-    // the rows; what remains genuinely relates two quantities (or bounds a range).
+    // Rules that relate two values or bound a range; single-value checks (direction length,
+    // angle positivity) are on the rows.
     validateAuthored(a) {
         const msgs: string[] = [];
         const angle = a.angle as number;
@@ -64,8 +63,8 @@ export const spotLightDescriptor: LightKindDescriptor = {
         }
         return msgs;
     },
-    // Light-tree leaf box (fable-light-bvh §5): the emitting POSITION (the cone's
-    // directionality is the deferred cone term — omitting it is conservative).
+    // Light-tree leaf box: the emitting position. The tree ignores the cone, which is
+    // conservative (it can only over-weight the light).
     treeBounds(v) {
         const p = v.position as [number, number, number];
         return { min: [p[0], p[1], p[2]], max: [p[0], p[1], p[2]] };
