@@ -73032,9 +73032,9 @@ LightSample lighting_sample_finite(LightQuery q, vec2 xi, Wavelengths wl) {
     return ls;
 }
 
-// Two-stage selection: stage 0 picks the environment or the finite lights. Both
-// pdfs are scaled by the same uniform, as are lighting_pdf and the MIS weight of
-// a ray that escapes to the environment.
+// Two-stage selection: stage 0 picks the environment or the finite lights. Both pdfs
+// are scaled by the same uniform, as are lighting_pdf and the MIS weight of a ray that
+// escapes to the environment.
 LightSample lighting_sample(LightQuery q, vec2 xi, Wavelengths wl) {
     if (xi.x < u_envSelectProb) {
         vec2 env_xi = vec2(clamp(xi.x / u_envSelectProb, 0.0, 0.9999999), xi.y);

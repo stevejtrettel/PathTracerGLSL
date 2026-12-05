@@ -111,8 +111,7 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
             source: ['// Generated light structs (from each kind\'s descriptor rows)',
                 ...presentKinds.map((kind) => {
                     const d = LIGHT_KINDS[kind];
-                    const sn = kind[0].toUpperCase() + kind.slice(1) + 'Light';
-                    return structFromRows(sn, [...d.params, ...(d.derivedFields ?? [])]);
+                    return structFromRows(lightStructName(kind), [...d.params, ...(d.derivedFields ?? [])]);
                 })].join('\n'),
         });
     }
@@ -400,7 +399,6 @@ function lightRef(l: PlannedLight, wl: string): string {
  *  order is constructor order; radiometric values go through the color model). */
 function lightCtor(l: PlannedLight, color: 'rgb' | 'spectral'): string {
     const d = lightKind(l);
-    const structName = d.kind[0].toUpperCase() + d.kind.slice(1) + 'Light';
     const args = d.params.map((row) => {
         // emitValue decides constant versus driven: a driven radiometric row reads its uniform
         // (for a hittable light, the same uniform its generated material's emission declares),
@@ -415,7 +413,7 @@ function lightCtor(l: PlannedLight, color: 'rgb' | 'spectral'): string {
     // constant, so they are computed from the resolved values.
     const derived = (d.derivedCtorFields?.(resolveLightValues(l)) ?? [])
         .map((v) => (Array.isArray(v) ? formatVec3(v) : formatFloat(v)));
-    return `${structName}(${[...args, ...derived].join(', ')})`;
+    return `${lightStructName(d.kind)}(${[...args, ...derived].join(', ')})`;
 }
 
 /** One accessor per light, `light_get_<id>(wl)` (wavelength-dependent in spectral programs).
@@ -425,8 +423,7 @@ function generateLightAccessors(lights: PlannedLight[], color: 'rgb' | 'spectral
     const lines = ['// Generated light accessors: constants inline, driven rows read their uniforms'];
     for (const l of lights) {
         const d = lightKind(l);
-        const structName = d.kind[0].toUpperCase() + d.kind.slice(1) + 'Light';
-        lines.push(`${structName} light_get_${l.id}(Wavelengths wl) { return ${lightCtor(l, color)}; }`);
+        lines.push(`${lightStructName(d.kind)} light_get_${l.id}(Wavelengths wl) { return ${lightCtor(l, color)}; }`);
     }
     return lines.join('\n');
 }
@@ -599,24 +596,7 @@ function generateLightSampling(lights: PlannedLight[], selectPdf: number[], envS
     lines.push('    return ls;');
     lines.push('}');
 
-    if (selectionLive) {
-        lines.push('');
-        lines.push('// Two-stage selection: stage 0 picks the environment or the finite lights. Both');
-        lines.push('// pdfs are scaled by the same uniform, as are lighting_pdf and the MIS weight of');
-        lines.push('// a ray that escapes to the environment.');
-        lines.push('LightSample lighting_sample(LightQuery q, vec2 xi, Wavelengths wl) {');
-        lines.push('    if (xi.x < u_envSelectProb) {');
-        lines.push('        vec2 env_xi = vec2(clamp(xi.x / u_envSelectProb, 0.0, 0.9999999), xi.y);');
-        lines.push('        LightSample ls = environment_sample(q.p, env_xi, wl);');
-        lines.push('        ls.pdf *= u_envSelectProb;');
-        lines.push('        return ls;');
-        lines.push('    }');
-        lines.push('    float finite_x = clamp((xi.x - u_envSelectProb) / (1.0 - u_envSelectProb), 0.0, 0.9999999);');
-        lines.push('    LightSample ls = lighting_sample_finite(q, vec2(finite_x, xi.y), wl);');
-        lines.push('    ls.pdf *= (1.0 - u_envSelectProb);');
-        lines.push('    return ls;');
-        lines.push('}');
-    }
+    if (selectionLive) lines.push('', ...twoStageLightingSample());
 
     return lines.join('\n');
 }
@@ -693,8 +673,34 @@ function batchSphereExpr(a: BatchLightArm, indexExpr: string, wl: string, color:
     };
 }
 
+/** The generated struct name of a light kind: 'quad' → 'QuadLight'. */
 function lightStructName(kind: string): string {
     return kind[0].toUpperCase() + kind.slice(1) + 'Light';
+}
+
+/** `lighting_sample` when the environment shares the draw with the finite lights, for both
+ *  selection methods (which differ only in `lighting_sample_finite`). Stage 0 picks the
+ *  environment with probability u_envSelectProb, and the random is rescaled before the chosen
+ *  stage reuses it. The same factor scales lighting_pdf and the MIS weight of a ray that escapes
+ *  to the environment. */
+function twoStageLightingSample(): string[] {
+    return [
+        '// Two-stage selection: stage 0 picks the environment or the finite lights. Both pdfs',
+        '// are scaled by the same uniform, as are lighting_pdf and the MIS weight of a ray that',
+        '// escapes to the environment.',
+        'LightSample lighting_sample(LightQuery q, vec2 xi, Wavelengths wl) {',
+        '    if (xi.x < u_envSelectProb) {',
+        '        vec2 env_xi = vec2(clamp(xi.x / u_envSelectProb, 0.0, 0.9999999), xi.y);',
+        '        LightSample ls = environment_sample(q.p, env_xi, wl);',
+        '        ls.pdf *= u_envSelectProb;',
+        '        return ls;',
+        '    }',
+        '    float finite_x = clamp((xi.x - u_envSelectProb) / (1.0 - u_envSelectProb), 0.0, 0.9999999);',
+        '    LightSample ls = lighting_sample_finite(q, vec2(finite_x, xi.y), wl);',
+        '    ls.pdf *= (1.0 - u_envSelectProb);',
+        '    return ls;',
+        '}',
+    ];
 }
 
 /** t<idx>.<comp> for payload float f (floats are packed 4/texel after the header). */
@@ -868,23 +874,7 @@ function generateLightSamplingBvh(layout: LightTableLayout, slot: LightTreeSlotB
     lines.push('    ls.pdf *= select_pdf;   // total pdf = the light\'s pdf × its selection probability');
     lines.push('    return ls;');
     lines.push('}');
-    if (selectionLive) {
-        lines.push('');
-        lines.push('// Two-stage selection, as with the CDF: the tree replaces only the finite stage;');
-        lines.push('// u_envSelectProb is the probability of choosing the environment.');
-        lines.push('LightSample lighting_sample(LightQuery q, vec2 xi, Wavelengths wl) {');
-        lines.push('    if (xi.x < u_envSelectProb) {');
-        lines.push('        vec2 env_xi = vec2(clamp(xi.x / u_envSelectProb, 0.0, 0.9999999), xi.y);');
-        lines.push('        LightSample ls = environment_sample(q.p, env_xi, wl);');
-        lines.push('        ls.pdf *= u_envSelectProb;');
-        lines.push('        return ls;');
-        lines.push('    }');
-        lines.push('    float finite_x = clamp((xi.x - u_envSelectProb) / (1.0 - u_envSelectProb), 0.0, 0.9999999);');
-        lines.push('    LightSample ls = lighting_sample_finite(q, vec2(finite_x, xi.y), wl);');
-        lines.push('    ls.pdf *= (1.0 - u_envSelectProb);');
-        lines.push('    return ls;');
-        lines.push('}');
-    }
+    if (selectionLive) lines.push('', ...twoStageLightingSample());
     return lines.join('\n');
 }
 
