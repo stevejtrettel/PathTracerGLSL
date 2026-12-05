@@ -30,3 +30,7 @@ test-data/
 *.sw?
 .witness-cache/
 .digest/
+
+# Build output (vite build, gallery builds) — never committed
+dist-gallery/
+dist-pages/
