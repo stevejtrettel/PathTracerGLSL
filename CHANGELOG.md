@@ -4,6 +4,17 @@ What was built, fixed, and measured, newest first. This is the project's history
 code works now, read [CLAUDE.md](CLAUDE.md), the docs it points to, and the code itself. When
 you finish a batch of work, add a dated entry here — not to CLAUDE.md.
 
+## 2026-12-05 — Lights: comments cleaned up, two duplications removed
+
+- The comments in the light components (every kind's GLSL and descriptor, the registry, the
+  light table, the math notes, the README) and in the lighting generator now say what the code
+  computes and why, without batch codes, plan references, dates or history.
+- The lighting generator names light structs through one helper (`lightStructName`) and emits
+  the two-stage environment-or-lights `lighting_sample` from one function
+  (`twoStageLightingSample`) instead of a copy per selection method.
+- Checked: with comments stripped, every shader `npm run dump:shaders` writes is identical
+  before and after; `tsc` clean; vitest 4229 passed (GLSL snapshots updated for comment text).
+
 ## 2026-10-01 — GRIN programs no longer offset every ray by 0.001
 
 [Plan](docs/claude-grin-spawn-floor-plan.md), reviewed by a fresh agent before code.
