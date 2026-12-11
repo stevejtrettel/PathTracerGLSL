@@ -80,19 +80,23 @@ describe('instanced containment: the region is real end to end', () => {
         expect(ior).toMatch(/region == \d+ \? 1\.5 : 1\.0|if \(region == \d+\) return 1\.5;/);
     });
 
-    it('the batch leaves the thin set, and its containment arm exists', () => {
-        const frag = fragmentOf(glassBatchScene());
+    it('an overlapping batch leaves the thin set, and its containment arm exists (disjoint skips scene_region_at)', () => {
+        // Overlapping glass spheres require nested containment -> scene_region_at BVH point walk.
+        const nested = glassBatchScene();
+        (nested.objects[1] as { placements: Array<{ position: number[] }> }).placements = [
+            { position: [0, 0.5, 0] }, { position: [0.5, 0.5, 0] }, { position: [-1.2, 0.5, 0.4] },
+        ];
+        const frag = fragmentOf(nested);
         const regionAt = bodyOf(frag, 'int scene_region_at(vec3 p) {');
         expect(regionAt, 'the containment arm must be emitted').toContain('BVH_STACK_DEPTH');
         expect(regionAt, 'params tier evaluates the field at p in WORLD space').toContain('sphere_sdf(p, shape)');
-        // scene_region_thin must NOT list the batch region any more. (In this scene the
-        // thin set empties out entirely, so the predicate may fold away — either way, the
-        // batch must not be in it.)
         const batchRegion = /region == (\d+) (?:\? 1\.5|\) return 1\.5)/.exec(bodyOf(frag, 'float ior_of(int region) {'))![1];
         const thinAt = frag.indexOf('bool scene_region_thin(int region) {');
         if (thinAt >= 0) {
             expect(bodyOf(frag, 'bool scene_region_thin(int region) {')).not.toContain(`region == ${batchRegion}`);
         }
+        // Strictly disjoint medium-free instanced glass proves 'disjoint' and omits scene_region_at.
+        expect(fragmentOf(glassBatchScene())).not.toContain('int scene_region_at(');
     });
 
     it('a MEDIUM-carrying batch claims an interior too (not just transmissive ones)', () => {

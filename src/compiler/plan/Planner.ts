@@ -562,7 +562,7 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
     const dispersion = measurement.color === 'spectral' ? planDispersion(scenePlan) : { record: null, kinds: new Set<string>() };
     // Containment regime (none / disjoint / nested): decided once here from the scene's
     // volume-claiming objects; intersection and transport both read this decision.
-    const containment = classifyContainment(objects, meshes, instanceBatches, materials, scenePlan.ambientMedium >= 0);
+    const containment = classifyContainment(objects, meshes, instanceBatches, materials, scenePlan.ambientMedium >= 0, scene.objects);
     const hasShadowWalker = features.media.hasMedia && lighting !== null;
     const hasDeflecting = features.media.hasMedia && materials.some((m) => m.medium !== null && m.medium.ior !== undefined);
     const uniformAmbientShadow = hasShadowWalker

@@ -49,6 +49,10 @@ import { spheresScene, spheresStrategy, spheresLinearStrategy } from './spheresS
 import { cactiScene, cactiStrategy, cactiMisStrategy } from './cactiScene.js';
 import { grandBazaarScene, grandBazaarStrategy, grandBazaarMisStrategy } from './grandBazaarScene.js';
 import { embersScene, embersStrategy, embersMisStrategy, embersPtStrategy } from './embersScene.js';
+import { goldRingScene, goldRingStudioStrategy, goldRingSharpStrategy } from './showcase/goldRingScene.js';
+import { algebraicMarbleScene, algebraicMarbleStrategies } from './showcase/algebraicMarbleScene.js';
+import { carvedJadeScene, carvedJadeStrategy, carvedJadeNoScatterStrategy } from './showcase/carvedJadeScene.js';
+import { marbleBowlScene, marbleBowlStrategies } from './showcase/marbleBowlScene.js';
 
 /** Camera pose is MEASUREMENT data — stamp it onto shared strategy literals per entry. */
 const posed = (position: Vec3, target: Vec3, ...strategies: RenderStrategy[]) =>
@@ -515,6 +519,38 @@ export const demoSuite: Record<string, AnySceneSuiteEntry> = {
             'DEMO — the multi-model volume dispatch (interaction_medium_* over mp.model), both occupants side by side: L rayleigh (parameter-free, λ⁻⁴ color in σ_s) · R hg (g=0.6). Same extinction; only medium.model differs',
         expected:
             'two fog boxes lit from the emissive checker: L cool evenly-scattering haze (rayleigh) · R warm forward glow (hg). If they look identical the dispatch isn\'t selecting the model',
+    },
+    'gold-ring': {
+        scene: goldRingScene,
+        strategies: [goldRingStudioStrategy, goldRingSharpStrategy],
+        exercises:
+            'SHOWCASE — enclosed studio room (no sky), beveled 18k gold ring SDF (ggx roughness 0.018) on honed dark charcoal slate, low-angle 3200 K tungsten disk lamp focusing a cardioid caustic, thin-lens DoF + AgX; key 2 = pinhole',
+        expected:
+            'honed dark slate with subtle mineral grain and quartz veining, crisp golden ring reflections, and a bright heart-shaped cardioid caustic painted inside the band',
+    },
+    'algebraic-marble': {
+        scene: algebraicMarbleScene,
+        strategies: algebraicMarbleStrategies,
+        exercises:
+            'SHOWCASE — SCHOTT N-BK7 crystal marble enclosing a nested Goursat quartic algebraic surface (defineSDF in satin gold) on honed basalt, lit by an autumn-field HDRI (octahedral MIS) + thin-lens DoF + AgX; key 1 = 4-wavelength spectral, key 2 = RGB preview',
+        expected:
+            'clear refracting crystal sphere with crisp outdoor sky/sun reflections, spectral rim dispersion, and a magnified warm golden quartic cage floating inside',
+    },
+    'carved-jade': {
+        scene: carvedJadeScene,
+        strategies: [carvedJadeStrategy, carvedJadeNoScatterStrategy],
+        exercises:
+            'SHOWCASE — carved nephrite-jade Bi-disc SDF (thick opaque core tapering to a thin translucent outer rim) on a bronze cradle atop honed dark slate, backlit by an off-frame warm rim disk + outdoor sky HDRI, dense random-walk subsurface scattering (rough_dielectric ior 1.61 + subsurfaceMedium) + thin-lens DoF + AgX; key 2 = scattering ignored',
+        expected:
+            'creamy dense imperial-jade mineral core transitioning smoothly into warm translucent celadon-emerald along the tapered rim and carved bevels; key 2 collapses to clear green-tinted glass',
+    },
+    'marble-bowl': {
+        scene: marbleBowlScene,
+        strategies: marbleBowlStrategies,
+        exercises:
+            'SHOWCASE — hand-turned dark-slate dish holding 38 physically settled marbles across 7 instanced material batches (SCHOTT N-BK7 crystal, amber/cobalt/ruby blown glass, milky jade & porcelain SSS, and 18k gold), lit by autumn_field_1k.hdr with macro thin-lens DoF + AgX; key 1 = spectral, key 2 = RGB',
+        expected:
+            'natural settled pile of gleaming colored glass, milky mineral, and gold marbles resting flush inside the curved dark stone dish with four escaped marbles in soft foreground bokeh',
     },
     tonemap: {
         scene: tonemapScene,

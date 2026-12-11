@@ -4,6 +4,36 @@ What was built, fixed, and measured, newest first. This is the project's history
 code works now, read [CLAUDE.md](CLAUDE.md), the docs it points to, and the code itself. When
 you finish a batch of work, add a dated entry here — not to CLAUDE.md.
 
+## 2026-12-10 — Photorealistic Showcase scenes (`demos/showcase/`)
+
+Added a dedicated **Photorealistic showcase** category at the top of the gallery
+([pages/sections.ts](pages/sections.ts), [demos/index.ts](demos/index.ts)) with three curated
+studio and HDRI studies, visually verified in real WebGL2 ANGLE Metal at ~400 spp:
+- **`gold-ring`** ([goldRingScene.ts](demos/showcase/goldRingScene.ts)): enclosed warm-plaster
+  studio nook, honed dark charcoal slate table (multi-octave domain-warped mineral grain +
+  hairline calcite veining), beveled 18k gold band SDF (`ggx`, roughness 0.022), and low-angle
+  3200 K tungsten disk lamp focusing a crisp heart-shaped cardioid caustic (thin-lens DoF +
+  AgX; 61 FPS at 800×600).
+- **`algebraic-marble`** ([algebraicMarbleScene.ts](demos/showcase/algebraicMarbleScene.ts)):
+  SCHOTT `N-BK7` optical glass marble enclosing a nested smooth Goursat quartic algebraic surface
+  (`x⁴+y⁴+z⁴ - 5|q|² + 11.8 = 0`, 2nd-order curvature-safe SDF) in satin gold on honed dark
+  basalt, lit by `autumn_field_1k.hdr` (4-wavelength spectral dispersion + RGB preview, 59 FPS).
+- **`carved-jade`** ([carvedJadeScene.ts](demos/showcase/carvedJadeScene.ts)): museum-style
+  carved milky celadon-nephrite Bi-disc SDF (smooth oblate lens + chamfered aperture) using
+  `rough_dielectric` (ior 1.61, roughness 0.16) + dense low-MFP near-isotropic random-walk
+  `subsurfaceMedium` on a bronze cradle atop honed slate, backlit by an off-frame rim light +
+  `table_mountain_2_puresky_1k.hdr` (key 2 toggles scattering off).
+- **`marble-bowl`** ([marbleBowlScene.ts](demos/showcase/marbleBowlScene.ts)): hand-turned
+  dark-basalt dish SDF holding 38 physically settled marbles across 7 instanced batches
+  (`N-BK7` optical crystal, honey-amber/cobalt/ruby blown glass, milky celadon jade & cream
+  porcelain SSS, and 18k gold) + 4 escaped foreground marbles on honed dark slate, lit by
+  `autumn_field_1k.hdr` with macro thin-lens DoF (key 1 = spectral, key 2 = RGB).
+- **Compiler win discovered by `marble-bowl` (`containment.ts`):** extended
+  `classifyContainment` to prove exact sphere-vs-sphere and sphere-vs-conservative-SDF
+  disjointness for small instanced sphere batches (`<= 256` instances), upgrading `marble-bowl`,
+  `instance-glass`, and `instance-fog` from `'nested'` to `'disjoint'` (nearly 2× faster on
+  `marble-bowl`: 320 ms → 170 ms/frame at 800×600 spectral).
+
 ## 2026-12-10 — Optimal GLSL Phase 6: 1-field struct unboxing, fused shadow rays, seam collapse, section comments
 
 Sixth increment of the compiler specialization work ([plan](docs/optimal-glsl-compiler-plan.md)).

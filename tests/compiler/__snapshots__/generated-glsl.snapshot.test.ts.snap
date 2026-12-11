@@ -23582,7 +23582,6 @@ bool spectrum_is_black(Spectrum s) {
 #define PI 3.14159265359
 #define TWO_PI 6.28318530718
 #define MAX_DIST 1000.0
-#define EPS_INTERFACE 0.001
 #define MARCH_CLEARANCE 0.001
 #define SHADOW_BACKOFF 0.002
 #define FP_UNCERTAINTY_REL 3.0517578125e-5
@@ -23869,8 +23868,8 @@ int scene_region_at(vec3 p) {
     return region;
 }
 
-bool scene_region_thin(int region) {
-    return region == 0 || region == 1 || region == 3;
+bool scene_region_volume(int region) {
+    return region == 2;
 }
 
 // Scene closest-hit intersection
@@ -23881,13 +23880,12 @@ bool scene_intersect(Ray ray, out Hit hit) {
     if (primitive_intersect(ray, hit)) found = true;
     if (instanced_intersect(ray, hit)) found = true;
     if (found) {
-        int outside = scene_region_at(hit.p + hit.n * EPS_INTERFACE);
         if (dot(ray.direction, hit.n) < 0.0) {
-            hit.region_from = outside;
+            hit.region_from = -1;
             hit.region_to = hit.region_owner;
         } else {
-            hit.region_from = scene_region_thin(hit.region_owner) ? scene_region_at(hit.p + hit.n * -EPS_INTERFACE) : hit.region_owner;
-            hit.region_to = outside;
+            hit.region_from = scene_region_volume(hit.region_owner) ? hit.region_owner : -1;
+            hit.region_to = -1;
             hit.n = -hit.n;
         }
     }
@@ -24257,179 +24255,179 @@ void main() {
         "startLine": 114,
       },
       {
-        "endLine": 145,
+        "endLine": 144,
         "origin": "glsl/core/math.glsl",
         "startLine": 124,
       },
       {
-        "endLine": 156,
+        "endLine": 155,
         "origin": "components/ambient/euclidean/euclidean.glsl",
-        "startLine": 146,
+        "startLine": 145,
       },
       {
-        "endLine": 161,
+        "endLine": 160,
         "origin": "glsl/core/ray.glsl",
-        "startLine": 157,
+        "startLine": 156,
       },
       {
-        "endLine": 167,
+        "endLine": 166,
         "origin": "generated:primitive-structs",
-        "startLine": 162,
+        "startLine": 161,
       },
       {
-        "endLine": 185,
+        "endLine": 184,
         "origin": "components/geometry/sphere/sphere.glsl",
-        "startLine": 168,
+        "startLine": 167,
       },
       {
-        "endLine": 258,
+        "endLine": 257,
         "origin": "generated:primitive-dispatch",
-        "startLine": 186,
+        "startLine": 185,
       },
       {
-        "endLine": 262,
+        "endLine": 261,
         "origin": "glsl/core/data_texture.glsl",
-        "startLine": 259,
+        "startLine": 258,
       },
       {
-        "endLine": 276,
+        "endLine": 275,
         "origin": "components/accel/bvh/bvh.glsl",
-        "startLine": 263,
+        "startLine": 262,
       },
       {
-        "endLine": 363,
+        "endLine": 362,
         "origin": "generated:instance-dispatch",
-        "startLine": 277,
+        "startLine": 276,
       },
       {
-        "endLine": 370,
+        "endLine": 369,
         "origin": "generated:material-of",
-        "startLine": 364,
+        "startLine": 363,
       },
       {
-        "endLine": 374,
+        "endLine": 373,
         "origin": "generated:ior-of",
-        "startLine": 371,
+        "startLine": 370,
       },
       {
-        "endLine": 412,
+        "endLine": 411,
         "origin": "generated:scene-region-at",
-        "startLine": 375,
+        "startLine": 374,
       },
       {
-        "endLine": 443,
+        "endLine": 441,
         "origin": "generated:scene-intersect",
-        "startLine": 413,
+        "startLine": 412,
       },
       {
-        "endLine": 458,
+        "endLine": 456,
         "origin": "generated:material-lookup",
-        "startLine": 444,
+        "startLine": 442,
       },
       {
-        "endLine": 477,
+        "endLine": 475,
         "origin": "components/materials/lambert/lambert.glsl",
-        "startLine": 459,
+        "startLine": 457,
       },
       {
-        "endLine": 500,
+        "endLine": 498,
         "origin": "components/materials/dielectric/dielectric.glsl",
-        "startLine": 478,
+        "startLine": 476,
       },
       {
-        "endLine": 510,
+        "endLine": 508,
         "origin": "generated:interaction-dispatch",
-        "startLine": 501,
+        "startLine": 499,
       },
       {
-        "endLine": 514,
+        "endLine": 512,
         "origin": "generated:nondelta-guard",
-        "startLine": 511,
+        "startLine": 509,
       },
       {
-        "endLine": 518,
+        "endLine": 516,
         "origin": "generated:media-tables",
-        "startLine": 515,
+        "startLine": 513,
       },
       {
-        "endLine": 531,
+        "endLine": 529,
         "origin": "generated:medium-properties",
-        "startLine": 519,
+        "startLine": 517,
       },
       {
-        "endLine": 535,
+        "endLine": 533,
         "origin": "components/transport/volume/analytic/analytic.glsl",
-        "startLine": 532,
+        "startLine": 530,
       },
       {
-        "endLine": 544,
+        "endLine": 542,
         "origin": "generated:medium-sample",
-        "startLine": 536,
+        "startLine": 534,
       },
       {
-        "endLine": 549,
+        "endLine": 547,
         "origin": "generated:medium-transmittance",
-        "startLine": 545,
+        "startLine": 543,
       },
       {
-        "endLine": 559,
+        "endLine": 557,
         "origin": "generated:shadow-bounded",
-        "startLine": 550,
+        "startLine": 548,
       },
       {
-        "endLine": 568,
+        "endLine": 566,
         "origin": "generated:light-structs",
-        "startLine": 560,
+        "startLine": 558,
       },
       {
-        "endLine": 586,
+        "endLine": 584,
         "origin": "components/lights/quad/quad.glsl",
-        "startLine": 569,
+        "startLine": 567,
       },
       {
-        "endLine": 598,
+        "endLine": 596,
         "origin": "components/camera/pinhole/pinhole.glsl",
-        "startLine": 587,
+        "startLine": 585,
       },
       {
-        "endLine": 608,
+        "endLine": 606,
         "origin": "generated:transport/state",
-        "startLine": 599,
+        "startLine": 597,
       },
       {
-        "endLine": 613,
+        "endLine": 611,
         "origin": "generated:transport/combiner",
-        "startLine": 609,
+        "startLine": 607,
       },
       {
-        "endLine": 623,
+        "endLine": 621,
         "origin": "generated:transport/roulette",
-        "startLine": 614,
+        "startLine": 612,
       },
       {
-        "endLine": 640,
+        "endLine": 638,
         "origin": "components/transport/techniques/light/light.glsl",
-        "startLine": 624,
+        "startLine": 622,
       },
       {
-        "endLine": 686,
+        "endLine": 684,
         "origin": "generated:transport/walk",
-        "startLine": 641,
+        "startLine": 639,
       },
       {
-        "endLine": 689,
+        "endLine": 687,
         "origin": "generated:accumulation-inputs",
-        "startLine": 687,
+        "startLine": 685,
       },
       {
-        "endLine": 695,
+        "endLine": 693,
         "origin": "components/accumulator/average/average.glsl",
-        "startLine": 690,
+        "startLine": 688,
       },
       {
-        "endLine": 709,
+        "endLine": 707,
         "origin": "generated:accumulation-main",
-        "startLine": 696,
+        "startLine": 694,
       },
     ],
   },

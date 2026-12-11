@@ -429,6 +429,244 @@ exports[`ProgramDescription structural snapshot (the link map) > accretion + pt 
 }
 `;
 
+exports[`ProgramDescription structural snapshot (the link map) > algebraic-marble + rgb 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": false,
+  },
+  "environment": {
+    "intensity": 1.15,
+    "rotation": 2.3,
+    "type": "image",
+    "url": "/hdri/autumn_field_1k.hdr",
+  },
+  "environmentPdf": true,
+  "environmentSamplable": true,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 5,
+    },
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "nested",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": true,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "dielectric",
+      "ggx",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": false,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "euclidean",
+    "camera": {
+      "aperture": 0.032,
+      "focusDistance": 3.65,
+      "fov": 0.5934119456780721,
+      "position": [
+        1.55,
+        1.65,
+        3.28,
+      ],
+      "target": [
+        0,
+        0.83,
+        0,
+      ],
+      "type": "thinlens",
+    },
+    "color": "rgb",
+    "maxBounces": 12,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": true,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": true,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": 1.05,
+      "type": "agx",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > algebraic-marble + spectral 1`] = `
+{
+  "dispersion": {
+    "indexMaterials": [
+      1,
+    ],
+    "regions": [
+      1,
+    ],
+  },
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": false,
+  },
+  "environment": {
+    "intensity": 1.15,
+    "rotation": 2.3,
+    "type": "image",
+    "url": "/hdri/autumn_field_1k.hdr",
+  },
+  "environmentPdf": true,
+  "environmentSamplable": true,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 5,
+    },
+    "volumeSampling": "none",
+    "wavelengths": "visible",
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "nested",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": true,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "dielectric",
+      "ggx",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": false,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "euclidean",
+    "camera": {
+      "aperture": 0.032,
+      "focusDistance": 3.65,
+      "fov": 0.5934119456780721,
+      "position": [
+        1.55,
+        1.65,
+        3.28,
+      ],
+      "target": [
+        0,
+        0.83,
+        0,
+      ],
+      "type": "thinlens",
+    },
+    "color": "spectral",
+    "colorModelVersion": "jh-cie1931-d65-v1",
+    "maxBounces": 12,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "cie1931",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": true,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": true,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [
+    "sellmeier",
+  ],
+  "view": {
+    "tonemap": {
+      "exposure": 1.05,
+      "type": "agx",
+    },
+  },
+}
+`;
+
 exports[`ProgramDescription structural snapshot (the link map) > analytic-glass + pathtracer 1`] = `
 {
   "dispersion": null,
@@ -3004,6 +3242,240 @@ exports[`ProgramDescription structural snapshot (the link map) > cacti + pathtra
     "tonemap": {
       "exposure": undefined,
       "type": "reinhard",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > carved-jade + jade-sss 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": true,
+    "samplable": true,
+  },
+  "environment": {
+    "intensity": 1,
+    "rotation": 1.25,
+    "type": "image",
+    "url": "/hdri/table_mountain_2_puresky_1k.hdr",
+  },
+  "environmentPdf": true,
+  "environmentSamplable": true,
+  "environmentSelectionLive": true,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 12,
+    },
+    "volumeSampling": "analytic",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "nested",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": true,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "rough_dielectric",
+      "ggx",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": true,
+    "twoSidedShading": true,
+  },
+  "measurement": {
+    "ambient": "euclidean",
+    "camera": {
+      "aperture": 0.028,
+      "focusDistance": 3.55,
+      "fov": 0.6108652381980153,
+      "position": [
+        0.72,
+        1.3,
+        3.45,
+      ],
+      "target": [
+        0,
+        0.88,
+        0,
+      ],
+      "type": "thinlens",
+    },
+    "color": "rgb",
+    "maxBounces": 96,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": true,
+    "mediumPdf": true,
+    "models": [
+      "hg",
+    ],
+    "nullInterfaces": false,
+    "present": true,
+    "scatteringArms": true,
+    "scatteringMedia": [
+      2,
+    ],
+    "shadowWalker": true,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": true,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": 1,
+      "type": "agx",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > carved-jade + no-scatter 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": true,
+    "samplable": true,
+  },
+  "environment": {
+    "intensity": 1,
+    "rotation": 1.25,
+    "type": "image",
+    "url": "/hdri/table_mountain_2_puresky_1k.hdr",
+  },
+  "environmentPdf": true,
+  "environmentSamplable": true,
+  "environmentSelectionLive": true,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 12,
+    },
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "nested",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": true,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "rough_dielectric",
+      "ggx",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": true,
+    "twoSidedShading": true,
+  },
+  "measurement": {
+    "ambient": "euclidean",
+    "camera": {
+      "aperture": 0.028,
+      "focusDistance": 3.55,
+      "fov": 0.6108652381980153,
+      "position": [
+        0.72,
+        1.3,
+        3.45,
+      ],
+      "target": [
+        0,
+        0.88,
+        0,
+      ],
+      "type": "thinlens",
+    },
+    "color": "rgb",
+    "maxBounces": 12,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "ignored",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": true,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": true,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": 1,
+      "type": "agx",
     },
   },
 }
@@ -13514,6 +13986,226 @@ exports[`ProgramDescription structural snapshot (the link map) > glowblobs + pt-
 }
 `;
 
+exports[`ProgramDescription structural snapshot (the link map) > gold-ring + pinhole 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": true,
+    "samplable": true,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 4,
+    },
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "ggx",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "euclidean",
+    "camera": {
+      "fov": 0.6108652381980153,
+      "position": [
+        0.64,
+        1.68,
+        2.28,
+      ],
+      "target": [
+        -0.02,
+        0.14,
+        0.02,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "maxBounces": 8,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": 1.15,
+      "type": "agx",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > gold-ring + studio-dof 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": true,
+    "samplable": true,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 4,
+    },
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "ggx",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "euclidean",
+    "camera": {
+      "aperture": 0.022,
+      "focusDistance": 2.75,
+      "fov": 0.6108652381980153,
+      "position": [
+        0.64,
+        1.68,
+        2.28,
+      ],
+      "target": [
+        -0.02,
+        0.14,
+        0.02,
+      ],
+      "type": "thinlens",
+    },
+    "color": "rgb",
+    "maxBounces": 8,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": 1.15,
+      "type": "agx",
+    },
+  },
+}
+`;
+
 exports[`ProgramDescription structural snapshot (the link map) > grand-bazaar + table 1`] = `
 {
   "dispersion": null,
@@ -18786,7 +19478,7 @@ exports[`ProgramDescription structural snapshot (the link map) > instance-fog + 
       "mesh": false,
       "primitive": true,
     },
-    "containment": "nested",
+    "containment": "disjoint",
     "drivenPlacement": false,
     "instanceAccel": "tlas",
     "meshTraversal": "bvh",
@@ -19016,7 +19708,7 @@ exports[`ProgramDescription structural snapshot (the link map) > instance-glass 
       "mesh": false,
       "primitive": true,
     },
-    "containment": "nested",
+    "containment": "disjoint",
     "drivenPlacement": false,
     "instanceAccel": "tlas",
     "meshTraversal": "bvh",
@@ -19131,7 +19823,7 @@ exports[`ProgramDescription structural snapshot (the link map) > instance-glass 
       "mesh": false,
       "primitive": true,
     },
-    "containment": "nested",
+    "containment": "disjoint",
     "drivenPlacement": false,
     "instanceAccel": "linear",
     "meshTraversal": "bvh",
@@ -19247,7 +19939,7 @@ exports[`ProgramDescription structural snapshot (the link map) > instance-glass 
       "mesh": false,
       "primitive": true,
     },
-    "containment": "nested",
+    "containment": "disjoint",
     "drivenPlacement": false,
     "instanceAccel": "tlas",
     "meshTraversal": "bvh",
@@ -22345,6 +23037,261 @@ exports[`ProgramDescription structural snapshot (the link map) > marble + pt-nos
     "tonemap": {
       "exposure": undefined,
       "type": "reinhard",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > marble-bowl + rgb 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": false,
+  },
+  "environment": {
+    "intensity": 1.25,
+    "rotation": 2.55,
+    "type": "image",
+    "url": "/hdri/autumn_field_1k.hdr",
+  },
+  "environmentPdf": true,
+  "environmentSamplable": true,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 6,
+    },
+    "volumeSampling": "analytic",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": true,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "disjoint",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": true,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "dielectric",
+      "rough_dielectric",
+      "ggx",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": false,
+    "twoSidedShading": true,
+  },
+  "measurement": {
+    "ambient": "euclidean",
+    "camera": {
+      "aperture": 0.036,
+      "focusDistance": 4.15,
+      "fov": 0.6108652381980153,
+      "position": [
+        1.55,
+        2.42,
+        3.68,
+      ],
+      "target": [
+        0.05,
+        0.3,
+        0.16,
+      ],
+      "type": "thinlens",
+    },
+    "color": "rgb",
+    "maxBounces": 18,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": true,
+    "mediumPdf": true,
+    "models": [
+      "hg",
+    ],
+    "nullInterfaces": false,
+    "present": true,
+    "scatteringArms": true,
+    "scatteringMedia": [
+      6,
+      7,
+    ],
+    "shadowWalker": true,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": true,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": 1.05,
+      "type": "agx",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > marble-bowl + spectral 1`] = `
+{
+  "dispersion": {
+    "indexMaterials": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+    ],
+    "regions": [
+      2,
+    ],
+  },
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": false,
+  },
+  "environment": {
+    "intensity": 1.25,
+    "rotation": 2.55,
+    "type": "image",
+    "url": "/hdri/autumn_field_1k.hdr",
+  },
+  "environmentPdf": true,
+  "environmentSamplable": true,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 6,
+    },
+    "volumeSampling": "analytic",
+    "wavelengths": "visible",
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": true,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "disjoint",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": true,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "dielectric",
+      "rough_dielectric",
+      "ggx",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": false,
+    "twoSidedShading": true,
+  },
+  "measurement": {
+    "ambient": "euclidean",
+    "camera": {
+      "aperture": 0.036,
+      "focusDistance": 4.15,
+      "fov": 0.6108652381980153,
+      "position": [
+        1.55,
+        2.42,
+        3.68,
+      ],
+      "target": [
+        0.05,
+        0.3,
+        0.16,
+      ],
+      "type": "thinlens",
+    },
+    "color": "spectral",
+    "colorModelVersion": "jh-cie1931-d65-v1",
+    "maxBounces": 18,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "cie1931",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": true,
+    "mediumPdf": true,
+    "models": [
+      "hg",
+    ],
+    "nullInterfaces": false,
+    "present": true,
+    "scatteringArms": true,
+    "scatteringMedia": [
+      6,
+      7,
+    ],
+    "shadowWalker": true,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": true,
+  },
+  "spectrumKinds": [
+    "sellmeier",
+  ],
+  "view": {
+    "tonemap": {
+      "exposure": 1.05,
+      "type": "agx",
     },
   },
 }
