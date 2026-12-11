@@ -4,6 +4,236 @@ What was built, fixed, and measured, newest first. This is the project's history
 code works now, read [CLAUDE.md](CLAUDE.md), the docs it points to, and the code itself. When
 you finish a batch of work, add a dated entry here — not to CLAUDE.md.
 
+## 2026-12-10 — Optimal GLSL Phase 6: 1-field struct unboxing, fused shadow rays, seam collapse, section comments
+
+Sixth increment of the compiler specialization work ([plan](docs/optimal-glsl-compiler-plan.md)).
+
+**What changed:**
+- **GPU hot-path tightening:**
+  - *Inline flat wall normals (`intersection.ts`):* deferred `primitive_intersect` records `best_n`
+    inline for constant-normal primitives (planes, halfspaces, axis-aligned quads, disks) and
+    branches on `best_idx` only for non-constant shapes (box, sphere, cylinder, SDF), without
+    redundant `normalize(best_n)`.
+  - *Lazy `ambient_frame` & single-sided NEE `cos_i` (`narrow.ts`):* drops redundant
+    `normalize(n)` inside `ambient_frame` when all callers pass unit `hit.n`, and uses
+    `dot(ls.wi, hit.n)` (instead of `abs(...)`) in `light_sample_direct` on non-smooth,
+    hemisphere-only scenes to cull back-facing lights before BSDF evaluation.
+  - *Fused shadow-ray distance (`passes.ts`):* shares a single `length(light_p - shadow_ray.origin)`
+    between shadow-ray aim normalization and opaque/uniform-ambient occlusion bounds.
+  - *Emitter decoupling & fast-path ordering (`materials.ts`, `kernel.glsl`, `kernel.ts`, `pt.ts`):*
+    `interaction_surface_emission(mat, wo, hit)` resolves emission directly without populating
+    `MaterialProperties`, allowing `cornell-area` and `fog-area` `MaterialProperties` to unbox
+    to `Spectrum` and running emitter scoring + termination + bounce-budget break before
+    `scene_material_properties(mat)` when AOVs are off.
+  - *Constant uniform ambient medium folding (`materials.ts`, `passes.ts`):* collapses
+    `medium_sample` / `medium_survival` / `medium_transmittance` / `scene_medium_properties`
+    to direct single-arm calls when `uniformAmbientOnly`, and folds `random2().x/y` → `random()`.
+  - *Dead `s.eta_scale` elimination (`flags.ts`, `pt.ts`, `materials.ts`):* omits `eta_scale`
+    tracking on transmissive scenes when Russian roulette is disabled, while keeping honest
+    `ior_of` linkage from transmissive material models.
+  - *Complex-scene audit fixes (`materials.ts`, `Planner.ts`, `lighting.ts`, `passes.ts`, `narrow.ts`, `printer.ts`):*
+    precomputes `spectral_eval_cell` for constant spectral medium coefficients and hoists
+    loop-invariant `scene_medium_properties` out of GRIN ODE loops; folds `SPECTRUM_ZERO / x`
+    so non-emissive delta/ratio tracking drops `MediumSample.radiance`; collapses bounded-media
+    shadows without null interfaces to single-segment `scene_intersect_any`; propagates
+    constant-bool struct fields (dropping always-`false` `LightQuery.two_sided` in opaque
+    light-BVH scenes); and aligns `sectionForOrigin` so complex shaders emit clean monotonic
+    section headers.
+- **Plumbing seam collapse, 1-field unboxing & readable output (`narrow.ts`, `passes.ts`, `printer.ts`):**
+  - *1-field struct unboxing (`unboxSingleFieldStructs`):* unboxes single-field wrapper structs
+    (`LightQuery` → `Point`, `MaterialProperties` → `Spectrum`, `MediumProperties` → `float`)
+    while preserving multi-field structs and nominal `Wavelengths` in spectral mode.
+  - *`SPECTRUM_ZERO` / `SPECTRUM_ONE` algebraic folding & builder collapse:* drops black-sky
+    `+= SPECTRUM_ZERO` no-ops, folds `SPECTRUM_ONE * L` → `L`, folds `StructCtor(...).field`,
+    merges `T x = <pure>; x = expr;`, collapses `make_ray` / `path_state_init` / single-light
+    wrappers, and inlines thin transport-walk seam helpers (`kernel_record`, `kernel_score_miss`,
+    `kernel_score_emitter_hit`, `kernel_sample_continuation`) directly into `transport_trace`.
+  - *Short human-readable comments, printer polish & modular `src/compiler/lower/`
+    (`comments.ts`, `printer.ts`, `analysis.ts`, `fold.ts`, `inline.ts`, `frames.ts`,
+    `structs.ts`, `README.md`):* split the lowering pipeline into acyclic single-responsibility
+    modules; added post-lowering 2-line scene/strategy headers, concise 1-line function-family
+    comments naming scene materials/media/geometry, numbered `transport_trace` phase comments,
+    consistent blank lines and `if`/`else if` alignment, and strictly monotonic section banners
+    across all 414/414 main shaders.
+
+**Verified:**
+- `tsc --noEmit` clean; `tests/compiler/phase6SeamCollapse.test.ts` + all compiler/contract test
+  suites + 505/505 `program-description` snapshots + 47/47 generated-GLSL snapshots pass.
+- All 828 generated shaders across 231 scenes compile and link cleanly in WebGL2 (ANGLE Metal,
+  0 failures); all 7 1024-spp numeric witnesses converge on target (0 NaN).
+- M5 GPU benchmark (640×480, 6-trial alternating):
+  - `analytic-minimal`: 990 → **318 lines (283 code, −68%)**, **1.17×** vs baseline (within 3.6% of v2).
+  - `cornell-area-mis`: 1,307 → **494 lines (453 code, −62%)**, **1.23×** vs baseline.
+  - `fog-area-mis`: 1,672 → **615 lines (561 code, −63%)**, **2.22×** vs baseline.
+
+## 2026-12-10 — Optimal GLSL Phase 5: lazy Euclidean frames, struct/parameter narrowing, RNG elision, grouped planes/quads
+
+Fifth increment of the compiler specialization work ([plan](docs/optimal-glsl-compiler-plan.md)).
+
+**What changed:**
+- **AST register & signature narrowing (`src/compiler/lower/narrow.ts`, `index.ts`):**
+  - *Lazy Euclidean tangent frame:* replaces `Hit.frame` (`Frame`, 12 floats) with `Hit.n`
+    (`Direction`, 3 floats) whenever every write is Euclidean `ambient_frame(p, n)` and `Frame.p`
+    is unread, building the ONB lazily inside BSDF samplers (hoisting `_frame` when read 2+ times
+    in microfacet lobes).
+  - *Redundant `Hit.ng` alias elimination:* collapses `Hit.ng` into `Hit.n` on scenes without
+    smooth vertex normals (automatically preserved on smooth meshes).
+  - *Type-aware dead struct-field & phantom empty-struct elimination:* removes unread fields from
+    `Hit`, `Frame`, `Ray`, `PathState`, `MaterialProperties`, `MediumProperties`, `MediumSample`,
+    `LightQuery`, `LightSample`, and `InteractionSample`, and eliminates empty phantom structs
+    (`Wavelengths` and `WavelengthSample` vanish completely in RGB mode while staying intact in
+    spectral mode).
+  - *Dead parameter & unused pure/RNG argument elision:* drops unread function parameters and
+    pure or unused `random()`/`random2()` draws (eliminating `uc`/`random()` on Lambert,
+    `xiLens`/`random2()` on pinhole cameras, `xi`/`random2()` on point-light-only NEE, and
+    unused `crossings_left`/`uv`/`element`/`p`/`wl` params).
+- **Additional hot-path & readability cleanups:**
+  - *Uniform ambient medium walk (`flags.ts`, `pt.ts`):* omits `PathState.current_medium`,
+    `hit.region_from` self-heal, and `LOBE_TRANSMISSION` tracking when `containment === 'none'`.
+  - *Grouped axis-aligned planes, axis-aligned quad fast path & gated `inv_dir` (`intersection.ts`):*
+    groups parallel walls under shared `abs(ray.direction.<axis>) >= 1e-8` checks, specializes
+    axis-aligned quads without `struct Quad`/`quad_intersect`, and omits `vec3 inv_dir` for
+    single-plane scenes.
+  - *Unrolled `spectrum_max` / `spectrum_average` & empty-`then` branch flip (`passes.ts`),*
+    plus redundant `normalize()` removal in orthonormal `lambert_sample` / `checker_sample`.
+
+**Verified:**
+- `tsc --noEmit` clean; `tests/compiler/phase5Narrowing.test.ts` + all non-glslang unit tests +
+  47/47 generated-GLSL snapshots pass.
+- All 828 generated shaders across 231 scenes compile and link cleanly in WebGL2 (ANGLE Metal,
+  0 failures); all 7 1024-spp numeric witnesses converge on target (≤ 0.48% MC error, 0 NaN).
+- M5 GPU benchmark (640×480, 6-trial alternating):
+  - `analytic-minimal`: 990 → **361 lines (−64%)**, **1.01×** vs baseline (0.004% Δ, 0 NaN).
+  - `cornell-area-mis`: 1,307 → **570 lines (−56%)**, **1.26×** vs baseline (0.054% Δ, 0 NaN).
+  - `fog-area-mis`: 1,672 → **714 lines (−57%)**, **2.27×** vs baseline (0.19% Δ, 0 NaN).
+
+## 2026-12-10 — Optimal GLSL Phase 4: GLSL ES 3.00 AST parser, printer, tree-shaker, wrapper inliner, constant folder
+
+Fourth increment of the compiler specialization work ([plan](docs/optimal-glsl-compiler-plan.md)).
+
+**What changed:**
+- **Zero-dependency GLSL ES 3.00 AST infrastructure (`src/compiler/lower/`):**
+  - `ast.ts`: typed AST with per-node block `origin` provenance.
+  - `parser.ts`: lexer + recursive-descent parser covering `#version`, `#define`, `precision`, `layout(...)`, structs, arrays, functions, and all GLSL ES 3.00 expressions/statements (verified round-trip idempotent on all 828 shaders).
+  - `printer.ts`: precedence-aware pretty-printer reconstructing contiguous `ShaderBlock[]` so `BlockMapping` source maps stay exact and gap-free.
+  - `index.ts` & `ShaderBuilder.ts`: wired `lowerShaderBlocks()` as a post-assembly pass on pathtracer fragment shaders without modifying any `src/components/` library sources.
+- **Fixpoint AST lowering passes (`src/compiler/lower/passes.ts`):**
+  1. *Readability-preserving trivial wrapper inlining:* removes void no-op stubs, constant-returning functions, single-return identity functions (e.g. RGB passthrough lifts), and allow-listed ABI seam wrappers (`ambient_dot`, `interaction_surface_*`, `interaction_medium_*`, `combiner_w_*`, `light_query_*`, `spectrum_exp`), preserving strict left-to-right impure argument order (RNG calls) and keeping domain math helpers (`lambert_*`, `dielectric_*`, `hg_*`, `quad_light_*`, `power_heuristic`, `ray_spawn`) intact.
+  2. *Constant folding & dead-branch/dead-local pruning:* folds boolean/ternary/unit-scalar expressions, constant `if` branches, `if (c) return true; return false;` peepholes, unreachable tails after `return`/`break`/`continue`, trailing `return;` in `void` functions, and dead pure local variable declarations (eliminating empty `kernel_score_emitter_hit` stubs in non-emissive scenes).
+  3. *Call-graph reachability tree-shaking:* BFS from `main()` + shader interface (`uniform`/`in`/`out`) + directives/precision, pruning unreachable functions, structs, constants, `#define`s, and redundant forward declarations.
+
+**Verified:**
+- `tsc --noEmit` clean; `tests/compiler/phase4Lowering.test.ts` + all non-glslang unit tests + 47/47 generated-GLSL snapshots pass.
+- All 828 generated shaders across 231 scenes compile and link cleanly in WebGL2 (ANGLE Metal, 36.5s); 1024-spp accuracy ≤ 0.037% vs baseline (0 NaN).
+- Emitted line counts cut by **51–57%** across benchmark scenes (`analytic-minimal` 990→430, `cornell-area-mis` 1,307→641, `fog-area-mis` 1,672→819); M5 GPU timings recorded in [docs/optimal-glsl-compiler-plan.md](docs/optimal-glsl-compiler-plan.md), isolating the remaining 1.24×–1.40× GPU gap cleanly to Phase 5 (struct/register narrowing & lazy tangent frames).
+
+## 2026-12-10 — Optimal GLSL Phase 3: uniform-ambient shadows, grayscale scalar free-flight, spectral specializations
+
+Third increment of the compiler specialization work ([plan](docs/optimal-glsl-compiler-plan.md)).
+
+**What changed:**
+- **Deferred hit-shading threshold (`intersection.ts`):** gated the `best_idx` post-loop switch
+  to scenes with `>= 4` constant closed-form primitives (1–3 primitives use direct hit-fill with
+  axis-aligned plane fast paths and `inv_dir`).
+- **Uniform-ambient media shadow collapse (`Planner.ts`, `lighting.ts`, `materials.ts`):** added
+  `program.media.uniformAmbientShadow` (ambient medium with `containment === 'none'`, no null
+  interfaces, no GRIN). Collapses `shadow_transmittance` to `scene_intersect_any` + a single
+  `medium_transmittance(ambientMedium, shadow_ray, dist)` call, eliminating `scene_region_at`
+  and `is_null_interface` completely from uniform-fog programs.
+- **Grayscale homogeneous scalar free-flight & transmittance (`analytic.glsl`, `materials.ts`):**
+  added `medium_sample_analytic_gray()` (0 `exp()` calls, 0 channel-MIS) and scalar
+  `Spectrum(exp(-sigma_t * len))` / constant `medium_survival` for constant grey homogeneous
+  media (exact in both RGB and spectral modes).
+- **Spectral specializations (`lookup.ts`, `lookup.glsl`, `spectral.glsl`, `cie1931.glsl`, `color.ts`):**
+  - Exact-grey constant RGBs fold directly to `Spectrum(v)` (reflectance/coefficient) or
+    `(v * g_spectral_d65)` (emission) with 0 `texelFetch`es and 0 `sqrt`.
+  - Non-grey constant RGBs precompute atlas cell coordinates (`spectralCell` from `zNodes`) at
+    compile time and call `spectral_eval_cell(...)`, eliminating 8 binary-search/`zNodes` fetches
+    per bounce.
+  - Per-pixel `g_spectral_curves[4]` and `g_spectral_d65` are cached once in `wavelengths_sample()`
+    and reused by `color_lift_emission` and `cie1931` `sensor_response`.
+
+**Verified:**
+- `tsc --noEmit` clean; `phase3Optimizations.test.ts` + updated compiler/snapshot suites pass.
+- All 828 generated shaders across 231 scenes compile and link cleanly in WebGL2 (ANGLE Metal,
+  36.6s); 1024-spp accuracy ≤ 0.037% vs baseline (0 NaN).
+- M5 GPU benchmark recorded in [docs/optimal-glsl-compiler-plan.md](docs/optimal-glsl-compiler-plan.md):
+  `fog-area-mis` 2.02×, `cornell-area-mis` 1.07×, `analytic-minimal` 0.98× — isolating the
+  remaining ~1.25–1.37× gap cleanly to Phases 4–5 (AST tree-shaking, wrapper inlining, and
+  struct/register narrowing).
+
+## 2026-12-10 — Optimal GLSL Phase 2: deferred hit shading, PCG32 + Duff ONB, pre-shadow NEE cull, mesh/table cleanup
+
+Second increment of the compiler specialization work (hot-path intersection, shading, RNG/ONB,
+and shadow-ray optimizations the GPU driver cannot discover on its own).
+
+**What changed:**
+- **Stateful PCG32 RNG (`src/components/sampler/pcg32/pcg32.glsl`):** seeded once per pixel/sample/salt
+  with Jarzynski–Olano `pcg4d`, then 4 ALU ops per draw (PCG-RXS-M-XS-32) instead of 20. Set as
+  the default sampler in `core.ts`; counter-based `pcg4d` remains registered in `SAMPLERS`.
+- **Duff et al. 2017 branchless ONB:** replaced branched `normalize`/`cross` basis construction in
+  `ambient_frame()` (`euclidean.glsl`) and `build_basis()` (`math.glsl`) with branchless,
+  sqrt-free right-handed completion.
+- **Pre-shadow BSDF/back-face NEE cull (`light.glsl`):** `light_sample_direct()` now evaluates
+  `cos_i` and `interaction_surface_eval()` and returns early on zero/back-face/TIR samples BEFORE
+  tracing `shadow_transmittance()` (works automatically for both hemisphere and two-sided BSDFs).
+- **Hybrid deferred hit shading + hoisted `inv_dir` + axis-aligned plane fast path (`intersection.ts`, `box.glsl`):**
+  - Constant-placed closed-form primitives track only `hit.t` + winning `best_idx` during the loop
+    and compute `hit.p`, `hit.eps`, `hit.ng`, `hit.uv`, and `ambient_frame` ONCE for the winner.
+  - Hoists `vec3 inv_dir = 1.0 / ray.direction;` when axis-aligned planes/halfspaces or boxes are
+    present; axis-aligned planes/halfspaces skip `dot()`s and boxes use `box_intersect_inv()`.
+- **Blocker-first `primitive_intersect_any`:** orders shadow occlusion tests finite solids →
+  finite thin surfaces → unbounded planes/halfspaces → emitter regions.
+- **Deferred mesh attributes + unused texture omission + empty table-arm pruning (`mesh.glsl`, `intersection/index.ts`, `intersection.ts`):**
+  - `mesh_nearest_bvh` / `mesh_nearest_local` track only `(bestTri, bestBary, gLocal)` during
+    traversal and defer smooth normal and UV interpolation to the single winning triangle.
+  - `u_data_normals` is declared only when a mesh uses smooth normals; `u_data_uvs` only when a
+    material reads `Hit.uv`.
+  - `scene_table_leaf` / `scene_table_leaf_any` emit only populated leaf-kind branches (collapsing
+    single-kind tables to zero `lk` dispatch).
+
+**Verified:**
+- `tsc --noEmit` clean; `phase2Optimizations.test.ts` + compiler/component/snapshot suites pass.
+- All 828 generated shaders across 231 witness + demo scenes compile and link cleanly in WebGL2
+  (ANGLE Metal, 37.2s vs 43.9s in Phase 1); 1024-spp numeric checks on `eta`, `shadow-aim-march`
+  (`pt`/`pt-mis`/`pt-nee`), and `shadow-aim-fog` match exact analytic targets.
+
+## 2026-12-10 — Optimal GLSL Phase 1: plane/halfspace split, emitter model, containment regimes
+
+First increment of the compiler specialization work (removing universal ABI overhead that GPU
+drivers cannot discover on their own, while keeping component-library capabilities intact).
+
+**What changed:**
+- **`plane` vs `halfspace` split:** `plane` is now a zero-thickness analytic sheet (`thin: true`,
+  no `plane_sdf`), and `halfspace` (`src/components/geometry/halfspace/`) is the solid
+  semi-infinite volume (`provides: { sdf: true, analytic: true }`, `marchBound: 'unbounded'`).
+  Water half-spaces (`eta`, `rough-smooth-limit`) and SDF-pinned planes (`minimal`,
+  `shadow-aim-march`, `submerged`, `sdfTable.test.ts`) migrated to `halfspace`.
+- **Fixed `Analyzer.hasNullInterfaces`:** now inspects only materials referenced by scene objects
+  so scenes with `ambientMedium` of model `'none'` (e.g. `fog-area`, `haze`, `furnace-scatter`)
+  do not emit dead null-crossing loops and counters.
+- **First-class `emitter` material model (`src/components/materials/emitter/`):** pure light
+  surface with `capabilities.terminatesOnHit: true`. Authored hittable area lights desugar to
+  `'emitter'` instead of black Lambert; transport breaks via `material_terminates(mat)` right
+  after scoring emission (skipping wasted shadow rays and BSDF draws), and continuing dispatch
+  (`eval`/`sample`/`pdf`/`material_has_nondelta_lobes`) excludes terminating models.
+- **Planner containment regimes (`src/compiler/plan/containment.ts`):** classifies each scene as
+  `'none'` (no transmissive or medium-carrying interiors), `'disjoint'` (provably non-overlapping
+  volume interiors, and bounded media disjoint from all surfaces), or `'nested'`.
+  - `'none'` and `'disjoint'` eliminate `scene_region_at()` calls from `scene_intersect()`.
+  - `'none'` omits `scene_region_at()` completely when no media shadow walker / GRIN needs it
+    (and folds `s.current_medium = -1` in `path_state_init`).
+  - `'nested'` (and bounded-medium `'disjoint'` probes) restrict `scene_region_at()` strictly to
+    volume-claiming regions, never thin sheets or opaque medium-free solids.
+
+**Verified:**
+- `tsc --noEmit` clean; `containmentAndEmitter.test.ts`, `analyzer.test.ts`, `lightDesugar.test.ts`,
+  `instancedContainment.test.ts`, `compiler.test.ts`, geometry/material contracts, and all 552
+  updated snapshots pass.
+- All 828 generated shaders across 231 witness + demo scenes compile and link cleanly in real
+  WebGL2 (ANGLE Metal), with numeric witness checks passing on `eta`, `shadow-aim-march`, and
+  `shadow-aim-fog`.
+
 ## 2026-10-01 — GRIN programs no longer offset every ray by 0.001
 
 [Plan](docs/claude-grin-spawn-floor-plan.md), reviewed by a fresh agent before code.

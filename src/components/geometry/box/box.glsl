@@ -19,8 +19,7 @@ float box_sdf(vec3 p, Box b) {
 // self-intersection escape is OWNED by ray_spawn's provenance offset (hit.eps —
 // impl-plan-epsilon-discipline); a floor here deleted real shallow hits (the measured
 // slab-albedo J2 leak — this box IS that witness's geometry).
-bool box_intersect(Ray ray, Box b, out float t) {
-    vec3 inv = 1.0 / ray.direction;
+bool box_intersect_inv(Ray ray, vec3 inv, Box b, out float t) {
     vec3 t0 = (b.center - b.halfSize - ray.origin) * inv;
     vec3 t1 = (b.center + b.halfSize - ray.origin) * inv;
     vec3 tsm = min(t0, t1), tbg = max(t0, t1);
@@ -29,6 +28,10 @@ bool box_intersect(Ray ray, Box b, out float t) {
     if (tf < tn) return false;
     t = (tn < 0.0) ? tf : tn;
     return t > 0.0;
+}
+
+bool box_intersect(Ray ray, Box b, out float t) {
+    return box_intersect_inv(ray, 1.0 / ray.direction, b, t);
 }
 
 // Outward surface normal at p (a point on/near the surface): the dominant axis of the

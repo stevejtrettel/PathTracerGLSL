@@ -72,14 +72,15 @@ describe('lights door: a registry-only kind addition works end to end', () => {
     });
 
     for (const strategy of strategies) {
-        it(`compiles + glslang-links under ${strategy.id} (backing lambert + kind symbols present)`, () => {
+        it(`compiles + glslang-links under ${strategy.id} (backing emitter + kind symbols present)`, () => {
             const renderer = new Compiler().compile(scene, strategy);
             const main = [...renderer.shaders.entries()].find(([id]) => id.endsWith('-main'));
             expect(main).toBeDefined();
             const frag = main![1].fragment;
-            // The desugared backing material must pull lambert into the program even
-            // though no authored material uses it and the kind is not quad/sphere.
-            expect(frag).toContain('lambert_emission');
+            // The desugared backing material must pull emitter into the program even
+            // though no authored material uses it and the kind is not quad/sphere:
+            // emitter termination (`if (mat == k) break;`) and emission scoring are live.
+            expect(frag).toMatch(/if \(mat == \d+\) break;/);
             expect(frag).toContain('doortest_light_sample');
             if (strategy.id === 'door-mis') expect(frag).toContain('doortest_light_pdf');
             for (const [shaderId, prog] of renderer.shaders) {

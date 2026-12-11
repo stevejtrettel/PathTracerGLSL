@@ -13,15 +13,12 @@ void kernel_score_miss(inout PathState s) {
     s.radiance += s.throughput * combiner_w_env(s) * environment_radiance(s.ray.direction, s.ray.wl);
 }
 
-void kernel_score_emitter_hit(inout PathState s, Hit hit, int mat, Direction wo, MaterialProperties props) {
+void kernel_score_emitter_hit(inout PathState s, Hit hit, Direction wo) {
     // Deferred scoring: emission keys on region_to (§6.2 — you receive emission from
     // the region ahead, NOT the owner; they differ at exits).
     int mat_emit = material_of(hit.region_to);
     if (!material_is_emissive(mat_emit)) return;
-    // No ternary: ANGLE rejects '?:' on struct operands (ESSL restriction).
-    MaterialProperties eprops = props;
-    if (mat_emit != mat) eprops = scene_material_properties(mat_emit, hit.p, hit.uv, hit.element, hit.wl);
-    s.radiance += s.throughput * combiner_w_emitter(s, hit) * interaction_surface_emission(mat_emit, wo, hit, eprops);
+    s.radiance += s.throughput * combiner_w_emitter(s, hit) * interaction_surface_emission(mat_emit, wo, hit);
 }
 
 bool kernel_sample_continuation(inout PathState s, Hit hit, int mat, Direction wo, MaterialProperties props, out InteractionSample bs) {

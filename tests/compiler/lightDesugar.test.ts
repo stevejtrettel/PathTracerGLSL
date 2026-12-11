@@ -45,7 +45,7 @@ describe('explicit-light desugar (§6.2)', () => {
         expect(p.lights.map((l) => l.kind)).toEqual(['point', 'quad', 'sphere']);
     });
 
-    it('desugars quad/sphere lights to __light_n regions with black albedo and Le = color·intensity', () => {
+    it('desugars quad/sphere lights to __light_n emitter regions with Le = color·intensity', () => {
         const scene = baseScene();
         scene.lights = [
             { kind: 'quad', corner: [0, 4, 0], edge1: [1, 0, 0], edge2: [0, 0, 1], emission: [5, 2.5, 1.25] },
@@ -53,8 +53,7 @@ describe('explicit-light desugar (§6.2)', () => {
         const p = runPlan(scene);
         const emitter = p.materials.find((m) => m.name.startsWith('__light_'));
         expect(emitter).toBeDefined();
-        expect(emitter!.model).toBe('lambert');
-        expect(emitter!.values.albedo).toEqual([0, 0, 0]);
+        expect(emitter!.model).toBe('emitter');
         // Le shared EXACTLY between emission table and sampler (the invariant comment)
         expect(emitter!.values.emission).toEqual([5, 2.5, 1.25]);
         const light = p.lights[0];

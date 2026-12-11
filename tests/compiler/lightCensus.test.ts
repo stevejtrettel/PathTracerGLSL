@@ -291,7 +291,7 @@ describe('measurement.maxBounces', () => {
         expect(main).toContain('for (int bounce = 0; bounce <= 3; bounce++)');
         const walk = main.slice(main.indexOf('Radiance transport_trace(Ray ray) {'));
         // The budget break sits between scoring emission and the NEE call.
-        const emit = walk.indexOf('kernel_score_emitter_hit(');
+        const emit = Math.max(walk.indexOf('kernel_score_emitter_hit('), walk.indexOf('s.radiance +='));
         const stop = walk.indexOf('if (bounce == 3) break;');
         const nee = walk.indexOf('light_sample_direct(');
         expect(emit).toBeGreaterThan(0);

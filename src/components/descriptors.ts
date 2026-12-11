@@ -143,6 +143,9 @@ export interface MaterialModelDescriptor {
         /** May emit — eligibility for the emission gate + light registry (§6.2);
          *  whether a given MATERIAL emits stays a per-value analysis. */
         emissive: boolean;
+        /** Pure absorber / pure emitter: after scoring emission on hit, the path
+         *  terminates immediately (transport skips NEE and BSDF continuation). Default false. */
+        terminatesOnHit?: boolean;
         /** Reads Hit.uv (procedural charts — checker/expression, fable-imagery P1). A shape
          *  carrying such a material keeps its LOCAL frame when placed with rotation (P1b),
          *  so the chart tracks the shape instead of an axis-aligned world map. Default false. */

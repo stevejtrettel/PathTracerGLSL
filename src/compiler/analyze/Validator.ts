@@ -299,7 +299,7 @@ export function validate(
         if (mat.model === 'none' || MATERIAL_MODELS[mat.model] !== undefined) continue;
         if (mat.model === 'emissive') {
             bag.error('invalid-setting',
-                `Material '${name}': model 'emissive' is not a model — use emission on a surface model (e.g. lambert with albedo 0), or model 'none' with a medium block for a pure volume region`)
+                `Material '${name}': model 'emissive' is not a model — use model 'emitter' for a pure light surface, emission on a surface model (e.g. lambert), or model 'none' with a medium block for a pure volume region`)
                 .add();
         } else {
             bag.error('invalid-setting',

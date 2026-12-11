@@ -41,6 +41,7 @@ function insideBound(boundType: string, boundValues: PrimitiveValues, p: number[
  *  bound's own y-offset (bottle/knob) and non-cubic extents. */
 const SAMPLES: Record<string, PrimitiveValues> = {
     sphere: { center: [0.4, -0.2, 0.7], radius: 0.9 },
+    halfspace: { normal: [0, 1, 0], offset: 0 },
     box: { center: [-0.3, 0.5, 0.2], halfSize: [0.8, 0.35, 1.1] },
     cylinder: { center: [0.25, -0.4, -0.6], radius: 0.55, halfHeight: 0.9 },
     // The cross-type bounds (impl-plan-sdf-as-shape §2.2) — the cases this gate was
@@ -144,8 +145,8 @@ describe('march bounds contain their shapes', () => {
         });
     }
 
-    it('an unbounded shape says so explicitly (plane is the standing instance)', () => {
-        expect(PRIMITIVES.plane.marchBound).toBe('unbounded');
+    it('an unbounded shape says so explicitly (halfspace is the standing instance)', () => {
+        expect(PRIMITIVES.halfspace.marchBound).toBe('unbounded');
     });
 });
 

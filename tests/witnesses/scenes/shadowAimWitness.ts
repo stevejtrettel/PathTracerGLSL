@@ -80,7 +80,7 @@ export const shadowAimMarch: SceneDescription = {
     name: 'Shadow-ray aim: marched floor under a disk light',
     ambientSpace: { type: 'euclidean' },
     objects: [
-        { type: 'plane', parameters: { normal: [0, 1, 0], offset: 0 }, material: 'floor', backend: 'sdf', name: 'floor' },
+        { type: 'halfspace', parameters: { normal: [0, 1, 0], offset: 0 }, material: 'floor', backend: 'sdf', name: 'floor' },
     ],
     materials: { floor: floorMaterial },
     lights: [{ kind: 'disk', position: [0, AIM_H, 0], radius: AIM_R, normal: down, emission: AIM_LE }],

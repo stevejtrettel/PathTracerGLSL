@@ -66,8 +66,10 @@ describe('blackbody renderer bindings', () => {
         expect(bindings).toHaveLength(1);
         expect(bindings[0].parameters).toEqual(['lamp.kelvin']);
         const source = [...renderer.shaders.values()].find(s => s.fragment.includes('transport_trace'))!.fragment;
-        expect(source).toContain('(4.0 * ');
-        expect(source).toContain('(1.0 * ');
+        expect(source).toContain('4.0 * blackbody_emission(');
+        // Unit scale folds `1.0 * blackbody_emission(...)` to bare `blackbody_emission(...)` while sharing the same uniform.
+        const calls = source.match(/blackbody_emission\(u_lamp_kelvin_blackbody/g) ?? [];
+        expect(calls.length).toBeGreaterThanOrEqual(2);
     });
     it('shares temperature without merging intensity: rgb (one stand-in per brightness, both on the slider)', () => {
         const renderer = compiler.compile(sharedTemperature(), strategy('rgb', 'power'));

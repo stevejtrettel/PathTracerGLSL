@@ -1,3 +1,8 @@
+// Per-pixel cache populated once in wavelengths_sample() — wl.lambda never changes along a path.
+vec4 g_spectral_curves[4];
+vec4 g_spectral_d65;
+int  g_spectral_lane = -1;
+
 // Row zero stores linearly interpolated CIE XYZ and luminance-normalized D65.
 vec4 spectral_curves(float lambda) {
     float x = (lambda - 360.0) / 5.0;
@@ -35,14 +40,26 @@ vec3 spectral_coefficients(vec3 rgb) {
     return mix(a, b, fz);
 }
 
-Spectrum spectral_bounded(vec3 rgb, Wavelengths wl) {
-    // Exact grey includes black and white, without infinite inverse-sigmoid coefficients.
-    if (rgb.x == rgb.y && rgb.y == rgb.z) return Spectrum(rgb.x);
-    vec3 c = spectral_coefficients(rgb);
+Spectrum spectral_eval_poly(vec3 c, Wavelengths wl) {
     vec4 t = (wl.lambda - 360.0) / 470.0;
     vec4 p = (c.x * t + c.y) * t + c.z;
     // Enforce the sigmoid's mathematical range after floating-point evaluation.
     return clamp(0.5 + 0.5 * p / sqrt(1.0 + p * p), 0.0, 1.0);
+}
+
+// Trilinear interpolation at compile-time-precomputed cell coordinates (skips binary search + zNodes).
+Spectrum spectral_eval_cell(int channel, int ix, int iy, int lo, float fx, float fy, float fz, Wavelengths wl) {
+    vec3 a = mix(mix(spectral_node(channel, ix, iy, lo), spectral_node(channel, ix + 1, iy, lo), fx),
+                 mix(spectral_node(channel, ix, iy + 1, lo), spectral_node(channel, ix + 1, iy + 1, lo), fx), fy);
+    vec3 b = mix(mix(spectral_node(channel, ix, iy, lo + 1), spectral_node(channel, ix + 1, iy, lo + 1), fx),
+                 mix(spectral_node(channel, ix, iy + 1, lo + 1), spectral_node(channel, ix + 1, iy + 1, lo + 1), fx), fy);
+    return spectral_eval_poly(mix(a, b, fz), wl);
+}
+
+Spectrum spectral_bounded(vec3 rgb, Wavelengths wl) {
+    // Exact grey includes black and white, without infinite inverse-sigmoid coefficients.
+    if (rgb.x == rgb.y && rgb.y == rgb.z) return Spectrum(rgb.x);
+    return spectral_eval_poly(spectral_coefficients(rgb), wl);
 }
 
 Spectrum color_lift_reflectance(vec3 rgb, Wavelengths wl) {
@@ -54,7 +71,5 @@ Spectrum color_lift_coefficient(vec3 rgb, Wavelengths wl) {
     return scale * spectral_bounded(rgb / scale, wl);
 }
 Spectrum color_lift_emission(vec3 rgb, Wavelengths wl) {
-    vec4 d65;
-    for (int i = 0; i < 4; ++i) d65[i] = spectral_curves(wl.lambda[i]).w;
-    return color_lift_coefficient(rgb, wl) * d65;
+    return color_lift_coefficient(rgb, wl) * g_spectral_d65;
 }

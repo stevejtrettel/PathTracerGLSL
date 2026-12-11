@@ -2,7 +2,7 @@
 
 import { emissionMayBeNonzero } from '../../components/color/values.js';
 import type { SceneDescription } from '../types.js';
-import { isEmissiveMedium, mediumMayScatter } from '../types.js';
+import { isEmissiveMedium, isInstancedObject, mediumMayScatter } from '../types.js';
 import type { SceneFeatures } from './types.js';
 import { samplableEmitterObjects } from '../plan/dataTenants.js';
 
@@ -19,8 +19,13 @@ export function analyze(scene: SceneDescription): SceneFeatures {
     let hasEmissiveMedia = false;
     let hasNullInterfaces = false;
 
-    for (const mat of Object.values(scene.materials)) {
-        if (mat.model === 'none') hasNullInterfaces = true;
+    const surfaceMaterials = new Set<string>();
+    for (const obj of scene.objects) {
+        surfaceMaterials.add(isInstancedObject(obj) ? obj.prototype.material : obj.material);
+    }
+
+    for (const [name, mat] of Object.entries(scene.materials)) {
+        if (mat.model === 'none' && surfaceMaterials.has(name)) hasNullInterfaces = true;
 
         if (mat.medium !== undefined) {
             hasMedia = true;

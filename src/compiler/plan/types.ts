@@ -146,9 +146,13 @@ export interface MediaDesc {
      *  MediumProperties `ior` field, the GRIN arm in medium_sample, the grin.glsl walker,
      *  and the walk's `deflected` branch exist. Exact-linkage — off ⇒ zero GRIN surface. */
     deflecting: boolean;
-    /** Media AND NEE: the spectral segment walker (shadow_media) replaces the boolean
-     *  fast path (shadow_opaque) behind the §6.3 contract. */
+    /** Media AND NEE: shadow rays apply volumetric transmittance behind the §6.3 contract. */
     shadowWalker: boolean;
+    /** Uniform ambient medium with no bounded volume interiors, no null interfaces, and no
+     *  GRIN deflection: shadow rays collapse to `scene_intersect_any` + a single
+     *  `medium_transmittance(ambientMedium, shadow_ray, dist)` call (no segment walker loop,
+     *  no `scene_region_at`, no `is_null_interface`). */
+    uniformAmbientShadow: boolean;
     /** Distinct volume scattering models present (registry order), for the MediumProperties
      *  field union + the generated interaction_medium_* dispatch. Empty if no scattering. */
     models: string[];
@@ -206,6 +210,14 @@ export interface IntersectionDesc {
     /** Any leaf has a live ({param}-driven) placement (fable-transforms §6) —
      *  gates glsl/core/placement.glsl and the rigid-frame query tiers. */
     drivenPlacement: boolean;
+    /** Containment regime derived from volume-claiming objects (transmissive or medium):
+     *  'none' = zero volumes; 'disjoint' = provably non-overlapping volumes (surface hits
+     *  classify region_from/to from face orientation without probing scene_region_at);
+     *  'nested' = overlapping/driven/instanced volumes (probes scene_region_at over volumes). */
+    containment: 'none' | 'disjoint' | 'nested';
+    /** Whether scene_region_at(p) is emitted and linked (nested containment, bounded-medium
+     *  camera/shadow probe, or GRIN exit test). */
+    sceneRegionAt: boolean;
 }
 
 export interface MaterialsDesc {
@@ -230,6 +242,10 @@ export interface MaterialsDesc {
      *  a program with no such material carries neither. The light tree's
      *  below-horizon cull is licensed by exactly this being false at a receiver. */
     twoSidedShading: boolean;
+    /** Some present material terminates paths immediately after scoring emission (e.g.
+     *  model 'emitter'). Gates the generated `material_terminates` predicate and early
+     *  break in transport before NEE and continuation sampling. */
+    terminatesOnHit: boolean;
     /** Some present material reads Hit.uv (checker/expression — fable-imagery P1). Gates
      *  emission of the REAL per-primitive uv charts: when false (the common case — no scene
      *  material reads uv), every hit-fill keeps the cheap planar placeholder, so a scene

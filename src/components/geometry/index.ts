@@ -31,6 +31,7 @@ import { formatFloat, formatVec3 } from '../glsl-format.js';
 import type { AABB } from '../accel/bvh/bvh.js';
 import { sphereDescriptor } from './sphere/sphere.js';
 import { planeDescriptor } from './plane/plane.js';
+import { halfspaceDescriptor } from './halfspace/halfspace.js';
 import { boxDescriptor } from './box/box.js';
 import { quadDescriptor } from './quad/quad.js';
 import { cylinderDescriptor } from './cylinder/cylinder.js';
@@ -50,6 +51,7 @@ export { unitVec3 } from './disk/disk.js';
 export const PRIMITIVES: Record<string, PrimitiveDescriptor> = {
     sphere: sphereDescriptor,
     plane: planeDescriptor,
+    halfspace: halfspaceDescriptor,
     box: boxDescriptor,
     quad: quadDescriptor,
     cylinder: cylinderDescriptor,

@@ -9,6 +9,7 @@
 import type { IndexProperty } from '../../types.js';
 import type { RenderPlan, PlannedPrimitiveObject, PlannedMesh, PlannedInstanceBatch, PlannedMaterial, PlannedSceneTable, DrivenPlacement, PlannedPlacement } from '../../plan/types.js';
 import { isDrivenPlacement } from '../../plan/types.js';
+import { materialClaimsVolume, volumeRegionIdsOf, type ContainmentRegime } from '../../plan/containment.js';
 import { emptyContribution, type FeatureContribution, type PlannedTexture } from './types.js';
 import type { ShaderBlock } from '../ShaderIR.js';
 import { formatFloat, formatMat3, formatVec3, formatVec4 } from '../../../components/glsl-format.js';
@@ -41,7 +42,7 @@ import cwbvhWalkGLSL from '../../../components/accel/cwbvh/cwbvh.glsl?raw';
 import { CWBVH_STACK_DEPTH } from '../../../components/accel/cwbvh/cwbvh.js';
 import { NODESQ_EXTERN, NODESQ_UNIFORM } from '../../../components/data/channels.js';
 import meshGLSL from '../../../components/intersection/mesh/mesh.glsl?raw';
-import { MESH_TRAVERSALS, INSTANCE_ACCELS, ANALYTIC_RECORD_TEXELS, LEAF_ANALYTIC, LEAF_MESH, LEAF_SDF } from '../../../components/intersection/index.js';
+import { MESH_TRAVERSALS, INSTANCE_ACCELS, ANALYTIC_RECORD_TEXELS, LEAF_ANALYTIC, LEAF_MESH, LEAF_BATCH, LEAF_SDF } from '../../../components/intersection/index.js';
 import { generateRecordReader, sdfTailTexel } from '../records.js';
 import { DATA_TEX_WIDTH } from '../../../components/data/pack.js';
 import { BVH_STACK_DEPTH, BVH_TFAR_PAD, bvhWalkLines, bvhPointWalkLines } from '../../../components/accel/bvh/bvh.js';
@@ -222,6 +223,8 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     // not a scene-wide backend. Under table dispatch this covers the RESIDUAL subset
     // only (driven / unbounded / frame-retained); tabled objects are reached through
     // the scene-TLAS leaf switch instead.
+    const { containment, sceneRegionAt } = plan.program.intersection;
+    const volumeRegions = volumeRegionIdsOf(plan.objects, plan.meshes, plan.instanceBatches, plan.materials);
     const residual = tableMode ? plan.objects.filter((o) => o.tabled !== true) : plan.objects;
     const tabledSdf: SdfLeafArm[] = tableMode && table !== undefined && plan.sceneTable !== undefined
         ? plan.sceneTable.sdfRecords.map((s, i) => ({
@@ -229,16 +232,23 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
             rbase: plan.sceneTable!.slot.analyticBase + (plan.sceneTable!.analyticCount + i) * ANALYTIC_RECORD_TEXELS,
         }))
         : [];
-    // Per-object signed fields for MARCHED objects — the containment query's targets
-    // (scene_region_at), not an intersect path: point-in-object for a marched shape has
-    // no closed form to fall back on. Tabled owners read theirs from the record (the
-    // prototypes here, definitions with the table).
-    const marchedResidual = residual.filter((o) => o.intersect === 'march');
-    if (marchedResidual.length > 0 || tabledSdf.length > 0) {
-        blocks.push({ origin: 'generated:sdf-fields', source: generateSdfFields(marchedResidual, tabledSdf, ids) });
+    // Per-object signed fields for MARCHED volume objects — the containment query's targets
+    // (scene_region_at). Omitted when scene_region_at is not linked or no marched object
+    // claims a volume interior.
+    const marchedResidualVolume = sceneRegionAt && containment !== 'none'
+        ? residual.filter((o) => o.intersect === 'march' && volumeRegions.has(o.index))
+        : [];
+    const tabledSdfVolume = sceneRegionAt && containment !== 'none'
+        ? tabledSdf.filter((s) => volumeRegions.has(s.region))
+        : [];
+    if (marchedResidualVolume.length > 0 || tabledSdfVolume.length > 0) {
+        blocks.push({ origin: 'generated:sdf-fields', source: generateSdfFields(marchedResidualVolume, tabledSdfVolume, ids) });
     }
     if (residual.length > 0) {
-        blocks.push({ origin: 'generated:primitive-dispatch', source: generatePrimitiveDispatch(residual, anyQuery, ids, chartUv) });
+        const emitterRegions = new Set<number>(
+            plan.lights.map((l) => l.regionId).filter((r): r is number => r !== undefined),
+        );
+        blocks.push({ origin: 'generated:primitive-dispatch', source: generatePrimitiveDispatch(residual, anyQuery, ids, chartUv, emitterRegions) });
     }
 
     // The rail's addressing (glsl/core/data_texture.glsl: data_texel1d at DATA_TEX_WIDTH)
@@ -267,18 +277,22 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
         blocks.push({ origin: 'components/intersection/mesh/mesh.glsl', source: meshGLSL });
     }
 
-    // Rail v2 channel declarations (fable-data-rail §3) — role-shaped, tenant-count-free.
-    // The vertex-ish quartet declares together whenever triangle geometry exists (the
-    // leaf's fixed sampler signature — the v0 "all four present" pin). The nodes channel
-    // is exact-linkage gated: bvh traversal, containment queries, mesh prototypes (always
-    // BLAS-walked), or a live TLAS. The records channel serves the instance reads.
+    // Rail v2 channel declarations: declare only the channels this program actually reads.
+    // u_data_normals is emitted iff some mesh/mesh-prototype uses smooth normals;
+    // u_data_uvs is emitted iff some scene material reads Hit.uv.
     if (needMeshLeaf) {
         textures.push(
             { name: 'u_data_vertices', source: 'extern:data_vertices' },
             { name: 'u_data_indices', source: 'extern:data_indices' },
-            { name: 'u_data_normals', source: 'extern:data_normals' },
-            { name: 'u_data_uvs', source: 'extern:data_uvs' },
         );
+        const needMeshNormals = plan.meshes.some((m) => m.smooth)
+            || plan.instanceBatches.some((b) => b.prototype.backend === 'mesh' && b.prototype.smooth);
+        if (needMeshNormals) {
+            textures.push({ name: 'u_data_normals', source: 'extern:data_normals' });
+        }
+        if (chartUv) {
+            textures.push({ name: 'u_data_uvs', source: 'extern:data_uvs' });
+        }
     }
     const meshEngine = MESH_TRAVERSALS[plan.program.intersection.meshTraversal];
     const instAccel = INSTANCE_ACCELS[plan.program.intersection.instanceAccel];
@@ -294,7 +308,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
         ? plan.meshes.filter((m) => !table!.tabledMeshOrdinals.includes(m.ordinal))
         : plan.meshes;
     if (hasMesh) {
-        blocks.push({ origin: 'generated:mesh-dispatch', source: generateMeshDispatch(plan.meshes, anyQuery, plan.program.intersection.meshTraversal, ids, residualMeshes) });
+        blocks.push({ origin: 'generated:mesh-dispatch', source: generateMeshDispatch(plan.meshes, anyQuery, plan.program.intersection.meshTraversal, ids, residualMeshes, chartUv) });
     }
 
     // Instanced batches (impl-plan-instancing): one prototype × N placements = the driven wrapper
@@ -307,7 +321,8 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     // The scene table (fable-object-tables): record readers + leaf dispatch + the scene
     // TLAS walk. Emitted AFTER the mesh/batch wrappers it dispatches into.
     if (tableMode) {
-        blocks.push({ origin: 'generated:scene-table', source: generateSceneTable(table!, plan, ids, anyQuery) });
+        const tabledSdfVolumeTypes = new Set(tabledSdfVolume.map((s) => s.type));
+        blocks.push({ origin: 'generated:scene-table', source: generateSceneTable(table!, plan, ids, anyQuery, tabledSdfVolumeTypes) });
     }
 
     // region → material table spans EVERY geometry class (regions are globally unique).
@@ -345,25 +360,31 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
             `bool surface_uses_dispersion(int mat, int from, int to) { return (${consumers}) && (${adjacent}); }` });
     }
 
-    // Point classification (§2.7 innermost-wins) — consumed by the dispatcher's §4.2 step.
-    blocks.push({ origin: 'generated:scene-region-at', source: generateSceneRegionAt(plan.objects, plan.meshes, plan.instanceBatches, plan.program.intersection.instanceAccel, ids, table) });
+    // Point classification (§2.7 innermost-wins) — emitted only when linked by nested
+    // containment, bounded-medium camera/shadow probes, or GRIN exit tests. Tests ONLY
+    // volume-claiming regions (never thin sheets or opaque medium-free solids).
+    if (sceneRegionAt) {
+        blocks.push({
+            origin: 'generated:scene-region-at',
+            source: generateSceneRegionAt(
+                plan.objects, plan.meshes, plan.instanceBatches, plan.materials,
+                plan.program.intersection.instanceAccel, ids, containment, volumeRegions, table,
+            ),
+        });
+    }
 
     // The top-level dispatcher, combining only the classes present (declared after all).
-    // Zero-thickness regions (descriptor `thin` fact): they never claim containment, so
-    // the dispatcher's owner-covers-own-side shortcut is invalid for them (audit H2). Meshes
-    // are thin-like in v0 (surface-only, excluded from scene_region_at — impl-plan-meshes §3),
-    // so their regions join the thin set: a back-face mesh hit probes the entering side.
-    const thinRegions = [
-        ...plan.objects.filter((o) => primitive(o.type).thin).map((o) => o.index),
-        // Open meshes are thin; CLOSED meshes have a proven interior (fable-mesh-containment)
-        // and claim containment in scene_region_at instead.
-        ...plan.meshes.filter((m) => !m.closed).map((m) => m.index),
-        // Instanced batches are surface-only UNLESS they claim an interior
-        // (impl-plan-instanced-containment): a glass/medium batch answers
-        // scene_region_at through its containment arm, exactly as a closed mesh does,
-        // and leaves the thin set by the same fact-flip.
-        ...plan.instanceBatches.filter((b) => b.hasInterior !== true).map((b) => b.index),
+    // Regions outside `volumeRegions` never claim containment in scene_region_at: under
+    // 'nested' containment, a back-face hit on any non-volume region probes the entering
+    // (-n) side instead of fabricating region_from = owner; under 'disjoint', only volume
+    // regions exit to region_from = owner.
+    const allRegionIds = [
+        ...plan.objects.map((o) => o.index),
+        ...plan.meshes.map((m) => m.index),
+        ...plan.instanceBatches.map((b) => b.index),
     ];
+    const nonVolumeRegions = allRegionIds.filter((r) => !volumeRegions.has(r));
+    const volumeRegionList = allRegionIds.filter((r) => volumeRegions.has(r));
     blocks.push({
         origin: 'generated:scene-intersect',
         source: generateSceneIntersect({
@@ -373,13 +394,13 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
             mesh: hasMesh && residualMeshes.length > 0,
             instanced: hasInstanced && !tableMode,
             table: tableMode,
-        }, thinRegions, anyQuery),
+        }, containment, nonVolumeRegions, volumeRegionList, anyQuery),
     });
 
     // T4 seams: the geometry/region contract surface (§2.3 tables + the trace-loop queries).
     const provides = [
         { name: 'scene_intersect', signature: 'bool scene_intersect(Ray ray, out Hit hit)' },
-        { name: 'scene_region_at', signature: 'int scene_region_at(vec3 p)' },
+        ...(sceneRegionAt ? [{ name: 'scene_region_at', signature: 'int scene_region_at(vec3 p)' }] : []),
         { name: 'material_of', signature: 'int material_of(int region)' },
     ];
     if (anyQuery) {
@@ -392,11 +413,9 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     if (dispersion !== null && dispersion.regions.length > 0)
         provides.push({ name: 'surface_uses_dispersion', signature: 'bool surface_uses_dispersion(int mat, int from, int to)' });
 
-    // Self-require: the generated scene_intersect classifies its boundary through
-    // scene_region_at (§4.2) — honest linkage for the seam-unused check. The placement
-    // helpers follow the same pattern: provided by the included core file, consumed by
-    // the generated wrappers/arms of this same feature.
-    const requires = ['scene_region_at'];
+    // Self-require: scene_intersect probes scene_region_at only under 'nested' containment
+    // (honest linkage for the seam-unused check). The placement helpers follow the same pattern.
+    const requires: string[] = containment === 'nested' ? ['scene_region_at'] : [];
     if (needDataRail) {
         // The rail's addressing: provided by the included glsl/core/data_texture.glsl,
         // consumed by this feature's generated walks AND (cross-feature) by the materials
@@ -541,7 +560,7 @@ function generateSdfFields(objects: PlannedPrimitiveObject[], tabled: SdfLeafArm
  *  call and the bound restriction (impl-plan-sdf-as-shape §1). `bound` is null for the
  *  nearest-hit dispatch (the running nearest, hit.t, is the far limit) or the occlusion
  *  distance expression for the any-query, whose acceptance is strictly before it. */
-function sdfObjectArm(obj: PlannedPrimitiveObject, ids: Map<number, string>, chartUv: boolean, bound: string | null): string[] {
+function sdfObjectArm(obj: PlannedPrimitiveObject, ids: Map<number, string>, chartUv: boolean, bound: string | null, resetDeferred = false): string[] {
     const d = primitive(obj.type);
     const pl = emitSdfPlacement(obj.placement);
     const far = bound ?? 'hit.t';
@@ -564,6 +583,7 @@ function sdfObjectArm(obj: PlannedPrimitiveObject, ids: Map<number, string>, cha
         if (bound !== null) return [`if (${call} && t < ${far}) return true;`];
         return [
             `if (${call} && t < hit.t) {`,
+            ...(resetDeferred ? ['    best_idx = -1;'] : []),
             ...primitiveHitFill('    ', {
                 nWorld: pl.nWorld(`${d.type}_sdf_normal(${lp}, ${ref})`),
                 region: obj.index,
@@ -733,21 +753,122 @@ function placementRefs(p: PlannedPlacement): { q: string; ts: string } {
 // Nearest-hit over the analytic objects, and a first-blocker any-hit. p and the shading frame
 // come from ambient_geodesic/ambient_frame so they agree with the SDF path (cross-method match).
 
-/** One CLOSED-FORM object's arm — unchanged in body from the pre-merge analytic
- *  dispatch (impl-plan-sdf-as-shape T5: the merge moves arms between functions, it does
- *  not rewrite them). `bound` is null for nearest-hit or the occlusion distance. */
-function analyticObjectArm(obj: PlannedPrimitiveObject, ids: Map<number, string>, chartUv: boolean, bound: string | null): string[] {
+/** Detect an axis-aligned unit normal (±X, ±Y, ±Z) on a constant-placed plane or halfspace. */
+function axisAlignedPlane(obj: PlannedPrimitiveObject): { axis: 'x' | 'y' | 'z'; sign: 1 | -1; offset: number } | null {
+    if ((obj.type !== 'plane' && obj.type !== 'halfspace') || obj.placement !== undefined) return null;
+    const n = obj.parameters.normal as number[];
+    const offset = (obj.parameters.offset as number | undefined) ?? 0;
+    const axes: Array<'x' | 'y' | 'z'> = ['x', 'y', 'z'];
+    for (let i = 0; i < 3; i++) {
+        if (Math.abs(Math.abs(n[i]) - 1) < 1e-6 && Math.abs(n[(i + 1) % 3]) < 1e-6 && Math.abs(n[(i + 2) % 3]) < 1e-6) {
+            return { axis: axes[i], sign: n[i] > 0 ? 1 : -1, offset };
+        }
+    }
+    return null;
+}
+
+/** Distance formula for an axis-aligned plane/halfspace dot(p, ±e_a) + offset = 0. */
+function axisPlaneTExpr(ap: { axis: 'x' | 'y' | 'z'; sign: 1 | -1; offset: number }, useInvDir: boolean): string {
+    const o = `ray.origin.${ap.axis}`;
+    const mul = useInvDir ? `* inv_dir.${ap.axis}` : `/ ray.direction.${ap.axis}`;
+    if (ap.offset === 0) return `-${o} ${mul}`;
+    return ap.sign > 0
+        ? `-(${o} + ${formatFloat(ap.offset)}) ${mul}`
+        : `(${formatFloat(ap.offset)} - ${o}) ${mul}`;
+}
+
+interface AxisAlignedQuadInfo {
+    axis: 'x' | 'y' | 'z';
+    coord: number;
+    uAxis: 'x' | 'y' | 'z';
+    uMin: number;
+    uMax: number;
+    vAxis: 'x' | 'y' | 'z';
+    vMin: number;
+    vMax: number;
+    normal: [number, number, number];
+}
+
+/** Detect a constant-placed quad whose edges lie along two distinct coordinate axes. */
+function axisAlignedQuad(obj: PlannedPrimitiveObject): AxisAlignedQuadInfo | null {
+    if (obj.type !== 'quad' || obj.placement !== undefined) return null;
+    const c = obj.parameters.corner as number[] | undefined;
+    const e1 = obj.parameters.edge1 as number[] | undefined;
+    const e2 = obj.parameters.edge2 as number[] | undefined;
+    if (!Array.isArray(c) || !Array.isArray(e1) || !Array.isArray(e2)) return null;
+    const singleAxis = (v: number[]): number => {
+        let found = -1;
+        for (let i = 0; i < 3; i++) {
+            if (Math.abs(v[i]) > 1e-8) {
+                if (found >= 0) return -1;
+                found = i;
+            }
+        }
+        return found;
+    };
+    const uIdx = singleAxis(e1);
+    const vIdx = singleAxis(e2);
+    if (uIdx < 0 || vIdx < 0 || uIdx === vIdx) return null;
+    const nIdx = 3 - uIdx - vIdx;
+    const axes: Array<'x' | 'y' | 'z'> = ['x', 'y', 'z'];
+    const cx = e1[1] * e2[2] - e1[2] * e2[1];
+    const cy = e1[2] * e2[0] - e1[0] * e2[2];
+    const cz = e1[0] * e2[1] - e1[1] * e2[0];
+    const len = Math.hypot(cx, cy, cz);
+    if (len < 1e-8) return null;
+    return {
+        axis: axes[nIdx],
+        coord: c[nIdx],
+        uAxis: axes[uIdx],
+        uMin: Math.min(c[uIdx], c[uIdx] + e1[uIdx]),
+        uMax: Math.max(c[uIdx], c[uIdx] + e1[uIdx]),
+        vAxis: axes[vIdx],
+        vMin: Math.min(c[vIdx], c[vIdx] + e2[vIdx]),
+        vMax: Math.max(c[vIdx], c[vIdx] + e2[vIdx]),
+        normal: [cx / len, cy / len, cz / len],
+    };
+}
+
+function axisQuadTExpr(aq: AxisAlignedQuadInfo, useInvDir: boolean): string {
+    const o = `ray.origin.${aq.axis}`;
+    const mul = useInvDir ? `* inv_dir.${aq.axis}` : `/ ray.direction.${aq.axis}`;
+    return aq.coord === 0 ? `-${o} ${mul}` : `(${formatFloat(aq.coord)} - ${o}) ${mul}`;
+}
+
+/** Shape expression for a constant-placed primitive: hoisted const name or inline ctor. */
+function constantShapeExpr(obj: PlannedPrimitiveObject, ids: Map<number, string>): string {
+    return hoistedShapeName(obj, ids) ?? emitCtor(primitive(obj.type), obj.parameters);
+}
+
+/** Constant outward normal of a constant-placed primitive that needs no UV chart call. */
+function constantDeferredNormal(obj: PlannedPrimitiveObject, chartUv: boolean): number[] | null {
+    const d = primitive(obj.type);
+    if (d.uvChart && chartUv) return null;
+    if (obj.type === 'plane' || obj.type === 'halfspace' || obj.type === 'disk') {
+        const n = obj.parameters.normal as number[] | undefined;
+        if (Array.isArray(n) && n.length === 3) return n;
+    }
+    const aq = axisAlignedQuad(obj);
+    if (aq !== null) return aq.normal;
+    return null;
+}
+
+/** One CLOSED-FORM object's arm. Constant-placed objects in nearest-hit mode defer normal/
+ *  frame/uv/eps shading until the single closest hit is known (hybrid deferred hit shading);
+ *  placed objects commit immediately and clear `best_idx`. */
+function analyticObjectArm(
+    obj: PlannedPrimitiveObject,
+    ids: Map<number, string>,
+    chartUv: boolean,
+    bound: string | null,
+    useDeferred = false,
+    useInvDir = true,
+    trackBestN = false,
+): string[] {
     const d = primitive(obj.type);
     const sn = structName(d);
     const lines: string[] = [];
     if (obj.placement !== undefined) {
-        // Placed arm — DRIVEN (§6.1) or a CONSTANT placement retained for a patterned
-        // shape (fable-imagery P1b): conjugate into the RIGID frame once, so hit-finding
-        // AND the uv chart both run in the shape's own frame. The struct's length-like
-        // fields absorb s in-shader, so t is a WORLD value — comparable on hit.t unchanged,
-        // and the primitives' internal proximity guards stay world-correct. The chart inherits
-        // the placement's rotation for free (no rotation-dissolution — that only bites the
-        // FOLDED constant arm below).
         const { q, ts } = placementRefs(obj.placement);
         lines.push(`    {`);
         lines.push(`        Ray lray = make_ray(placement_rigid(${q}, ${ts}, ray.origin), placement_dir(${q}, ray.direction), ray.wl);`);
@@ -759,6 +880,7 @@ function analyticObjectArm(obj: PlannedPrimitiveObject, ids: Map<number, string>
         }
         lines.push(`        ${sn} shape = ${emitCtor(d, obj.parameters, 's')};`);
         lines.push(`        if (${d.type}_intersect(lray, shape, t) && t < hit.t) {`);
+        if (useDeferred) lines.push(`            best_idx = -1;`);
         lines.push(...primitiveHitFill('            ', {
             nWorld: `placement_normal(${q}, ${d.type}_normal(lray.origin + t * lray.direction, shape))`,
             region: obj.index,
@@ -769,8 +891,85 @@ function analyticObjectArm(obj: PlannedPrimitiveObject, ids: Map<number, string>
         lines.push(`    }`);
         return lines;
     }
+
+    const ap = axisAlignedPlane(obj);
+    const aq = axisAlignedQuad(obj);
     if (bound !== null) {
-        lines.push(`    if (${analyticTest(obj, 'ray', ids)} && t < ${bound}) return true;`);
+        if (ap !== null) {
+            lines.push(`    if (abs(ray.direction.${ap.axis}) >= 1e-8) { t = ${axisPlaneTExpr(ap, useInvDir)}; if (t > 0.0 && t < ${bound}) return true; }`);
+        } else if (aq !== null) {
+            lines.push(`    if (abs(ray.direction.${aq.axis}) >= 1e-8) {`);
+            lines.push(`        t = ${axisQuadTExpr(aq, useInvDir)};`);
+            lines.push(`        if (t > 0.0 && t < ${bound}) {`);
+            lines.push(`            float qu = ray.origin.${aq.uAxis} + ray.direction.${aq.uAxis} * t;`);
+            lines.push(`            float qv = ray.origin.${aq.vAxis} + ray.direction.${aq.vAxis} * t;`);
+            lines.push(`            if (qu >= ${formatFloat(aq.uMin)} && qu <= ${formatFloat(aq.uMax)} && qv >= ${formatFloat(aq.vMin)} && qv <= ${formatFloat(aq.vMax)}) return true;`);
+            lines.push(`        }`);
+            lines.push(`    }`);
+        } else if (obj.type === 'box') {
+            lines.push(`    if (box_intersect_inv(ray, inv_dir, ${constantShapeExpr(obj, ids)}, t) && t < ${bound}) return true;`);
+        } else {
+            lines.push(`    if (${analyticTest(obj, 'ray', ids)} && t < ${bound}) return true;`);
+        }
+        return lines;
+    }
+
+    if (useDeferred) {
+        // Nearest-hit (hybrid deferred shading): constant-normal shapes record best_n inline so
+        // the post-loop switch only branches for non-constant shapes (box/sphere/cylinder/SDF).
+        const cn = trackBestN ? constantDeferredNormal(obj, chartUv) : null;
+        const setBestN = cn !== null ? ` best_n = ${formatVec3(cn)};` : '';
+        if (ap !== null) {
+            lines.push(`    if (abs(ray.direction.${ap.axis}) >= 1e-8) { t = ${axisPlaneTExpr(ap, useInvDir)}; if (t > 0.0 && t < hit.t) { hit.t = t; best_idx = ${obj.index};${setBestN} } }`);
+        } else if (aq !== null) {
+            lines.push(`    if (abs(ray.direction.${aq.axis}) >= 1e-8) {`);
+            lines.push(`        t = ${axisQuadTExpr(aq, useInvDir)};`);
+            lines.push(`        if (t > 0.0 && t < hit.t) {`);
+            lines.push(`            float qu = ray.origin.${aq.uAxis} + ray.direction.${aq.uAxis} * t;`);
+            lines.push(`            float qv = ray.origin.${aq.vAxis} + ray.direction.${aq.vAxis} * t;`);
+            lines.push(`            if (qu >= ${formatFloat(aq.uMin)} && qu <= ${formatFloat(aq.uMax)} && qv >= ${formatFloat(aq.vMin)} && qv <= ${formatFloat(aq.vMax)}) { hit.t = t; best_idx = ${obj.index};${setBestN} }`);
+            lines.push(`        }`);
+            lines.push(`    }`);
+        } else if (obj.type === 'box') {
+            lines.push(`    if (box_intersect_inv(ray, inv_dir, ${constantShapeExpr(obj, ids)}, t) && t < hit.t) { hit.t = t; best_idx = ${obj.index}; }`);
+        } else {
+            lines.push(`    if (${d.type}_intersect(ray, ${constantShapeExpr(obj, ids)}, t) && t < hit.t) { hit.t = t; best_idx = ${obj.index};${setBestN} }`);
+        }
+        return lines;
+    }
+
+    // Direct hit-fill for tiny scenes (1-3 constant primitives): avoids a live best_idx
+    // register and post-loop re-branch while preserving axis-aligned plane and inv_dir wins.
+    if (ap !== null) {
+        lines.push(`    if (abs(ray.direction.${ap.axis}) >= 1e-8) {`);
+        lines.push(`        t = ${axisPlaneTExpr(ap, useInvDir)};`);
+        lines.push(`        if (t > 0.0 && t < hit.t) {`);
+        lines.push(...primitiveHitFill('            ', {
+            nWorld: formatVec3(obj.parameters.normal as number[]),
+            region: obj.index,
+            uv: uvFill(d, 'hit.p', constantShapeExpr(obj, ids), chartUv),
+            eps: 'spawn_eps_fp(hit.p)',
+        }));
+        lines.push(`        }`);
+        lines.push(`    }`);
+        return lines;
+    }
+    if (aq !== null && !(d.uvChart && chartUv)) {
+        lines.push(`    if (abs(ray.direction.${aq.axis}) >= 1e-8) {`);
+        lines.push(`        t = ${axisQuadTExpr(aq, useInvDir)};`);
+        lines.push(`        if (t > 0.0 && t < hit.t) {`);
+        lines.push(`            float qu = ray.origin.${aq.uAxis} + ray.direction.${aq.uAxis} * t;`);
+        lines.push(`            float qv = ray.origin.${aq.vAxis} + ray.direction.${aq.vAxis} * t;`);
+        lines.push(`            if (qu >= ${formatFloat(aq.uMin)} && qu <= ${formatFloat(aq.uMax)} && qv >= ${formatFloat(aq.vMin)} && qv <= ${formatFloat(aq.vMax)}) {`);
+        lines.push(...primitiveHitFill('                ', {
+            nWorld: formatVec3(aq.normal),
+            region: obj.index,
+            uv: uvFill(d, 'hit.p', constantShapeExpr(obj, ids), chartUv),
+            eps: 'spawn_eps_fp(hit.p)',
+        }));
+        lines.push(`            }`);
+        lines.push(`        }`);
+        lines.push(`    }`);
         return lines;
     }
     const constName = hoistedShapeName(obj, ids);
@@ -779,7 +978,10 @@ function analyticObjectArm(obj: PlannedPrimitiveObject, ids: Map<number, string>
     if (constName === null) {
         lines.push(`        ${sn} shape = ${emitCtor(d, obj.parameters)};`);
     }
-    lines.push(`        if (${d.type}_intersect(ray, ${shapeRef}, t) && t < hit.t) {`);
+    const testCall = obj.type === 'box'
+        ? `box_intersect_inv(ray, inv_dir, ${shapeRef}, t)`
+        : `${d.type}_intersect(ray, ${shapeRef}, t)`;
+    lines.push(`        if (${testCall} && t < hit.t) {`);
     lines.push(...primitiveHitFill('            ', {
         nWorld: `${d.type}_normal(hit.p, ${shapeRef})`,
         region: obj.index,
@@ -791,31 +993,171 @@ function analyticObjectArm(obj: PlannedPrimitiveObject, ids: Map<number, string>
     return lines;
 }
 
+/** Deferred shading body for one winning constant-placed closed-form primitive.
+ *  Building ambient_frame INSIDE each arm lets the GPU compiler constant-fold the entire
+ *  ONB (zero ALU ops) for every constant-normal plane, halfspace, quad, and disk while
+ *  still running only ONCE per ray (for the winning hit). */
+function deferredShadeLines(obj: PlannedPrimitiveObject, ids: Map<number, string>, chartUv: boolean, indent: string): string[] {
+    const d = primitive(obj.type);
+    const lines: string[] = [];
+    const needUvCall = Boolean(d.uvChart && chartUv);
+    if ((obj.type === 'plane' || obj.type === 'halfspace') && !needUvCall) {
+        lines.push(`${indent}hit.frame = ambient_frame(hit.p, ${formatVec3(obj.parameters.normal as number[])});`);
+        lines.push(`${indent}hit.ng = hit.frame.n;`);
+        return lines;
+    }
+    const aq = axisAlignedQuad(obj);
+    if (aq !== null && !needUvCall) {
+        lines.push(`${indent}hit.frame = ambient_frame(hit.p, ${formatVec3(aq.normal)});`);
+        lines.push(`${indent}hit.ng = hit.frame.n;`);
+        return lines;
+    }
+    const constName = hoistedShapeName(obj, ids);
+    if (constName !== null) {
+        lines.push(`${indent}hit.frame = ambient_frame(hit.p, ${d.type}_normal(hit.p, ${constName}));`);
+        lines.push(`${indent}hit.ng = hit.frame.n;`);
+        if (needUvCall) lines.push(`${indent}hit.uv = ${d.type}_uv(hit.p, ${constName});`);
+    } else if (needUvCall) {
+        lines.push(`${indent}${structName(d)} shape = ${emitCtor(d, obj.parameters)};`);
+        lines.push(`${indent}hit.frame = ambient_frame(hit.p, ${d.type}_normal(hit.p, shape));`);
+        lines.push(`${indent}hit.ng = hit.frame.n;`);
+        lines.push(`${indent}hit.uv = ${d.type}_uv(hit.p, shape);`);
+    } else {
+        lines.push(`${indent}hit.frame = ambient_frame(hit.p, ${d.type}_normal(hit.p, ${emitCtor(d, obj.parameters)}));`);
+        lines.push(`${indent}hit.ng = hit.frame.n;`);
+    }
+    return lines;
+}
+
+/** Shadow-blocker priority for primitive_intersect_any: finite solid blockers first,
+ *  then finite thin surfaces, then unbounded room walls/floors, then emitters last
+ *  (shadow rays stop SHADOW_BACKOFF short of emitters so they almost never occlude). */
+function shadowBlockerRank(obj: PlannedPrimitiveObject, emitterRegions: Set<number>): number {
+    if (emitterRegions.has(obj.index)) return 3;
+    if (obj.type === 'plane' || obj.type === 'halfspace') return 2;
+    if (primitive(obj.type).thin) return 1;
+    return 0;
+}
+
 /** THE primitive dispatch (impl-plan-sdf-as-shape T5) — ONE generated function over ONE
- *  list of objects. Which routine an object's arm calls is a per-object fact
- *  (`intersect`), not a scene-wide backend: a closed form and a bounded march sit side
- *  by side in the same loop, both bounded by the running nearest, both filling the same
- *  Hit. This is the merge the measurement bought — before it there were two dispatches,
- *  two aggregators, and an "SDF backend" concept threaded through the whole compiler.
- *  region_from/to are classified once by the dispatcher (§4.2). */
-function generatePrimitiveDispatch(objects: PlannedPrimitiveObject[], anyQuery: boolean, ids: Map<number, string>, chartUv: boolean): string {
-    const lines: string[] = ['// Generated primitive dispatch (closed forms + bounded marches, one list)'];
+ *  list of objects. Uses hybrid deferred hit shading for constant closed-form primitives,
+ *  hoists `inv_dir` for axis-aligned planes/halfspaces and boxes, and orders any-hit tests
+ *  blocker-first. */
+function generatePrimitiveDispatch(
+    objects: PlannedPrimitiveObject[],
+    anyQuery: boolean,
+    ids: Map<number, string>,
+    chartUv: boolean,
+    emitterRegions: Set<number>,
+): string {
+    const deferredObjs = objects.filter((o) => o.intersect === 'closed-form' && o.placement === undefined);
+    // Measured threshold (docs/optimal-glsl-compiler-plan.md): for 1-3 primitives, direct
+    // hit-fill avoids an extra best_idx register + post-loop branch; at 4+ primitives
+    // (e.g. Cornell room), deferring normal/frame/eps/uv to the winner wins cleanly.
+    const hasDeferred = deferredObjs.length >= 4;
+    const constNormalDeferred = hasDeferred ? deferredObjs.filter((o) => constantDeferredNormal(o, chartUv) !== null) : [];
+    const complexDeferred = hasDeferred ? deferredObjs.filter((o) => constantDeferredNormal(o, chartUv) === null) : [];
+    const trackBestN = constNormalDeferred.length >= 2;
+    const axisPlaneCount = deferredObjs.filter((o) => axisAlignedPlane(o) !== null).length;
+    const needsInvDir = deferredObjs.some((o) => o.type === 'box' || axisAlignedQuad(o) !== null)
+        || axisPlaneCount >= 2;
+
+    // Emit object arms while grouping axis-aligned planes by axis (x/y/z) so parallel room
+    // walls share a single `abs(ray.direction.<axis>) >= 1e-8` branch.
+    const emitGroupedArms = (list: PlannedPrimitiveObject[], bound: string | null, deferred: boolean): string[] => {
+        const out: string[] = [];
+        const emitted = new Set<number>();
+        for (const obj of list) {
+            if (emitted.has(obj.index)) continue;
+            const ap = obj.intersect === 'closed-form' ? axisAlignedPlane(obj) : null;
+            if (ap !== null && (bound !== null || deferred)) {
+                const sameAxis = list.filter((o) => !emitted.has(o.index) && o.intersect === 'closed-form'
+                    && axisAlignedPlane(o)?.axis === ap.axis);
+                if (sameAxis.length >= 2) {
+                    out.push(`    if (abs(ray.direction.${ap.axis}) >= 1e-8) {`);
+                    for (const pObj of sameAxis) {
+                        emitted.add(pObj.index);
+                        const pInfo = axisAlignedPlane(pObj)!;
+                        out.push(`        t = ${axisPlaneTExpr(pInfo, needsInvDir)};`);
+                        if (bound !== null) {
+                            out.push(`        if (t > 0.0 && t < ${bound}) return true;`);
+                        } else {
+                            const cn = trackBestN ? constantDeferredNormal(pObj, chartUv) : null;
+                            const setBestN = cn !== null ? ` best_n = ${formatVec3(cn)};` : '';
+                            out.push(`        if (t > 0.0 && t < hit.t) { hit.t = t; best_idx = ${pObj.index};${setBestN} }`);
+                        }
+                    }
+                    out.push(`    }`);
+                    continue;
+                }
+            }
+            emitted.add(obj.index);
+            out.push(...(obj.intersect === 'march'
+                ? sdfObjectArm(obj, ids, chartUv, bound, deferred)
+                : analyticObjectArm(obj, ids, chartUv, bound, deferred, needsInvDir, trackBestN)));
+        }
+        return out;
+    };
+
+    const lines: string[] = ['// Generated primitive dispatch (closed forms + bounded marches, deferred hit shading)'];
     lines.push('bool primitive_intersect(Ray ray, inout Hit hit) {');
     lines.push('    bool found = false;');
     lines.push('    float t;');
-    for (const obj of objects) {
-        lines.push(...(obj.intersect === 'march' ? sdfObjectArm(obj, ids, chartUv, null) : analyticObjectArm(obj, ids, chartUv, null)));
+    if (needsInvDir) lines.push('    vec3 inv_dir = 1.0 / ray.direction;');
+    if (hasDeferred) lines.push('    int best_idx = -1;');
+    if (trackBestN) lines.push('    vec3 best_n = vec3(0.0);');
+    lines.push(...emitGroupedArms(objects, null, hasDeferred));
+    if (hasDeferred) {
+        lines.push('    if (best_idx >= 0) {');
+        lines.push('        found = true;');
+        lines.push('        hit.p = ambient_geodesic(ray.origin, ray.direction, hit.t);');
+        lines.push('        hit.eps = spawn_eps_fp(hit.p);');
+        lines.push('        hit.region_owner = best_idx;');
+        lines.push('        hit.element = 0;');
+        lines.push('        hit.uv = vec2(hit.p.x * UV_PLANAR_SCALE, hit.p.z * UV_PLANAR_SCALE);');
+        if (trackBestN) {
+            if (complexDeferred.length === 0) {
+                lines.push('        hit.frame = ambient_frame(hit.p, best_n);');
+                lines.push('        hit.ng = hit.frame.n;');
+            } else {
+                complexDeferred.forEach((obj, i) => {
+                    const kw = i === 0 ? 'if' : 'else if';
+                    lines.push(`        ${kw} (best_idx == ${obj.index}) {`);
+                    lines.push(...deferredShadeLines(obj, ids, chartUv, '            '));
+                    lines.push('        }');
+                });
+                lines.push('        else {');
+                lines.push('            hit.frame = ambient_frame(hit.p, best_n);');
+                lines.push('            hit.ng = hit.frame.n;');
+                lines.push('        }');
+            }
+        } else if (deferredObjs.length === 1) {
+            lines.push(...deferredShadeLines(deferredObjs[0], ids, chartUv, '        '));
+        } else {
+            deferredObjs.forEach((obj, i) => {
+                const kw = i === 0 ? 'if' : (i === deferredObjs.length - 1 ? 'else' : 'else if');
+                const head = kw === 'else' ? '        else {' : `        ${kw} (best_idx == ${obj.index}) {`;
+                lines.push(head);
+                lines.push(...deferredShadeLines(obj, ids, chartUv, '            '));
+                lines.push('        }');
+            });
+        }
+        lines.push('    }');
     }
     lines.push('    return found;');
     lines.push('}');
 
     if (anyQuery) {
+        // Stable sort by shadow-blocker priority (blockers first, emitters last).
+        const ordered = objects
+            .map((obj, idx) => ({ obj, idx, rank: shadowBlockerRank(obj, emitterRegions) }))
+            .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
+            .map((e) => e.obj);
         lines.push('');
         lines.push('bool primitive_intersect_any(Ray ray, float maxDist) {');
         lines.push('    float t;');
-        for (const obj of objects) {
-            lines.push(...(obj.intersect === 'march' ? sdfObjectArm(obj, ids, chartUv, 'maxDist') : analyticObjectArm(obj, ids, chartUv, 'maxDist')));
-        }
+        if (needsInvDir) lines.push('    vec3 inv_dir = 1.0 / ray.direction;');
+        lines.push(...emitGroupedArms(ordered, 'maxDist', false));
         lines.push('    return false;');
         lines.push('}');
     }
@@ -886,28 +1228,35 @@ function emitMeshPlacement(pl: PlannedPlacement): { setup: string[]; ro: string;
     return { setup: [], ro: `${formatMat3(M)} * ${centered}`, rd: `${formatMat3(M)} * ray.direction`, nWorld };
 }
 
-function generateMeshDispatch(meshes: PlannedMesh[], anyQuery: boolean, meshTraversal: string, ids: Map<number, string>, aggregateOver: PlannedMesh[]): string {
+function generateMeshDispatch(meshes: PlannedMesh[], anyQuery: boolean, meshTraversal: string, ids: Map<number, string>, aggregateOver: PlannedMesh[], chartUv: boolean): string {
     const lines: string[] = [`// Generated mesh dispatch (ray-into-local; ${meshTraversal} engine)`];
     const engine = MESH_TRAVERSALS[meshTraversal];
 
     for (const m of meshes) {
         const pl = emitMeshPlacement(m.placement);
-        // The traversal call comes from the registry occupant (bvh walks the node tree,
-        // no triCount; brute scans the whole soup).
-        const nearest = engine.nearestCall(m.slot, { smooth: m.smooth, triCount: m.triCount, ro: pl.ro, rd: pl.rd });
+        const rdExpr = m.smooth && pl.rd !== 'ray.direction' ? 'mrd' : pl.rd;
+        const nearest = engine.nearestCall(m.slot, { smooth: m.smooth, triCount: m.triCount, ro: pl.ro, rd: rdExpr });
         lines.push(`bool mesh_${ids.get(m.index)!}(Ray ray, inout Hit hit) {`);
         lines.push(...pl.setup.map((s) => `    ${s}`));
-        lines.push(`    vec3 nLocal, gLocal; vec2 uv;`);
+        if (m.smooth && pl.rd !== 'ray.direction') lines.push(`    vec3 mrd = ${pl.rd};`);
+        lines.push(`    uvec3 bestTri; vec3 bestBary, gLocal;`);
         lines.push(`    if (${nearest}) {`);
         // hit.t was shrunk to the local (== world) t inside the leaf; the world point is the
         // world ray at that t (ray-into-local preserves the parameter, impl-plan-meshes §6).
         lines.push(`        hit.p = ambient_geodesic(ray.origin, ray.direction, hit.t);`);
         lines.push(`        hit.eps = spawn_eps_fp(hit.p);   // a triangle test is fp-accurate`);
-        lines.push(`        hit.frame = ambient_frame(hit.p, normalize(${pl.nWorld('nLocal')}));`);
         lines.push(`        hit.ng = normalize(${pl.nWorld('gLocal')});   // the triangle's plane normal`);
+        if (m.smooth) {
+            lines.push(`        vec3 nLocal = mesh_smooth_normal(u_data_normals, ${m.slot.vbase}u, bestTri, bestBary, ${rdExpr}, gLocal);`);
+            lines.push(`        hit.frame = ambient_frame(hit.p, normalize(${pl.nWorld('nLocal')}));`);
+        } else {
+            lines.push(`        hit.frame = ambient_frame(hit.p, hit.ng);`);
+        }
         lines.push(`        hit.region_owner = ${m.index};`);
         lines.push(`        hit.element = 0;   // per-triangle refs are a future tenant`);
-        lines.push(`        hit.uv = uv;`);
+        lines.push(chartUv
+            ? `        hit.uv = mesh_interp_uv(u_data_uvs, ${m.slot.vbase}u, bestTri, bestBary);`
+            : `        hit.uv = vec2(hit.p.x * UV_PLANAR_SCALE, hit.p.z * UV_PLANAR_SCALE);`);
         lines.push(`        return true;`);
         lines.push(`    }`);
         lines.push(`    return false;`);
@@ -1016,16 +1365,23 @@ function instanceLeafItem(b: PlannedInstanceBatch, forAny: boolean, chartUv: boo
         if (forAny) return [...read, ...conj,
             `if (mesh_any_bvh(u_data_vertices, u_data_indices, u_data_nodes, ${g.vbase}u, ${g.tbase}u, ${g.nbase}u, ro, rd, maxDist)) return true;`];
         return [...read, ...conj,
-            'vec3 nLocal, gLocal; vec2 uv;',
-            `if (mesh_nearest_bvh(u_data_vertices, u_data_indices, u_data_normals, u_data_uvs, u_data_nodes, ${g.vbase}u, ${g.tbase}u, ${g.nbase}u, ${b.prototype.smooth}, ro, rd, hit.t, nLocal, gLocal, uv)) {`,
+            'uvec3 bestTri; vec3 bestBary, gLocal;',
+            `if (mesh_nearest_bvh(u_data_vertices, u_data_indices, u_data_nodes, ${g.vbase}u, ${g.tbase}u, ${g.nbase}u, ro, rd, hit.t, bestTri, bestBary, gLocal)) {`,
             '    found = true;',
             '    hit.element = i;   // the leaf-order placement index (attribute rows read it)',
             '    hit.p = ambient_geodesic(ray.origin, ray.direction, hit.t);',
             '    hit.eps = spawn_eps_fp(hit.p);   // a triangle test is fp-accurate',
-            '    hit.frame = ambient_frame(hit.p, normalize(placement_normal(q, nLocal)));',
             '    hit.ng = normalize(placement_normal(q, gLocal));   // the triangle\'s plane normal',
+            ...(b.prototype.smooth
+                ? [
+                    `    vec3 nLocal = mesh_smooth_normal(u_data_normals, ${g.vbase}u, bestTri, bestBary, rd, gLocal);`,
+                    '    hit.frame = ambient_frame(hit.p, normalize(placement_normal(q, nLocal)));',
+                ]
+                : ['    hit.frame = ambient_frame(hit.p, hit.ng);']),
             `    hit.region_owner = ${b.index};`,
-            '    hit.uv = uv;',
+            chartUv
+                ? `    hit.uv = mesh_interp_uv(u_data_uvs, ${g.vbase}u, bestTri, bestBary);`
+                : '    hit.uv = vec2(hit.p.x * UV_PLANAR_SCALE, hit.p.z * UV_PLANAR_SCALE);',
             '}'];
     }
     const d = primitive(b.prototype.shapeType);
@@ -1118,29 +1474,45 @@ function generateInstanceDispatch(batches: PlannedInstanceBatch[], anyQuery: boo
 // flipped inequality away: `d > best` among negatives — deepest-wins made a submerged sphere
 // invisible (verification T2 / R-SUBMERGED). Spans both backends.
 
-function generateSceneRegionAt(objects: PlannedPrimitiveObject[], meshes: PlannedMesh[], batches: PlannedInstanceBatch[], instanceAccel: string, ids: Map<number, string>, table?: PlannedSceneTable): string {
-    const lines: string[] = ['// Generated point classification (§2.7 innermost-wins)'];
+function generateSceneRegionAt(
+    objects: PlannedPrimitiveObject[],
+    meshes: PlannedMesh[],
+    batches: PlannedInstanceBatch[],
+    materials: PlannedMaterial[],
+    instanceAccel: string,
+    ids: Map<number, string>,
+    containment: ContainmentRegime,
+    volumeRegions: Set<number>,
+    table?: PlannedSceneTable,
+): string {
+    if (containment === 'none') {
+        return [
+            '// Generated point classification — no bounded volume regions (uniform ambient)',
+            'int scene_region_at(vec3 p) {',
+            '    return -1;',
+            '}',
+        ].join('\n');
+    }
+
+    const lines: string[] = ['// Generated point classification (§2.7 innermost-wins, volume regions only)'];
     lines.push('int scene_region_at(vec3 p) {');
     lines.push('    int region = -1;');
     lines.push('    float best = -1.0e20;   // best = least-negative inside distance so far');
     lines.push('    float d;');
-    // ONE loop over ONE list (T5): a marched object answers through its generated
-    // signed-field wrapper, a closed-form one through its shape's own field — the same
-    // innermost-wins comparison either way, because containment was never a property of
-    // the intersection method.
+    // ONE loop over ONE list (T5): test ONLY volume-claiming objects (never thin sheets
+    // or opaque medium-free solids).
     for (const obj of objects) {
+        if (!volumeRegions.has(obj.index)) continue;
         if (table !== undefined && obj.tabled === true) continue;   // containment via the record loops below
         if (obj.intersect === 'march') {
             lines.push(`    d = sdf_${ids.get(obj.index)!}(p);`);
             lines.push(`    if (d < 0.0 && d > best) { best = d; region = ${obj.index}; }`);
             continue;
         }
-        if (obj.placement !== undefined && !primitive(obj.type).thin) {
+        if (obj.placement !== undefined) {
             // Placed (§6.1) — driven OR a patterned-shape's retained constant placement (P1b):
             // classify in the rigid frame with s-scaled params — d stays an exact WORLD signed
             // distance, so innermost-wins compares correctly across constant and placed objects.
-            // (THIN primitives fall through: zero thickness never claims containment, placement
-            // irrelevant.)
             const { q, ts } = placementRefs(obj.placement);
             lines.push(`    { vec3 lp = placement_rigid(${q}, ${ts}, p); float s = placement_scale(${ts});`);
             lines.push(`      d = ${emitSignedDistance(primitive(obj.type), obj.parameters, { point: 'lp', scale: 's' })}; }`);
@@ -1149,53 +1521,57 @@ function generateSceneRegionAt(objects: PlannedPrimitiveObject[], meshes: Planne
         }
         lines.push(`    if (d < 0.0 && d > best) { best = d; region = ${obj.index}; }`);
     }
-    // Tabled SOLIDS — ONE DESCENT of the scene TLAS (impl-plan-sdf-as-shape T6),
-    // replacing the two record SCANS this used to run (analytic block, then SDF block).
-    // Containment was O(objects) per call and scene_region_at runs once per hit, so at
-    // thousands of objects the scan — not the tracing — became the ceiling. The descent
-    // visits only leaves whose box contains p, which is exactly the candidate set: a
-    // point outside a leaf's box cannot be inside the object that box bounds.
-    //
-    // Record solidity is POSITIONAL (solids first in each block), so the leaf's `ref`
-    // decides it with a compile-time constant — no extra fetch. THIN leaves, mesh leaves
-    // and instance batches fall through: their containment is handled below/elsewhere.
-    if (table !== undefined && (table.solidCount > 0 || table.sdfRecords.some((r) => r.solid))) {
-        const solidKinds = table.kinds.filter((k) => primitive(k.type).thin !== true);
-        const sdfSolidKinds = table.sdfKinds.filter((k) => primitive(k.type).thin !== true);
+    // Tabled SOLIDS — ONE DESCENT of the scene TLAS, emitted only when at least one tabled
+    // solid actually claims a volume interior.
+    const tabledVolAnalytic = table !== undefined
+        ? objects.filter((o) => o.tabled === true && o.intersect === 'closed-form' && volumeRegions.has(o.index))
+        : [];
+    const tabledVolSdf = table !== undefined
+        ? table.sdfRecords.filter((r) => volumeRegions.has(r.region))
+        : [];
+    if (table !== undefined && (tabledVolAnalytic.length > 0 || tabledVolSdf.length > 0)) {
+        const analyticVolTypes = new Set(tabledVolAnalytic.map((o) => o.type));
+        const sdfVolTypes = new Set(tabledVolSdf.map((r) => r.type));
+        const solidKinds = table.kinds.filter((k) => analyticVolTypes.has(k.type));
+        const sdfSolidKinds = table.sdfKinds.filter((k) => sdfVolTypes.has(k.type));
         const sdfSolidCount = table.sdfRecords.filter((r) => r.solid).length;
+        const totalTabledSolids = table.solidCount + sdfSolidCount;
+        const allTabledSolidsAreVolumes = tabledVolAnalytic.length + tabledVolSdf.length === totalTabledSolids;
+        const volMatIds = materials.filter(materialClaimsVolume).map((m) => m.id);
         const leaf: string[] = [
             'for (int j = 0; j < cnt; j++) {',
             `    vec4 L = texelFetch(u_data_records, data_texel1d(${table.slot.leafListBase}u + uint(off + j)), 0);`,
             '    int lk = int(L.x); int lref = int(L.y);',
             '    uint rbase; bool solid = false;',
-            `    if (lk == ${LEAF_ANALYTIC}) { rbase = ${table.slot.analyticBase}u + uint(lref) * ${ANALYTIC_RECORD_TEXELS}u; solid = lref < ${table.solidCount}; }`,
+            ...(tabledVolAnalytic.length > 0
+                ? [`    if (lk == ${LEAF_ANALYTIC}) { rbase = ${table.slot.analyticBase}u + uint(lref) * ${ANALYTIC_RECORD_TEXELS}u; solid = lref < ${table.solidCount}; }`]
+                : []),
+            ...(tabledVolSdf.length > 0
+                ? [`    ${tabledVolAnalytic.length > 0 ? 'else ' : ''}if (lk == ${LEAF_SDF}) { rbase = ${table.slot.analyticBase}u + (${table.analyticCount}u + uint(lref)) * ${ANALYTIC_RECORD_TEXELS}u; solid = lref < ${sdfSolidCount}; }`]
+                : []),
+            '    else continue;   // non-volume / mesh / batch leaves',
+            '    if (!solid) continue;',
+            '    vec4 hdr = texelFetch(u_data_records, data_texel1d(rbase), 0);',
+            '    int reg = int(hdr.y);',
+            ...(!allTabledSolidsAreVolumes
+                ? [`    int rmat = material_of(reg); if (!(${volMatIds.map((id) => `rmat == ${id}`).join(' || ')})) continue;`]
+                : []),
+            '    float ds = 1.0e20;',
         ];
-        if (table.sdfKinds.length > 0) {
-            leaf.push(`    else if (lk == ${LEAF_SDF}) { rbase = ${table.slot.analyticBase}u + (${table.analyticCount}u + uint(lref)) * ${ANALYTIC_RECORD_TEXELS}u; solid = lref < ${sdfSolidCount}; }`);
-        }
-        leaf.push('    else continue;   // mesh / batch leaves: containment handled outside the descent');
-        leaf.push('    if (!solid) continue;');
-        leaf.push('    vec4 hdr = texelFetch(u_data_records, data_texel1d(rbase), 0);');
-        leaf.push('    float ds = 1.0e20;');
         for (const k of solidKinds) {
             const d = primitive(k.type);
             leaf.push(`    if (int(hdr.x) == ${k.code}) { ${structName(d)} shape = ${k.type}_from_record(u_data_records, rbase); ds = ${k.type}_sdf(p, shape); }`);
         }
         for (const k of sdfSolidKinds) {
-            // The marched block's field reads the record AND conjugates by its rigid tail.
             leaf.push(`    if (int(hdr.x) == ${k.code}) ds = sdf_leaf_field_${k.type}(p, rbase);`);
         }
-        leaf.push('    if (ds < 0.0 && ds > best) { best = ds; region = int(hdr.y); }');
+        leaf.push('    if (ds < 0.0 && ds > best) { best = ds; region = reg; }');
         leaf.push('}');
         lines.push(...bvhPointWalkLines(table.slot.tlasBase, leaf));
     }
-    // CLOSED meshes (fable-mesh-containment §1, amended): the lazy three-tier query —
-    // (1) outside the baked local box → outside, free; (2) first-hit-facing nearest walk
-    // (Validator-proven winding makes the cheap query sufficient); (3) only when INSIDE,
-    // the closest-triangle distance supplies the |d| innermost-wins ranks by (× s → the
-    // world-exact value the §5.2 discipline requires).
+    // CLOSED volume meshes (fable-mesh-containment §1, amended)
     for (const m of meshes) {
-        if (!m.closed) continue;
+        if (!volumeRegions.has(m.index)) continue;
         const box = m.localBox!;
         const sl = m.slot;
         const bases = `${sl.vbase}u, ${sl.tbase}u, ${sl.nbase}u`;
@@ -1209,10 +1585,7 @@ function generateSceneRegionAt(objects: PlannedPrimitiveObject[], meshes: Planne
         lines.push('      } }');
         lines.push(`    if (d < 0.0 && d > best) { best = d; region = ${m.index}; }`);
     }
-    // INSTANCED batches claiming an interior (impl-plan-instanced-containment): the
-    // ray arm with the POINT walk swapped in. Records are TLAS-permuted, so `i = off + j`
-    // indexes the same instance both walks see — the containment predicate and the
-    // surface it classifies against can never disagree about which instance is which.
+    // INSTANCED batches claiming an interior (impl-plan-instanced-containment)
     for (const b of batches) {
         if (b.hasInterior !== true) continue;   // exact linkage: opaque batches emit nothing
         lines.push(`    { // instanced batch ${ids.get(b.index) ?? b.index} — containment`);
@@ -1363,7 +1736,7 @@ function sdfLeafArm(k: { type: string; code: number }, chartUv: boolean, bound: 
     return lines;
 }
 
-function generateSceneTable(table: PlannedSceneTable, plan: RenderPlan, ids: Map<number, string>, anyQuery: boolean): string {
+function generateSceneTable(table: PlannedSceneTable, plan: RenderPlan, ids: Map<number, string>, anyQuery: boolean, tabledSdfVolumeTypes: Set<string>): string {
     const lines: string[] = ['// Generated scene table (fable-object-tables)'];
     const S = table.slot;
     const STRIDE = ANALYTIC_RECORD_TEXELS;
@@ -1378,18 +1751,9 @@ function generateSceneTable(table: PlannedSceneTable, plan: RenderPlan, ids: Map
     }
     lines.push('');
 
-    // ── Boxed-SDF leaves (impl-plan-sdf-as-shape T4): the ONE generated helper left
-    // per present SDF-arm type — the record-driven signed field. It is PLUMBING (read
-    // the record, conjugate by the rigid tail) around the shape's own static math, and
-    // it exists because the region-keyed containment query needs a point-in-object test
-    // for objects whose parameters live in a texture (scene_region_at's record loop —
-    // prototyped in the SDF dispatch, defined here with the readers it needs).
-    //
-    // GONE at T4: march_leaf_<type>, march_leaf_any_<type>, march_commit_<type> and
-    // uv_leaf_<type>. The leaf arms below call the shapes' OWN <type>_sdf_intersect /
-    // <type>_sdf_normal / <type>_uv, exactly as the unrolled arms do — one march
-    // implementation in the codebase, living beside the field it marches.
-    for (const k of table.sdfKinds) {
+    // Record-driven signed fields for tabled SDF volume objects (called by scene_region_at).
+    const sdfFieldKinds = table.sdfKinds.filter((k) => tabledSdfVolumeTypes.has(k.type));
+    for (const k of sdfFieldKinds) {
         const d = primitive(k.type);
         const sn = structName(d);
         const tail = sdfTailTexel(d);
@@ -1400,59 +1764,78 @@ function generateSceneTable(table: PlannedSceneTable, plan: RenderPlan, ids: Map
         lines.push(`    return ${k.type}_sdf(placement_rigid(rq, rts, p), shape);`);
         lines.push('}');
     }
-    if (table.sdfKinds.length > 0) lines.push('');
+    if (sdfFieldKinds.length > 0) lines.push('');
 
 
     const tabledMeshes = plan.meshes.filter((m) => table.tabledMeshOrdinals.includes(m.ordinal));
 
-    // Nearest-hit leaf: kind switch → analytic record / mesh wrapper / batch walk /
-    // SDF interval march (lt0/lt1 = the node-box ray interval — leaf-size-1 TLAS, so
-    // the node box IS the object box; the non-SDF arms ignore it).
-    lines.push('bool scene_table_leaf(uint li, Ray ray, float lt0, float lt1, inout Hit hit) {');
-    lines.push(`    vec4 L = texelFetch(u_data_records, data_texel1d(${S.leafListBase}u + li), 0);`);
-    lines.push('    int lk = int(L.x); int ref = int(L.y);');
-    lines.push('    bool found = false;');
-    lines.push(`    if (lk == ${LEAF_ANALYTIC}) {`);
-    lines.push(`        uint rbase = ${S.analyticBase}u + uint(ref) * ${STRIDE}u;`);
-    lines.push('        vec4 hdr = texelFetch(u_data_records, data_texel1d(rbase), 0);');
-    lines.push('        float t;');
-    for (const k of table.kinds) {
-        const d = primitive(k.type);
-        lines.push(`        if (int(hdr.x) == ${k.code}) {`);
-        lines.push(`            ${structName(d)} shape = ${k.type}_from_record(u_data_records, rbase);`);
-        lines.push(`            if (${k.type}_intersect(ray, shape, t) && t < hit.t) {`);
-        lines.push(...primitiveHitFill('                ', {
-            nWorld: `${k.type}_normal(hit.p, shape)`,
-            region: 'int(hdr.y)',
-            uv: uvFill(d, 'hit.p', 'shape', plan.program.materials.materialsReadUv),
-            eps: 'spawn_eps_fp(hit.p)',
-        }));
-        lines.push('            }');
-        lines.push('        }');
+    /** Emit only populated leaf-kind branches; collapse single-kind tables to zero dispatch. */
+    const emitLeafArms = (arms: Array<{ cond: string; body: string[] }>): string[] => {
+        if (arms.length === 0) return [];
+        if (arms.length === 1) return arms[0].body.map((l) => l.startsWith('    ') ? l.slice(4) : l);
+        const out: string[] = [];
+        arms.forEach((a, i) => {
+            if (i === 0) out.push(`    if (${a.cond}) {`);
+            else if (i === arms.length - 1) out.push('    } else {');
+            else out.push(`    } else if (${a.cond}) {`);
+            out.push(...a.body);
+        });
+        out.push('    }');
+        return out;
+    };
+
+    const nearestArms: Array<{ cond: string; body: string[] }> = [];
+    if (table.kinds.length > 0) {
+        const body: string[] = [
+            `        uint rbase = ${S.analyticBase}u + uint(ref) * ${STRIDE}u;`,
+            '        vec4 hdr = texelFetch(u_data_records, data_texel1d(rbase), 0);',
+            '        float t;',
+        ];
+        for (const k of table.kinds) {
+            const d = primitive(k.type);
+            body.push(`        if (int(hdr.x) == ${k.code}) {`);
+            body.push(`            ${structName(d)} shape = ${k.type}_from_record(u_data_records, rbase);`);
+            body.push(`            if (${k.type}_intersect(ray, shape, t) && t < hit.t) {`);
+            body.push(...primitiveHitFill('                ', {
+                nWorld: `${k.type}_normal(hit.p, shape)`,
+                region: 'int(hdr.y)',
+                uv: uvFill(d, 'hit.p', 'shape', plan.program.materials.materialsReadUv),
+                eps: 'spawn_eps_fp(hit.p)',
+            }));
+            body.push('            }');
+            body.push('        }');
+        }
+        nearestArms.push({ cond: `lk == ${LEAF_ANALYTIC}`, body });
     }
-    lines.push(`    } else if (lk == ${LEAF_MESH}) {`);
-    for (const m of tabledMeshes) {
-        lines.push(`        if (ref == ${m.ordinal}) { if (mesh_${ids.get(m.index)!}(ray, hit)) found = true; }`);
+    if (tabledMeshes.length > 0) {
+        nearestArms.push({
+            cond: `lk == ${LEAF_MESH}`,
+            body: tabledMeshes.map((m) => `        if (ref == ${m.ordinal}) { if (mesh_${ids.get(m.index)!}(ray, hit)) found = true; }`),
+        });
     }
     if (table.sdfKinds.length > 0) {
-        // The marched leaf (impl-plan-sdf-as-shape T4): read the record, conjugate by
-        // its rigid tail, and march the shape's OWN intersect over the node-box
-        // interval — leaf size 1, so the node box IS this object's bound and no
-        // separate bound test is needed (fable-sdf-accel §2.1). Body-for-body the
-        // unrolled arm; only where the shape's numbers come from differs.
-        lines.push(`    } else if (lk == ${LEAF_SDF}) {`);
-        lines.push(`        uint rbase = ${S.analyticBase}u + (${table.analyticCount}u + uint(ref)) * ${STRIDE}u;`);
-        lines.push('        vec4 hdr = texelFetch(u_data_records, data_texel1d(rbase), 0);');
-        lines.push('        float t;');
-        for (const k of table.sdfKinds) {
-            lines.push(...sdfLeafArm(k, chartUv, null));
-        }
+        const body: string[] = [
+            `        uint rbase = ${S.analyticBase}u + (${table.analyticCount}u + uint(ref)) * ${STRIDE}u;`,
+            '        vec4 hdr = texelFetch(u_data_records, data_texel1d(rbase), 0);',
+            '        float t;',
+        ];
+        for (const k of table.sdfKinds) body.push(...sdfLeafArm(k, chartUv, null));
+        nearestArms.push({ cond: `lk == ${LEAF_SDF}`, body });
     }
-    lines.push('    } else {');
-    for (const b of plan.instanceBatches) {
-        lines.push(`        if (ref == ${b.ordinal}) { if (instance_${ids.get(b.index)!}(ray, hit)) found = true; }`);
+    if (plan.instanceBatches.length > 0) {
+        nearestArms.push({
+            cond: `lk == ${LEAF_BATCH}`,
+            body: plan.instanceBatches.map((b) => `        if (ref == ${b.ordinal}) { if (instance_${ids.get(b.index)!}(ray, hit)) found = true; }`),
+        });
     }
-    lines.push('    }');
+
+    // Nearest-hit leaf: kind switch over ONLY the populated leaf kinds in this scene.
+    lines.push('bool scene_table_leaf(uint li, Ray ray, float lt0, float lt1, inout Hit hit) {');
+    lines.push(`    vec4 L = texelFetch(u_data_records, data_texel1d(${S.leafListBase}u + li), 0);`);
+    if (nearestArms.length > 1) lines.push('    int lk = int(L.x); int ref = int(L.y);');
+    else lines.push('    int ref = int(L.y);');
+    lines.push('    bool found = false;');
+    lines.push(...emitLeafArms(nearestArms));
     lines.push('    return found;');
     lines.push('}');
     lines.push('');
@@ -1468,36 +1851,46 @@ function generateSceneTable(table: PlannedSceneTable, plan: RenderPlan, ids: Map
     lines.push('}');
 
     if (anyQuery) {
+        const anyArms: Array<{ cond: string; body: string[] }> = [];
+        if (table.kinds.length > 0) {
+            const body: string[] = [
+                `        uint rbase = ${S.analyticBase}u + uint(ref) * ${STRIDE}u;`,
+                '        vec4 hdr = texelFetch(u_data_records, data_texel1d(rbase), 0);',
+                '        float t;',
+            ];
+            for (const k of table.kinds) {
+                const d = primitive(k.type);
+                body.push(`        if (int(hdr.x) == ${k.code}) { ${structName(d)} shape = ${k.type}_from_record(u_data_records, rbase); if (${k.type}_intersect(ray, shape, t) && t < maxDist) return true; }`);
+            }
+            anyArms.push({ cond: `lk == ${LEAF_ANALYTIC}`, body });
+        }
+        if (tabledMeshes.length > 0) {
+            anyArms.push({
+                cond: `lk == ${LEAF_MESH}`,
+                body: tabledMeshes.map((m) => `        if (ref == ${m.ordinal}) { if (mesh_any_${ids.get(m.index)!}(ray, maxDist)) return true; }`),
+            });
+        }
+        if (table.sdfKinds.length > 0) {
+            const body: string[] = [
+                `        uint rbase = ${S.analyticBase}u + (${table.analyticCount}u + uint(ref)) * ${STRIDE}u;`,
+                '        vec4 hdr = texelFetch(u_data_records, data_texel1d(rbase), 0);',
+                '        float t;',
+            ];
+            for (const k of table.sdfKinds) body.push(...sdfLeafArm(k, chartUv, 'maxDist'));
+            anyArms.push({ cond: `lk == ${LEAF_SDF}`, body });
+        }
+        if (plan.instanceBatches.length > 0) {
+            anyArms.push({
+                cond: `lk == ${LEAF_BATCH}`,
+                body: plan.instanceBatches.map((b) => `        if (ref == ${b.ordinal}) { if (instance_any_${ids.get(b.index)!}(ray, maxDist)) return true; }`),
+            });
+        }
         lines.push('');
         lines.push('bool scene_table_leaf_any(uint li, Ray ray, float lt0, float lt1, float maxDist) {');
         lines.push(`    vec4 L = texelFetch(u_data_records, data_texel1d(${S.leafListBase}u + li), 0);`);
-        lines.push('    int lk = int(L.x); int ref = int(L.y);');
-        lines.push(`    if (lk == ${LEAF_ANALYTIC}) {`);
-        lines.push(`        uint rbase = ${S.analyticBase}u + uint(ref) * ${STRIDE}u;`);
-        lines.push('        vec4 hdr = texelFetch(u_data_records, data_texel1d(rbase), 0);');
-        lines.push('        float t;');
-        for (const k of table.kinds) {
-            const d = primitive(k.type);
-            lines.push(`        if (int(hdr.x) == ${k.code}) { ${structName(d)} shape = ${k.type}_from_record(u_data_records, rbase); if (${k.type}_intersect(ray, shape, t) && t < maxDist) return true; }`);
-        }
-        lines.push(`    } else if (lk == ${LEAF_MESH}) {`);
-        for (const m of tabledMeshes) {
-            lines.push(`        if (ref == ${m.ordinal}) { if (mesh_any_${ids.get(m.index)!}(ray, maxDist)) return true; }`);
-        }
-        if (table.sdfKinds.length > 0) {
-            lines.push(`    } else if (lk == ${LEAF_SDF}) {`);
-            lines.push(`        uint rbase = ${S.analyticBase}u + (${table.analyticCount}u + uint(ref)) * ${STRIDE}u;`);
-            lines.push('        vec4 hdr = texelFetch(u_data_records, data_texel1d(rbase), 0);');
-            lines.push('        float t;');
-            for (const k of table.sdfKinds) {
-                lines.push(...sdfLeafArm(k, chartUv, 'maxDist'));
-            }
-        }
-        lines.push('    } else {');
-        for (const b of plan.instanceBatches) {
-            lines.push(`        if (ref == ${b.ordinal}) { if (instance_any_${ids.get(b.index)!}(ray, maxDist)) return true; }`);
-        }
-        lines.push('    }');
+        if (anyArms.length > 1) lines.push('    int lk = int(L.x); int ref = int(L.y);');
+        else lines.push('    int ref = int(L.y);');
+        lines.push(...emitLeafArms(anyArms));
         lines.push('    return false;');
         lines.push('}');
         lines.push('');
@@ -1662,16 +2055,30 @@ function generateIorOf(objects: PlannedPrimitiveObject[], meshes: PlannedMesh[],
 // residual (EPS_INTERFACE = 10× MARCH_EPSILON). Entering ⇒ region_to = owner; exiting ⇒
 // region_from = owner and the frame flips so n faces region_from (§4.1).
 
-function generateSceneIntersect(arms: { primitive: boolean; mesh: boolean; instanced: boolean; table: boolean }, thinRegions: number[], anyQuery: boolean): string {
+function generateSceneIntersect(
+    arms: { primitive: boolean; mesh: boolean; instanced: boolean; table: boolean },
+    containment: ContainmentRegime,
+    nonVolumeRegions: number[],
+    volumeRegions: number[],
+    anyQuery: boolean,
+): string {
     const lines: string[] = ['// Generated scene_intersect dispatcher'];
 
-    // Zero-thickness owners (quads) never claim containment in scene_region_at, so
-    // "owner covers its own side" is FALSE for them: a back-face hit must probe the entering
-    // side instead of fabricating region_from = owner — the fabricated value feeds the §4.4
-    // self-heal and drops one segment of medium attenuation behind the quad (audit H2).
-    if (thinRegions.length > 0) {
+    // Under 'nested' containment, regions outside `volumeRegions` never claim containment
+    // in scene_region_at, so a back-face hit probes the entering (-n) side instead of
+    // fabricating region_from = owner.
+    if (containment === 'nested' && nonVolumeRegions.length > 0) {
         lines.push('bool scene_region_thin(int region) {');
-        lines.push(`    return ${thinRegions.map((r) => `region == ${r}`).join(' || ')};`);
+        lines.push(`    return ${nonVolumeRegions.map((r) => `region == ${r}`).join(' || ')};`);
+        lines.push('}');
+        lines.push('');
+    }
+    // Under 'disjoint' containment with mixed volume and non-volume objects, exiting a
+    // volume sets region_from = owner while hitting the back of a non-volume keeps ambient.
+    const needVolumeGuard = containment === 'disjoint' && nonVolumeRegions.length > 0 && volumeRegions.length > 0;
+    if (needVolumeGuard) {
+        lines.push('bool scene_region_volume(int region) {');
+        lines.push(`    return ${volumeRegions.map((r) => `region == ${r}`).join(' || ')};`);
         lines.push('}');
         lines.push('');
     }
@@ -1687,26 +2094,52 @@ function generateSceneIntersect(arms: { primitive: boolean; mesh: boolean; insta
     if (arms.instanced) lines.push('    if (instanced_intersect(ray, hit)) found = true;');
     if (arms.table) lines.push('    if (scene_table_intersect(ray, hit)) found = true;');   // the scene TLAS (fable-object-tables)
     lines.push('    if (found) {');
-    lines.push('        // §4.2/§4.3: one outside-probe along the outward normal; owner covers its own side.');
-    lines.push('        // Which side the ray is on, and where the probe lands, are GEOMETRIC facts: both use');
-    lines.push('        // the geometric normal ng, never an interpolated or perturbed shading normal.');
-    lines.push('        int outside = scene_region_at(ambient_geodesic(hit.p, hit.ng, EPS_INTERFACE));');
-    lines.push('        if (ambient_dot(ray.direction, hit.ng, hit.p) < 0.0) {');
-    lines.push('            hit.region_from = outside;              // entering the owner');
-    lines.push('            hit.region_to   = hit.region_owner;');
-    lines.push('        } else {');
-    if (thinRegions.length > 0) {
-        lines.push('            // Back-face hit on a zero-thickness owner: probe the entering (-n) side.');
-        lines.push('            hit.region_from = scene_region_thin(hit.region_owner)');
-        lines.push('                ? scene_region_at(ambient_geodesic(hit.p, hit.ng, -EPS_INTERFACE))');
-        lines.push('                : hit.region_owner;             // solid owners cover their own side');
+    if (containment === 'none') {
+        lines.push('        // No volume interiors in this scene: every exterior/back-side region is ambient (-1).');
+        lines.push('        if (ambient_dot(ray.direction, hit.ng, hit.p) < 0.0) {');
+        lines.push('            hit.region_from = -1;');
+        lines.push('            hit.region_to   = hit.region_owner;');
+        lines.push('        } else {');
+        lines.push('            hit.region_from = -1;');
+        lines.push('            hit.region_to   = -1;');
+        lines.push('            hit.frame = ambient_frame(hit.p, -hit.frame.n);   // §4.1: n faces region_from');
+        lines.push('            hit.ng = -hit.ng;');
+        lines.push('        }');
+    } else if (containment === 'disjoint') {
+        lines.push('        // Disjoint volumes: outside is always ambient (-1); face orientation decides entry vs exit.');
+        lines.push('        if (ambient_dot(ray.direction, hit.ng, hit.p) < 0.0) {');
+        lines.push('            hit.region_from = -1;                   // entering from ambient');
+        lines.push('            hit.region_to   = hit.region_owner;');
+        lines.push('        } else {');
+        lines.push(needVolumeGuard
+            ? '            hit.region_from = scene_region_volume(hit.region_owner) ? hit.region_owner : -1;'
+            : '            hit.region_from = hit.region_owner;     // exiting the volume');
+        lines.push('            hit.region_to   = -1;');
+        lines.push('            hit.frame = ambient_frame(hit.p, -hit.frame.n);   // §4.1: n faces region_from');
+        lines.push('            hit.ng = -hit.ng;');
+        lines.push('        }');
     } else {
-        lines.push('            hit.region_from = hit.region_owner;     // exiting the owner');
+        lines.push('        // §4.2/§4.3: one outside-probe along the outward normal; volume owners cover their own side.');
+        lines.push('        // Which side the ray is on, and where the probe lands, are GEOMETRIC facts: both use');
+        lines.push('        // the geometric normal ng, never an interpolated or perturbed shading normal.');
+        lines.push('        int outside = scene_region_at(ambient_geodesic(hit.p, hit.ng, EPS_INTERFACE));');
+        lines.push('        if (ambient_dot(ray.direction, hit.ng, hit.p) < 0.0) {');
+        lines.push('            hit.region_from = outside;              // entering the owner');
+        lines.push('            hit.region_to   = hit.region_owner;');
+        lines.push('        } else {');
+        if (nonVolumeRegions.length > 0) {
+            lines.push('            // Back-face hit on a non-volume owner: probe the entering (-n) side.');
+            lines.push('            hit.region_from = scene_region_thin(hit.region_owner)');
+            lines.push('                ? scene_region_at(ambient_geodesic(hit.p, hit.ng, -EPS_INTERFACE))');
+            lines.push('                : hit.region_owner;             // volume owners cover their own side');
+        } else {
+            lines.push('            hit.region_from = hit.region_owner;     // exiting the owner');
+        }
+        lines.push('            hit.region_to   = outside;');
+        lines.push('            hit.frame = ambient_frame(hit.p, -hit.frame.n);   // §4.1: n faces region_from');
+        lines.push('            hit.ng = -hit.ng;                                  // and so does the geometric normal');
+        lines.push('        }');
     }
-    lines.push('            hit.region_to   = outside;');
-    lines.push('            hit.frame = ambient_frame(hit.p, -hit.frame.n);   // §4.1: n faces region_from');
-    lines.push('            hit.ng = -hit.ng;                                  // and so does the geometric normal');
-    lines.push('        }');
     lines.push('    }');
     lines.push('    return found;');
     lines.push('}');

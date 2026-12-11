@@ -61,6 +61,7 @@ describe('analyze — lighting (authoring-intent count)', () => {
 describe('analyze — media', () => {
     it('census flags: media / scattering / emissive / null interfaces', () => {
         const f = analyze(scene({
+            objects: [{ type: 'box', parameters: { center: [0, 0, 0], halfSize: [1, 1, 1] }, material: 'fog' }],
             materials: {
                 fog: { model: 'none', medium: { sigma_a: [0.1, 0.1, 0.1], sigma_s: [0.5, 0.5, 0.5], emission: [0.2, 0.2, 0.2] } },
             },
@@ -69,6 +70,19 @@ describe('analyze — media', () => {
         expect(f.media.hasScatteringMedia).toBe(true);
         expect(f.media.hasEmissiveMedia).toBe(true);
         expect(f.media.hasNullInterfaces).toBe(true);
+    });
+
+    it('ambientMedium with model none does NOT flag hasNullInterfaces when no object uses it', () => {
+        const f = analyze(scene({
+            ambientMedium: 'fog',
+            materials: {
+                m: { model: 'lambert', albedo: [0.5, 0.5, 0.5] },
+                fog: { model: 'none', medium: { sigma_a: [0.1, 0.1, 0.1], sigma_s: [0.2, 0.2, 0.2] } },
+            },
+        }));
+        expect(f.media.hasMedia).toBe(true);
+        expect(f.media.hasScatteringMedia).toBe(true);
+        expect(f.media.hasNullInterfaces).toBe(false);
     });
 
     it('ambientMedium alone flags hasMedia', () => {

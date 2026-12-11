@@ -26,14 +26,10 @@ export const planeDescriptor: PrimitiveDescriptor = {
         { name: 'offset', kind: 'length', shape: 'number', required: false, default: 0.0 },
     ],
     glsl: planeGLSL,
-    provides: { sdf: true, analytic: true },
-    // THE unbounded shape (impl-plan-sdf-as-shape §2.3): a plane has no finite bound to
-    // declare, so a marched plane is always visited and marches the open interval. This
-    // is the declaration the rule demands — silence would be a compile error.
-    marchBound: 'unbounded',
+    provides: { sdf: false, analytic: true },
+    thin: true,
     similarityClosed: true,   // orientation lives in the normal row (coupled fold below)
-    // Canonical form: unit normal + rescaled offset (the framework applies this ONCE
-    // on every Planner path — the SDF expression is a true distance bound only then).
+    // Canonical form: unit normal + rescaled offset (applied once on every Planner path).
     canonicalize: (v) => ({ ...v, ...canonicalPlane(v.normal as number[], v.offset as number | undefined) }),
     // (R·n̂, s·d − ⟨t, R·n̂⟩) — the coupled rule, over already-canonical values.
     fold: (v, g) => {

@@ -5,7 +5,10 @@ WavelengthSample wavelengths_sample() {
         float lambda = wavelength_from_cdf(fract(u + 0.25 * float(i)));
         camera_sample.wl.lambda[i] = lambda;
         camera_sample.pdf[i] = wavelength_pdf(lambda);
+        g_spectral_curves[i] = spectral_curves(lambda);
+        g_spectral_d65[i] = g_spectral_curves[i].w;
     }
+    g_spectral_lane = -1;
     return camera_sample;
 }
 
@@ -27,7 +30,9 @@ Spectrum spectrum_collapse_to_hero(Spectrum s) {
 vec3 color_to_pixel(vec2 film, Direction ray_dir, Radiance L, WavelengthSample camera_sample) {
     vec3 pixel = vec3(0.0);
     for (int i = 0; i < 4; ++i) {
+        g_spectral_lane = i;
         pixel += sensor_response(camera_sample.wl.lambda[i], film, ray_dir) * (L[i] / camera_sample.pdf[i]);
     }
+    g_spectral_lane = -1;
     return 0.25 * pixel;
 }

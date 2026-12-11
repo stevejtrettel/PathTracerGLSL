@@ -31,7 +31,7 @@ export const submergedScene: SceneDescription = {
         },
         // Emissive checker backwall: solid below z = -2 (inside the pool)
         {
-            type: 'plane', parameters: { normal: [0, 0, 1], offset: 2.0 },
+            type: 'halfspace', parameters: { normal: [0, 0, 1], offset: 2.0 },
             material: 'screen', backend: 'sdf',
         },
     ],

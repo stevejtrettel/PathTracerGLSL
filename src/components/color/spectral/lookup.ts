@@ -1,13 +1,21 @@
 import type { Vec3 } from '../../../compiler/types.js';
 import { spectralData as data } from './data.js';
 
-/** Trilinear lookup on the shipped RGBA float32 atlas; polynomial coordinate is (λ−360)/470. */
-export function spectralCoefficients(rgb: Vec3, atlas: Float32Array): Vec3 {
+/** Precomputed atlas cell coordinates and trilinear weights for a bounded non-grey RGB
+ *  in (0, 1]^3. Matches spectral_coefficients() in lookup.glsl bit-for-bit, allowing
+ *  compile-time constant lifts to skip the 6-step binary search + 2 zNodes fetches. */
+export function spectralCell(rgb: Vec3): {
+    channel: number; ix: number; iy: number; lo: number;
+    fx: number; fy: number; fz: number;
+} {
     const channel = rgb[0] >= rgb[1] && rgb[0] >= rgb[2] ? 0 : rgb[1] >= rgb[2] ? 1 : 2;
     const z = rgb[channel];
-    const x = rgb[(channel + 1) % 3] / z * 63, y = rgb[(channel + 2) % 3] / z * 63;
-    const ix = Math.min(Math.floor(x), 62), iy = Math.min(Math.floor(y), 62);
-    const fx = x - ix, fy = y - iy;
+    const x = rgb[(channel + 1) % 3] / z * 63;
+    const y = rgb[(channel + 2) % 3] / z * 63;
+    const ix = Math.min(Math.floor(x), 62);
+    const iy = Math.min(Math.floor(y), 62);
+    const fx = x - ix;
+    const fy = y - iy;
     let lo = 0, hi = 63;
     for (let step = 0; step < 6; ++step) {
         const mid = (lo + hi) >> 1;
@@ -15,6 +23,12 @@ export function spectralCoefficients(rgb: Vec3, atlas: Float32Array): Vec3 {
         else hi = mid;
     }
     const fz = (z - data.zNodes[lo]) / (data.zNodes[lo + 1] - data.zNodes[lo]);
+    return { channel, ix, iy, lo, fx, fy, fz };
+}
+
+/** Trilinear lookup on the shipped RGBA float32 atlas; polynomial coordinate is (λ−360)/470. */
+export function spectralCoefficients(rgb: Vec3, atlas: Float32Array): Vec3 {
+    const { channel, ix, iy, lo, fx, fy, fz } = spectralCell(rgb);
     const node = (x: number, y: number, z: number, c: number) => atlas[4 * (((channel * 64 + z) * 64 + y) * 64 + x) + c];
     const mix = (a: number, b: number, f: number) => a * (1 - f) + b * f;
     const plane = (z: number, c: number) => mix(

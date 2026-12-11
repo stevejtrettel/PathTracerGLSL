@@ -13,6 +13,7 @@
 // rng-owen-sobol-tried-reverted; its re-arrival gets a strategy knob on this registry).
 
 import pcg4dGLSL from './pcg4d/pcg4d.glsl?raw';
+import pcg32GLSL from './pcg32/pcg32.glsl?raw';
 
 export interface SamplerDescriptor {
     id: string;
@@ -21,5 +22,6 @@ export interface SamplerDescriptor {
 }
 
 export const SAMPLERS: Record<string, SamplerDescriptor> = {
+    pcg32: { id: 'pcg32', glsl: pcg32GLSL },
     pcg4d: { id: 'pcg4d', glsl: pcg4dGLSL },
 };

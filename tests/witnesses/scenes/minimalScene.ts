@@ -12,7 +12,7 @@ export const minimalScene: SceneDescription = {
         // under auto both would resolve analytic and the cross-backend witness would
         // silently compare a scene with itself. The pin is the coverage tool doing its job.
         {
-            type: 'plane', parameters: { normal: [0, 1, 0], offset: 1.0 },
+            type: 'halfspace', parameters: { normal: [0, 1, 0], offset: 1.0 },
             material: 'ground', backend: 'sdf',
         },
         {

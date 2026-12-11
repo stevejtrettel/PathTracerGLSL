@@ -56,14 +56,13 @@ float fp_uncertainty(Point p) {
 }
 
 // Declared-EUCLIDEAN sampler helper (light samplers, phase ONBs — sites carrying the
-// METRIC EXEMPTION). Deliberately distinct from ambient_frame(), the METRIC SEAM that
-// builds shading frames and gets swapped per space: any construction/pivot works here
-// because a sampler only needs SOME orthonormal completion, while ambient_frame's output
-// is contract surface (Frame) that curved-space occupants replace wholesale.
+// METRIC EXEMPTION). Duff et al. 2017 branchless, sqrt-free right-handed basis for unit n.
 void build_basis(vec3 n, out vec3 t, out vec3 b) {
-    vec3 up = abs(n.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-    t = normalize(cross(up, n));
-    b = cross(n, t);
+    float s = n.z < 0.0 ? -1.0 : 1.0;
+    float a = -1.0 / (s + n.z);
+    float b_xy = n.x * n.y * a;
+    t = vec3(1.0 + s * n.x * n.x * a, s * b_xy, -s * n.x);
+    b = vec3(b_xy, s + n.y * n.y * a, -n.y);
 }
 
 // Concentric (Shirley) map [0,1)² → unit disk — equal-area, low distortion (pbrt's

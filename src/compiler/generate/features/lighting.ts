@@ -67,10 +67,41 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
             });
         }
     }
-    // Shadow query behind the §6.3 contract — the compiler specializes: the boolean-fast-path
-    // opaque form for media-free scenes, the spectral segment walker (composing the generated
-    // medium_transmittance, seam 2) when media exist. The NEE call sites never change.
-    if (plan.program.media.shadowWalker) {
+    // Shadow query behind the §6.3 contract — four specialized forms:
+    //   1. uniformAmbientShadow: single occlusion test (scene_intersect_any) + ambient transmittance;
+    //   2. bounded media, no null interfaces: single occlusion test + starting-region transmittance;
+    //   3. general media with null interfaces: multi-segment re-spawn walker (shadow/media/media.glsl);
+    //   4. media-free: boolean opaque fast path (shadow/opaque/opaque.glsl).
+    if (plan.program.media.uniformAmbientShadow) {
+        blocks.push({
+            origin: 'generated:shadow-ambient',
+            source: [
+                '// Shadow transmittance — uniform ambient medium (no bounded volumes or null interfaces):',
+                '// single occlusion query + transmittance over the segment to the light.',
+                'Spectrum shadow_transmittance(Ray shadow_ray, Point light_p, int crossings_left) {',
+                '    float dist = length(light_p - shadow_ray.origin) - SHADOW_BACKOFF;',
+                '    if (dist <= 0.0) return SPECTRUM_ONE;',
+                '    if (scene_intersect_any(shadow_ray, dist)) return SPECTRUM_ZERO;',
+                `    return medium_transmittance(${plan.ambientMedium}, shadow_ray, dist);`,
+                '}',
+            ].join('\n'),
+        });
+    } else if (plan.program.media.shadowWalker && !plan.program.media.nullInterfaces) {
+        blocks.push({
+            origin: 'generated:shadow-bounded',
+            source: [
+                '// Shadow transmittance — bounded media, no null interfaces:',
+                '// any boundary blocks, so one blocker-first occlusion query suffices.',
+                'Spectrum shadow_transmittance(Ray shadow_ray, Point light_p, int crossings_left) {',
+                '    float dist = length(light_p - shadow_ray.origin) - SHADOW_BACKOFF;',
+                '    if (dist <= 0.0) return SPECTRUM_ONE;',
+                '    if (scene_intersect_any(shadow_ray, dist)) return SPECTRUM_ZERO;',
+                '    int med_mat = material_of(scene_region_at(shadow_ray.origin));',
+                '    return material_has_medium(med_mat) ? medium_transmittance(med_mat, shadow_ray, dist) : SPECTRUM_ONE;',
+                '}',
+            ].join('\n'),
+        });
+    } else if (plan.program.media.shadowWalker) {
         blocks.push({ origin: 'components/transport/shadow/media/media.glsl', source: shadowMediaGLSL });
     } else {
         blocks.push({ origin: 'components/transport/shadow/opaque/opaque.glsl', source: shadowOpaqueGLSL });
@@ -259,9 +290,13 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
     // The env pdf query links only from the MIS sites (the environmentPdf decision):
     // under plain NEE the sampler carries its own ls.pdf and nothing queries by direction.
     if (plan.program.environmentPdf) requires.push('environment_pdf');
-    if (plan.program.media.shadowWalker) {
-        // shadow_media walks segments: re-spawned scene_intersect + the generated seams.
-        requires.push('scene_intersect', 'material_of', 'material_has_medium', 'is_null_interface', 'medium_transmittance');
+    if (plan.program.media.uniformAmbientShadow) {
+        requires.push('scene_intersect_any', 'medium_transmittance');
+    } else if (plan.program.media.shadowWalker && !plan.program.media.nullInterfaces) {
+        requires.push('scene_intersect_any', 'scene_region_at', 'material_of', 'material_has_medium', 'medium_transmittance');
+    } else if (plan.program.media.shadowWalker) {
+        // shadow_media walks segments: re-spawned scene_intersect + scene_region_at + the generated seams.
+        requires.push('scene_intersect', 'scene_region_at', 'material_of', 'material_has_medium', 'is_null_interface', 'medium_transmittance');
     } else {
         requires.push('scene_intersect_any');   // the §6.3 boolean fast path
     }

@@ -7,7 +7,7 @@ import type { SceneDescription, RenderStrategy, MaterialModel, MediumDescription
 import { isValueParam, mediumRoutesToTracking, mediumWeightsAbsorption, mediumScatters, isMeshObject, isInstancedObject } from '../types.js';
 import type { SceneFeatures } from '../analyze/types.js';
 import { resolveColorProperty, resolveScalarProperty } from './values.js';
-import { MATERIAL_MODELS, modelTwoSidedShading, modelIndexRow, EMISSION_KEY } from '../../components/materials/index.js';
+import { MATERIAL_MODELS, modelTwoSidedShading, modelTerminatesOnHit, modelIndexRow, EMISSION_KEY } from '../../components/materials/index.js';
 import { LIGHT_KINDS, applyAuthoredDefaults, DEFAULT_LIGHT_SELECTION } from '../../components/lights/index.js';
 import { isRadiometric } from '../../components/descriptors.js';
 import { lightTableLayout } from '../../components/lights/table.js';
@@ -37,6 +37,7 @@ import { meshLocalBox } from '../../components/intersection/mesh/topology.js';
 import { dataTenantsOf, keepsLocalFrame, materialReadsUv, lightRosterOf, authoredLightEmission, batchNeedsInterior, batchPlacementRecordOf, lightBatchesOf, samplesBatchLights, dataReadsOf, unionDataReads } from './dataTenants.js';
 import { planDataLayout } from '../../components/data/ledger.js';
 import { resolveMeasurement } from './measurement.js';
+import { classifyContainment } from './containment.js';
 import { AOVS } from '../../components/aov/index.js';
 import { planPictures, pictureBuffer, bufferRef, ACCUMULATION_BUFFER } from './pictures.js';
 import { sceneInstanceBatches, instanceAttributeRows, placementCount } from '../../components/intersection/instancing/instancing.js';
@@ -296,8 +297,8 @@ export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePla
             materials.push({
                 id: matId,
                 name: `__light_${id}`,
-                model: 'lambert',
-                values: resolveMaterialValues('lambert', { albedo: [0.0, 0.0, 0.0], emission: authoredLightEmission(light.emission) as MaterialProperty }),
+                model: 'emitter',
+                values: resolveMaterialValues('emitter', { emission: authoredLightEmission(light.emission) as MaterialProperty }),
                 medium: null,
             });
             const regionId = objectIndex++;
@@ -559,6 +560,22 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
 
     // Dispersion needs a spectral program: RGB evaluates every index at the d line.
     const dispersion = measurement.color === 'spectral' ? planDispersion(scenePlan) : { record: null, kinds: new Set<string>() };
+    // Containment regime (none / disjoint / nested): decided once here from the scene's
+    // volume-claiming objects; intersection and transport both read this decision.
+    const containment = classifyContainment(objects, meshes, instanceBatches, materials, scenePlan.ambientMedium >= 0);
+    const hasShadowWalker = features.media.hasMedia && lighting !== null;
+    const hasDeflecting = features.media.hasMedia && materials.some((m) => m.medium !== null && m.medium.ior !== undefined);
+    const uniformAmbientShadow = hasShadowWalker
+        && containment === 'none'
+        && !features.media.hasNullInterfaces
+        && !hasDeflecting
+        && scenePlan.ambientMedium >= 0
+        && materials.find((m) => m.id === scenePlan.ambientMedium)?.medium !== null;
+    const fullShadowWalker = hasShadowWalker && !uniformAmbientShadow;
+    const sceneRegionAt = containment === 'nested'
+        || (features.media.hasMedia && containment !== 'none')
+        || fullShadowWalker
+        || hasDeflecting;
     return {
         dispersion: dispersion.record,
         spectrumKinds: measurement.color === 'spectral' ? spectrallyEvaluatedKinds(scenePlan, scene, dispersion.kinds) : [],
@@ -612,13 +629,16 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
             // table, because the unrolled regime emits one march loop per object and the
             // shader compile grows superlinearly (measurements on the constant).
             objectDispatch,
-            // The opaque shadow fast path is scene_intersect_any's only caller; the
-            // media shadow walker re-spawns scene_intersect instead (§6.3).
-            anyQuery: lighting !== null && !features.media.hasMedia,
+            // Opaque shadows AND no-null-interface media shadows (uniform-ambient or bounded)
+            // use blocker-first scene_intersect_any; only null-interface media shadows need
+            // the multi-segment re-spawn walker (§6.3).
+            anyQuery: lighting !== null && (!features.media.hasMedia || !features.media.hasNullInterfaces),
             // Any leaf with a {param} transform field (fable-transforms §6) — gates
             // glsl/core/placement.glsl + the rigid-frame query tiers. (Instanced batches
             // also need placement.glsl — the feature includes it on `instanced` too.)
             drivenPlacement: scene.objects.some((o) => !isInstancedObject(o) && isDrivenTransform(o.transform)),
+            containment,
+            sceneRegionAt,
         },
         materials: {
             models: brdfModels,
@@ -633,6 +653,7 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
             // shading normal, so the light tree's horizon cull must disarm there. Gated
             // on NEE because without it there is no selection to shape at all.
             twoSidedShading: lighting !== null && brdfModels.some(modelTwoSidedShading),
+            terminatesOnHit: brdfModels.some(modelTerminatesOnHit),
             // Directional-emission gates (softbeam v0, fable-emitter-profiles): backing
             // materials whose hit-side emission is cone-gated by the kind's emissionCone
             // fact — registry-driven, baked literals (light geometry rows are constant).
@@ -662,7 +683,8 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
             nullInterfaces: features.media.hasNullInterfaces,
             // GRIN (fable-variable-ior.md): any planned medium carries a refractive index.
             deflecting: materials.some((m) => m.medium !== null && m.medium.ior !== undefined),
-            shadowWalker: features.media.hasMedia && lighting !== null,
+            shadowWalker: hasShadowWalker,
+            uniformAmbientShadow,
             mediumEval: scatteringArms && lighting !== null,
             mediumPdf: scatteringArms && mis,
             // Distinct scattering models present → the MediumProperties field union + the

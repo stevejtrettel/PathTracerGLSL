@@ -20,7 +20,7 @@ export const FIELDS: Record<string, (p: number[], v: PrimitiveValues) => number>
         const c = v.center as number[];
         return Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) - (v.radius as number);
     },
-    plane: (p, v) => {
+    halfspace: (p, v) => {
         const n = v.normal as number[];
         return p[0] * n[0] + p[1] * n[1] + p[2] * n[2] + (v.offset as number);
     },

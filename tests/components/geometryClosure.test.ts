@@ -84,6 +84,17 @@ const GEOMETRY: Record<string, ShapeGeometry> = {
         },
         onSurface: (v, p) => Math.abs(dot(v3(v, 'normal'), p) + f(v, 'offset')) < EPS * 100,
     },
+    halfspace: {
+        values: { normal: [0, 2, 1], offset: 0.75 },
+        surfacePoints: (v) => {
+            const n = v3(v, 'normal');
+            const base = mul(n, -f(v, 'offset'));
+            const t1 = tangent(n), t2 = cross(n, t1);
+            return [[0, 0], [1, 0], [-0.5, 2], [3, -1]].map(([a, b]) =>
+                add(add(base, mul(t1, a)), mul(t2, b)));
+        },
+        onSurface: (v, p) => Math.abs(dot(v3(v, 'normal'), p) + f(v, 'offset')) < EPS * 100,
+    },
     quad: {
         values: { corner: [-1, 0, 2], edge1: [2, 0.5, 0], edge2: [0, 1, 1.5] },
         surfacePoints: (v) => {

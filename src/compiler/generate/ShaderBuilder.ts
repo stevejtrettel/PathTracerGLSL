@@ -6,6 +6,7 @@ import type { PlannedTexture } from './features/types.js';
 import type { ShaderBlock, BlockMapping } from './ShaderIR.js';
 import { assembleBlocks } from './ShaderIR.js';
 import type { MergedContributions } from './features/merge.js';
+import { lowerShaderBlocks, type ShaderDocContext } from '../lower/index.js';
 
 // Display components assembled by the Generator itself (not a swappable feature).
 // fullscreen.vert + display.glsl are fixed plumbing/math (glsl/shared/): fullscreen.vert
@@ -22,7 +23,13 @@ export interface ShaderBuildResult {
     sourceMaps: Map<string, BlockMapping[]>;
 }
 
-export function buildShaders(merged: MergedContributions, rendererId: string, tonemap: ProgramDescription['view']['tonemap'], pictures: PlannedPicture[]): ShaderBuildResult {
+export function buildShaders(
+    merged: MergedContributions,
+    rendererId: string,
+    tonemap: ProgramDescription['view']['tonemap'],
+    pictures: PlannedPicture[],
+    doc?: ShaderDocContext,
+): ShaderBuildResult {
     const shaders = new Map<string, ShaderProgram>();
     const sourceMaps = new Map<string, BlockMapping[]>();
 
@@ -32,8 +39,9 @@ export function buildShaders(merged: MergedContributions, rendererId: string, to
         { origin: 'glsl/shared/fullscreen.vert.glsl', source: fullscreenVertGLSL },
     ]);
 
-    // Pathtracer fragment — from the feature contributions merged in section order (§2.10)
-    const ptAssembled = assembleBlocks(buildPathtracerBlocks(merged, pictures));
+    // Pathtracer fragment — from the feature contributions merged in section order (§2.10),
+    // lowered via GLSL AST passes (tree-shaking, trivial wrapper inlining, constant folding).
+    const ptAssembled = assembleBlocks(lowerShaderBlocks(buildPathtracerBlocks(merged, pictures), doc));
     const mainShaderId = `${rendererId}-main`;
     shaders.set(mainShaderId, {
         vertex: vertexAssembled.source,

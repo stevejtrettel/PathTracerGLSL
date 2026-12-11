@@ -42,6 +42,29 @@ MediumSample medium_sample_analytic(MediumProperties m, Ray ray, float t_max, ve
     return ms;
 }
 
+// Grayscale homogeneous specialization: identical to medium_sample_analytic when every
+// channel shares the same sigma_a and sigma_s, with zero channel-MIS overhead and zero exp().
+MediumSample medium_sample_analytic_gray(float sigma_t, float albedo, Ray ray, float t_max, float xi) {
+    float t = sigma_t == 0.0 ? t_max : -log(1.0 - xi) / sigma_t;
+
+    MediumSample ms;
+    ms.deflected = false;
+    ms.eta_scale = 1.0;
+    ms.radiance = SPECTRUM_ZERO;
+    if (t < t_max) {
+        ms.scattered = true;
+        ms.t         = t;
+        ms.exit_p    = ambient_geodesic(ray.origin, ray.direction, t);
+        ms.exit_dir  = ray.direction;
+        ms.weight    = Spectrum(albedo);
+    } else {
+        ms.scattered = false;
+        ms.t         = t_max;
+        ms.weight    = SPECTRUM_ONE;
+    }
+    return ms;
+}
+
 // Seam 2 (per-segment shadow transmittance): exact Beer–Lambert over FULL σ_t — absorption
 // plus out-scatter, the standard single-scattering shadow approximation. Residual ratio
 // tracking degenerates to exactly this for homogeneous media (the heterogeneous upgrade is

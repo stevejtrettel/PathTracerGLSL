@@ -71,25 +71,25 @@ describe('two-sided light query: the door opens off ONE declared fact', () => {
         const frag = fragmentOf(scene('twosided'), strategy('bvh', 'mis'));
         expect(frag).toContain('bool material_two_sided(int mat)');
         // The RUNTIME arm — not the folded constant (the scene also has lambert).
-        expect(frag).toContain('return LightQuery(hit.p, hit.frame.n, material_two_sided(mat));');
-        // The medium/camera queries stay one-sided-irrelevant (n = 0 says it already).
-        expect(frag).toContain('LightQuery(p, vec3(0.0), false)');
+        expect(frag).toContain('LightQuery(hit.p, hit.n, material_two_sided(mat))');
+        // Unused light_query_medium is pruned in a medium-free scene.
+        expect(frag).not.toContain('light_query_medium');
     });
 
     it('a hemisphere-only scene carries NEITHER the predicate NOR a runtime bit', () => {
-        // Exact linkage: the decision folds the question away entirely (this is the
-        // shape EVERY existing scene keeps — the reason T1 changes no pixel).
+        // Exact linkage: the decision folds the question away entirely, and constant-bool
+        // struct field propagation eliminates `LightQuery.two_sided` completely.
         const frag = fragmentOf(scene('ggx'), strategy('bvh', 'mis'));
         expect(frag).not.toContain('material_two_sided');
-        expect(frag).toContain('return LightQuery(hit.p, hit.frame.n, false);');
+        expect(frag).not.toContain('two_sided');
+        expect(frag).toContain('LightQuery(hit.p, hit.n)');
     });
 
-    it('the predicate exists under power selection too (policy is selection-independent)', () => {
-        // The CULL is the bvh occupant's, but the support fact is the material's: the
-        // query says the same thing under any selection, so swapping the estimator axis
-        // can never change what the BSDF claims about itself.
+    it('the predicate is pruned under power selection once LightQuery.two_sided is unused', () => {
+        // Power selection does not consult LightQuery.two_sided, so Phase 5 narrows it out
+        // and tree-shakes material_two_sided away cleanly.
         const frag = fragmentOf(scene('twosided'), strategy('power', 'nee'));
-        expect(frag).toContain('material_two_sided(mat)');
+        expect(frag).not.toContain('material_two_sided');
     });
 
     it('the REAL occupant walks through the same door', () => {
@@ -110,7 +110,7 @@ describe('two-sided light query: the door opens off ONE declared fact', () => {
         };
         const frag = fragmentOf(glass, strategy('bvh', 'mis'));
         expect(frag).toContain('bool material_two_sided(int mat)');
-        expect(frag).toContain('return LightQuery(hit.p, hit.frame.n, material_two_sided(mat));');
+        expect(frag).toContain('LightQuery(hit.p, hit.n, material_two_sided(mat))');
         // Both lobes link: NEE evaluates it (non-delta) and MIS queries its pdf.
         expect(frag).toContain('rough_dielectric_eval');
         expect(frag).toContain('rough_dielectric_pdf');

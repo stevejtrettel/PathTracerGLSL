@@ -4,6 +4,7 @@ import type { SceneDescription, RenderStrategy, CompiledRenderer, SourceMap } fr
 import type { RenderPlan } from '../plan/types.js';
 import type { DiagnosticBag } from '../../errors/core/DiagnosticBag.js';
 import { buildShaders } from './ShaderBuilder.js';
+import { buildShaderDocContext } from '../lower/index.js';
 import { collectFeatures } from './features/index.js';
 import { buildPipeline, buildUniforms, buildExportTargets, buildLdrRecipe } from './PipelineBuilder.js';
 
@@ -20,7 +21,8 @@ export function generate(
     const merged = collectFeatures(plan, bag);
 
     const pictures = plan.pipeline.pictures;
-    const { shaders, sourceMaps: blockMaps } = buildShaders(merged, rendererId, plan.program.view.tonemap, pictures);
+    const doc = buildShaderDocContext(plan, scene.id, strategy.id);
+    const { shaders, sourceMaps: blockMaps } = buildShaders(merged, rendererId, plan.program.view.tonemap, pictures, doc);
 
     // WebGL2 guarantees 4 draw buffers (MAX_DRAW_BUFFERS ≥ 4), and every picture is one of
     // them. Past the floor the engine would fail at load; reject it here with the roster.

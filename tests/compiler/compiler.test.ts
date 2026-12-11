@@ -181,9 +181,9 @@ describe('Compiler', () => {
             // Auto: 6 planes + sphere → closed form; box → its bounded march. ONE
             // dispatch over both (impl-plan-sdf-as-shape T5).
             expect(frag).toContain('primitive_intersect');
-            expect(frag).toContain('plane_intersect');
+            expect(frag).toContain('abs(ray.direction.y) >= 1e-8');   // axis-aligned plane fast path (plane_intersect pruned)
             expect(frag).toContain('sphere_intersect');
-            expect(frag).toContain('box_sdf');
+            expect(frag).toContain('box_intersect_inv');              // analytic box (unused box_sdf pruned)
             for (let i = 0; i < 8; i++) {
                 expect(frag, `region ${i}`).toContain(`region == ${i}`);
             }
@@ -230,7 +230,8 @@ describe('Compiler', () => {
             const origins = sm.blocks.map(b => b.origin);
             expect(origins).toContain('glsl/core/structs.glsl');
             expect(origins).toContain('generated:primitive-dispatch');
-            expect(origins).toContain('generated:sdf-fields');   // containment targets for the marched objects
+            expect(origins).toContain('generated:sdf-march');    // generated march loops for the marched shapes
+            expect(origins).not.toContain('generated:sdf-fields'); // opaque-only scene: no containment probe needed
             expect(origins).toContain('generated:material-lookup');
             // The marching tolerances the shapes' own <type>_sdf_intersect is written
             // against (impl-plan-sdf-as-shape T1/T3 — raymarch.glsl and its global

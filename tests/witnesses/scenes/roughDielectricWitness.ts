@@ -34,7 +34,7 @@ export const roughSmoothLimit: SceneDescription = {
     name: 'Rough dielectric — smooth limit (F-ETA twin)',
     ambientSpace: { type: 'euclidean' },
     objects: [
-        { type: 'plane', parameters: { normal: [0, 1, 0], offset: 0.0 }, material: 'water' },
+        { type: 'halfspace', parameters: { normal: [0, 1, 0], offset: 0.0 }, material: 'water' },
         { type: 'plane', parameters: { normal: [0, 1, 0], offset: 1.0 }, material: 'glow' },
     ],
     materials: {

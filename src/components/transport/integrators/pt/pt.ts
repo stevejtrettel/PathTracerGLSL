@@ -98,16 +98,18 @@ function traceParams(p: ProgramDescription): string {
 function walkRequires(f: Flags, p: ProgramDescription): string[] {
     const req = ['scene_intersect', 'material_of', 'scene_material_properties'];
     for (const name of p.measurement.aovs ?? []) req.push(`${name}_aov`);
-    if (f.media) req.push('material_has_medium', 'medium_sample', 'scene_region_at');
+    if (f.media) req.push('material_has_medium', 'medium_sample');
+    if (f.cameraMediumProbe) req.push('scene_region_at');
     if (f.scattering) req.push('scene_medium_properties');
     // The interior rule's survival source (docs/fable-subsurface.md §6) — required exactly
     // where the rule is emitted, so seam-unused stays honest.
     if (f.rr && f.weightedAbsorption) req.push('medium_survival');
     if (f.nulls) req.push('is_null_interface');
-    if (f.transmission) req.push('ior_of');
+    if (f.trackEtaScale) req.push('ior_of');
     if (f.dispersion) req.push('surface_uses_dispersion');
     // The generated light-query constructor's runtime arm (fable-rough-dielectric §3.3).
     if (f.twoSided) req.push('material_two_sided');
+    if (f.terminatesOnHit) req.push('material_terminates');
     return req;
 }
 
@@ -154,9 +156,9 @@ function pathState(f: Flags): ShaderBlock {
         ...kernelStateFields(f),
     ];
     if (f.dispersion) lines.push('    bool wavelengths_collapsed;');
-    if (f.media) lines.push('    int current_medium;      // walk, §4.4: THE medium variable — classified, never a stack');
+    if (f.media && !f.uniformAmbientOnly) lines.push('    int current_medium;      // walk, §4.4: THE medium variable — classified, never a stack');
     if (f.nulls) lines.push('    int null_crossings;      // walk: crossings so far, against measurement.maxNullCrossings');
-    if (f.transmission) lines.push('    float eta_scale;         // walk, §7.2: η² compression divided out of the RR metric only');
+    if (f.trackEtaScale) lines.push('    float eta_scale;         // walk, §7.2: η² compression divided out of the RR metric only');
     lines.push(
         '};',
         '',
@@ -168,9 +170,11 @@ function pathState(f: Flags): ShaderBlock {
         ...kernelStateInit(f),
     );
     if (f.dispersion) lines.push('    s.wavelengths_collapsed = false;');
-    if (f.media) lines.push('    s.current_medium = scene_region_at(ray.origin);   // camera may start inside a medium');
+    if (f.media && !f.uniformAmbientOnly) {
+        lines.push('    s.current_medium = scene_region_at(ray.origin);   // camera may start inside a medium');
+    }
     if (f.nulls) lines.push('    s.null_crossings = 0;');
-    if (f.transmission) lines.push('    s.eta_scale = 1.0;');
+    if (f.trackEtaScale) lines.push('    s.eta_scale = 1.0;');
     lines.push('    return s;', '}');
     return { origin: 'generated:transport/state', source: lines.join('\n') };
 }
@@ -202,7 +206,7 @@ function shadowCrossingsLeft(f: Flags): ShaderBlock {
 // ============================================================================
 
 function roulette(f: Flags): ShaderBlock {
-    const metric = f.transmission
+    const metric = f.trackEtaScale
         ? 'spectrum_max(s.throughput) * s.eta_scale);   // η²-corrected (§7.2 note)'
         : 'spectrum_max(s.throughput));   // §2.5: basis-agnostic, no Rec.709 weights';
     return {
@@ -316,7 +320,9 @@ function walk(p: ProgramDescription, f: Flags): ShaderBlock {
             '',
             '        // The volumetric component\'s call site (§2): one segment, ending at the',
             '        // boundary or far clip; entering/exiting is the interface machinery below.',
-            '        int med_mat = material_of(s.current_medium);',
+            f.uniformAmbientOnly
+                ? '        int med_mat = material_of(-1);'
+                : '        int med_mat = material_of(s.current_medium);',
             '        if (material_has_medium(med_mat)) {',
         );
         if (f.equiangular) {
@@ -357,7 +363,7 @@ function walk(p: ProgramDescription, f: Flags): ShaderBlock {
                 `                if (bounce == ${N}) break;   // the bend is an event: over budget`,
                 '                kernel_record(s, 1.0, light_query_medium(ms.exit_p), true);',
             );
-            if (f.transmission) {
+            if (f.trackEtaScale) {
                 lines.push('                s.eta_scale *= ms.eta_scale;   // interior L/n² compression (§7.2)');
             }
             lines.push(
@@ -392,9 +398,11 @@ function walk(p: ProgramDescription, f: Flags): ShaderBlock {
         lines.push(
             '        }',
             '        if (!boundary) { kernel_score_miss(s); break; }',
-            '',
-            '        // §4.4 self-heal: a missed boundary event mistracks one segment and repairs here.',
-            '        if (hit.region_from != s.current_medium) s.current_medium = hit.region_from;',
+            ...(f.uniformAmbientOnly ? [] : [
+                '',
+                '        // §4.4 self-heal: a missed boundary event mistracks one segment and repairs here.',
+                '        if (hit.region_from != s.current_medium) s.current_medium = hit.region_from;',
+            ]),
         );
     } else {
         lines.push('        if (!scene_intersect(s.ray, hit)) { kernel_score_miss(s); break; }');
@@ -415,10 +423,6 @@ function walk(p: ProgramDescription, f: Flags): ShaderBlock {
             '        }',
         );
     }
-    lines.push(
-        '        MaterialProperties props = scene_material_properties(mat, hit.p, hit.uv, hit.element, hit.wl);',
-        '        Direction wo = -s.ray.direction;',
-    );
     if (aovs.length > 0) {
         // THE AOV CAPTURE (components/aov README). bounce == 0 here means the first non-null
         // surface, reached with no scattering event or GRIN traversal before it (nulls keep
@@ -427,24 +431,33 @@ function walk(p: ProgramDescription, f: Flags): ShaderBlock {
         // averaged AOV is its surface value times the camera-ray transmittance; a path a medium
         // ended arrives with throughput 0. Before the budget break, so maxBounces 0 has AOVs too.
         lines.push(
+            '        MaterialProperties props = scene_material_properties(mat, hit.p, hit.uv, hit.element, hit.wl);',
+            '        Direction wo = -s.ray.direction;',
             '        if (bounce == 0) {',
             ...aovs.map((name) => `            aov_${name} = ${name}_aov(mat, hit, wo, props, s.throughput);`),
             '        }',
+            '',
+            '        kernel_score_emitter_hit(s, hit, wo);   // settle last bounce\'s deferred estimate',
+            ...(f.terminatesOnHit ? ['        if (material_terminates(mat)) break;   // pure emitter/absorber: no scatter, skip NEE & continuation'] : []),
+            `        if (bounce == ${N}) break;   // budget reached: emission is the last term counted`,
+        );
+    } else {
+        lines.push(
+            '        Direction wo = -s.ray.direction;',
+            '        kernel_score_emitter_hit(s, hit, wo);   // settle last bounce\'s deferred estimate',
+            ...(f.terminatesOnHit ? ['        if (material_terminates(mat)) break;   // pure emitter/absorber: no scatter, skip NEE & continuation'] : []),
+            `        if (bounce == ${N}) break;   // budget reached: emission is the last term counted`,
+            '        MaterialProperties props = scene_material_properties(mat, hit.p, hit.uv, hit.element, hit.wl);',
         );
     }
-    lines.push(
-        '',
-        '        kernel_score_emitter_hit(s, hit, mat, wo, props);   // settle last bounce\'s deferred estimate',
-        `        if (bounce == ${N}) break;   // budget reached: emission is the last term counted`,
-    );
     if (f.dispersion) lines.push('        if (surface_uses_dispersion(mat, hit.region_from, hit.region_to)) collapse_wavelengths(s);');
     if (f.nee) lines.push('        light_sample_direct(s, hit, mat, wo, props);        // NEE: sample + score locally');
     lines.push(
         '        InteractionSample bs;',
         '        if (!kernel_sample_continuation(s, hit, mat, wo, props, bs)) break;',
     );
-    if (f.media) lines.push('        if ((bs.flags & LOBE_TRANSMISSION) != 0u) s.current_medium = hit.region_to;   // §4.4 tracking');
-    if (f.transmission) {
+    if (f.media && !f.uniformAmbientOnly) lines.push('        if ((bs.flags & LOBE_TRANSMISSION) != 0u) s.current_medium = hit.region_to;   // §4.4 tracking');
+    if (f.trackEtaScale) {
         lines.push(
             '        // Accumulate the η² compression this crossing added (§7.2).',
             '        if ((bs.flags & LOBE_TRANSMISSION) != 0u) {',

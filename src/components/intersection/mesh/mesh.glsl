@@ -63,6 +63,22 @@ vec3 mesh_pos(sampler2D posTex, uint vi)  { return texelFetch(posTex, data_texel
 vec3 mesh_nrm(sampler2D nrmTex, uint vi)  { return texelFetch(nrmTex, data_texel1d(vi), 0).xyz; }
 vec2 mesh_uv (sampler2D uvTex,  uint vi)  { return texelFetch(uvTex,  data_texel1d(vi), 0).xy;  }
 
+// Interpolate smooth vertex normal at the winning hit and orient it to match gLocal's ray-side
+// (Veach shading-normal consistency: prevents dark silhouette facets when frame and ng flip).
+vec3 mesh_smooth_normal(sampler2D nrmTex, uint vbase, uvec3 tri, vec3 bary, vec3 rd, vec3 gLocal) {
+    vec3 nLocal = bary.x * mesh_nrm(nrmTex, vbase + tri.x)
+                + bary.y * mesh_nrm(nrmTex, vbase + tri.y)
+                + bary.z * mesh_nrm(nrmTex, vbase + tri.z);
+    if (dot(rd, nLocal) * dot(rd, gLocal) < 0.0) nLocal = -nLocal;
+    return nLocal;
+}
+
+vec2 mesh_interp_uv(sampler2D uvTex, uint vbase, uvec3 tri, vec3 bary) {
+    return bary.x * mesh_uv(uvTex, vbase + tri.x)
+         + bary.y * mesh_uv(uvTex, vbase + tri.y)
+         + bary.z * mesh_uv(uvTex, vbase + tri.z);
+}
+
 // Fetch triangle i's index triple + vertex positions — THE one leaf prologue (the walk
 // consolidation, Aug 10 2026: this 4-line fetch existed in four copies; the containment
 // walks' inline leaves had begun to drift from the ray leaves).
@@ -78,14 +94,14 @@ uvec3 mesh_tri_fetch(sampler2D posTex, sampler2D idxTex, uint vbase, uint tbase,
 // Both traversals (brute force AND the BVH) run these over a range [offset, offset+count) of the
 // index texture — ONE triangle test, so the two engines can never drift (impl-plan-mesh-bvh §4).
 
-// Nearest triangle in [offset, offset+count), bounded by tmax. On a closer hit: updates tmax +
-// the LOCAL shading normal nLocal (smooth when useSmooth, else flat geometric) + the LOCAL
-// geometric normal gLocal (the triangle's winding normal, unnormalized) + interpolated uv + found.
+// Nearest triangle in [offset, offset+count), bounded by tmax. Tracks ONLY geometry
+// (tmax, bestTri, bestBary, gLocal) during traversal — normal and UV fetches are deferred
+// to the single winning triangle after the walk completes.
 void mesh_test_range(
-    sampler2D posTex, sampler2D idxTex, sampler2D nrmTex, sampler2D uvTex,
+    sampler2D posTex, sampler2D idxTex,
     uint vbase, uint tbase,
-    uint offset, uint count, bool useSmooth, vec3 ro, vec3 rd,
-    inout float tmax, inout vec3 nLocal, inout vec3 gLocal, inout vec2 uvOut, inout bool found
+    uint offset, uint count, vec3 ro, vec3 rd,
+    inout float tmax, inout uvec3 bestTri, inout vec3 bestBary, inout vec3 gLocal, inout bool found
 ) {
     for (uint i = offset; i < offset + count; i++) {
         vec3 a, b, c;
@@ -94,20 +110,9 @@ void mesh_test_range(
         if (mesh_tri_test(ro, rd, a, b, c, bary, gnorm, t) && t > 0.0 && t < tmax) {
             tmax = t;
             found = true;
-            nLocal = useSmooth
-                ? bary.x * mesh_nrm(nrmTex, vbase + tri.x) + bary.y * mesh_nrm(nrmTex, vbase + tri.y) + bary.z * mesh_nrm(nrmTex, vbase + tri.z)
-                : gnorm;
-            // Shading-normal consistency (the Veach problem): near a silhouette the interpolated
-            // smooth normal can face the OPPOSITE side of the ray from the geometry. The
-            // dispatcher decides the side from the geometric normal and then flips the shading
-            // frame and ng together so both face region_from; that only works if they start on
-            // the same ray-side, or the shaded side is wrong and the facet renders black. So
-            // orient the shading normal to the geometric normal's ray-side. No-op for flat
-            // (nLocal == gnorm). With normal maps this rule becomes a general one (one place,
-            // any surface) — part of that design.
-            if (dot(rd, nLocal) * dot(rd, gnorm) < 0.0) nLocal = -nLocal;
+            bestTri = tri;
+            bestBary = bary;
             gLocal = gnorm;
-            uvOut = bary.x * mesh_uv(uvTex, vbase + tri.x) + bary.y * mesh_uv(uvTex, vbase + tri.y) + bary.z * mesh_uv(uvTex, vbase + tri.z);
         }
     }
 }
@@ -141,14 +146,14 @@ void mesh_side_range(sampler2D posTex, sampler2D idxTex, uint vbase, uint tbase,
 
 // ── Brute force: the whole soup as one range (v0) ────────────────────────────────────────────
 bool mesh_nearest_local(
-    sampler2D posTex, sampler2D idxTex, sampler2D nrmTex, sampler2D uvTex,
+    sampler2D posTex, sampler2D idxTex,
     uint vbase, uint tbase,
-    uint triCount, bool useSmooth, vec3 ro, vec3 rd,
-    inout float tmax, out vec3 nLocal, out vec3 gLocal, out vec2 uvOut
+    uint triCount, vec3 ro, vec3 rd,
+    inout float tmax, out uvec3 bestTri, out vec3 bestBary, out vec3 gLocal
 ) {
-    bool found = false; vec3 nl = vec3(0.0); vec3 gl = vec3(0.0); vec2 uo = vec2(0.0);
-    mesh_test_range(posTex, idxTex, nrmTex, uvTex, vbase, tbase, 0u, triCount, useSmooth, ro, rd, tmax, nl, gl, uo, found);
-    nLocal = nl; gLocal = gl; uvOut = uo; return found;
+    bool found = false; uvec3 bt = uvec3(0u); vec3 bb = vec3(0.0); vec3 gl = vec3(0.0);
+    mesh_test_range(posTex, idxTex, vbase, tbase, 0u, triCount, ro, rd, tmax, bt, bb, gl, found);
+    bestTri = bt; bestBary = bb; gLocal = gl; return found;
 }
 
 bool mesh_any_local(sampler2D posTex, sampler2D idxTex, uint vbase, uint tbase, uint triCount, vec3 ro, vec3 rd, float maxDist) {
@@ -160,12 +165,12 @@ bool mesh_any_local(sampler2D posTex, sampler2D idxTex, uint vbase, uint tbase, 
 //    A >= 0 → LEAF (count=A, offset=B);  A < 0 → INTERNAL (axis=-A-1, rightChild=B, left=i+1). ──
 
 bool mesh_nearest_bvh(
-    sampler2D posTex, sampler2D idxTex, sampler2D nrmTex, sampler2D uvTex, sampler2D bvhTex,
+    sampler2D posTex, sampler2D idxTex, sampler2D bvhTex,
     uint vbase, uint tbase, uint nbase,
-    bool useSmooth, vec3 ro, vec3 rd,
-    inout float tmax, out vec3 nLocal, out vec3 gLocal, out vec2 uvOut
+    vec3 ro, vec3 rd,
+    inout float tmax, out uvec3 bestTri, out vec3 bestBary, out vec3 gLocal
 ) {
-    bool found = false; vec3 nl = vec3(0.0); vec3 gl = vec3(0.0); vec2 uo = vec2(0.0);
+    bool found = false; uvec3 bt = uvec3(0u); vec3 bb = vec3(0.0); vec3 gl = vec3(0.0);
     vec3 inv = 1.0 / rd;                           // hoisted — the slab test takes it
     int stack[BVH_STACK_DEPTH];
     int ptr = 0;
@@ -176,7 +181,7 @@ bool mesh_nearest_bvh(
         vec4 n1 = texelFetch(bvhTex, data_texel1d(nbase + uint(ni * 2 + 1)), 0);
         if (!bvh_aabb_hit(n0.xyz, n1.xyz, ro, inv, tmax)) continue;   // prune by running nearest
         if (n0.w >= 0.0) {
-            mesh_test_range(posTex, idxTex, nrmTex, uvTex, vbase, tbase, uint(n1.w), uint(n0.w), useSmooth, ro, rd, tmax, nl, gl, uo, found);
+            mesh_test_range(posTex, idxTex, vbase, tbase, uint(n1.w), uint(n0.w), ro, rd, tmax, bt, bb, gl, found);
         } else {
             int axis = int(-n0.w - 1.0);
             int L = ni + 1, R = int(n1.w);
@@ -187,7 +192,7 @@ bool mesh_nearest_bvh(
             }
         }
     }
-    nLocal = nl; gLocal = gl; uvOut = uo; return found;
+    bestTri = bt; bestBary = bb; gLocal = gl; return found;
 }
 
 // ── Containment point queries (fable-mesh-containment) — LOCAL space, closed meshes only. ──

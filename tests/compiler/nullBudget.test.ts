@@ -73,7 +73,9 @@ describe('measurement.maxNullCrossings', () => {
         };
         const frag = fragmentOf(scene, strategy('nee'));
         expect(frag).not.toMatch(/MAX_NULL_CROSSINGS/);
-        expect(frag).toMatch(/int shadow_crossings_left\(PathState s\) \{\s*return 0;/);
+        // Opaque shadow query fuses directly into light_sample_direct with no crossing budget.
+        expect(frag).toContain('primitive_intersect_any(shadow_ray, sdist - SHADOW_BACKOFF)');
+        expect(frag).not.toContain('shadow_crossings_left');
     });
 });
 

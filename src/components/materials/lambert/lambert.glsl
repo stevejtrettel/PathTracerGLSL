@@ -20,7 +20,7 @@ InteractionSample lambert_sample(Direction wo, Hit hit, MaterialProperties mp, f
     float phi = TWO_PI * u.x;
 
     InteractionSample s;
-    s.wi     = normalize(f.t * (sin_theta * cos(phi)) + f.b * (sin_theta * sin(phi)) + n * cos_theta);
+    s.wi     = f.t * (sin_theta * cos(phi)) + f.b * (sin_theta * sin(phi)) + n * cos_theta;
     s.weight = mp.albedo;                       // (albedo/π)·cos / (cos/π) — exact cancellation (§2.1)
     s.pdf    = cos_theta * (1.0 / PI);
     s.flags  = LOBE_REFLECTION;

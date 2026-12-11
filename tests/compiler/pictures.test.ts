@@ -59,7 +59,7 @@ const cases = [
         output: 'accumulation_current',
         previous: {},
         outputs: ['out vec4 fragColor;'],
-        calls: ['vec3 radiance_new = oneshot_update(color);'],
+        calls: ['vec3 radiance_new = color;'],
         exports: { radiance: { bufferId: 'accumulation_previous', format: 'float', picture: { view: 'tonemap', formats: ['hdr', 'png'] } } },
         display: { u_radiance: 'accumulation_current' },
         recipe: { u_radiance: 'accumulation_previous' },
@@ -91,7 +91,7 @@ const cases = [
         output: ['accumulation_current:0', 'accumulation_current:1'],
         previous: {},
         outputs: ['layout(location = 0) out vec4 fragColor;', 'layout(location = 1) out vec4 fragNormal;'],
-        calls: ['vec3 radiance_new = oneshot_update(color);', 'vec3 normal_new = oneshot_update(normal_sample);'],
+        calls: ['vec3 radiance_new = color;', 'vec3 normal_new = normal_sample;'],
         exports: {
             radiance: { bufferId: 'accumulation_previous', format: 'float', picture: RADIANCE },
             normal: { bufferId: 'accumulation_previous', format: 'float', attachment: 1, picture: NORMAL },
@@ -167,7 +167,8 @@ describe('the planned picture list generates the pipeline', () => {
                 const mainFn = mainShader.slice(mainShader.lastIndexOf('void main()'));
                 expect(mainShader.match(/void main\(\)/g)).toHaveLength(1);
                 for (const call of c.calls) expect(mainFn).toContain(call);
-                expect(mainFn.match(/_update\(/g)).toHaveLength(c.calls.length);
+                const expectedUpdates = c.calls.filter((call) => call.includes('_update(')).length;
+                expect(mainFn.match(/_update\(/g) ?? []).toHaveLength(expectedUpdates);
                 for (const line of c.outputs) {
                     const output = line.match(/out vec4 (\w+);/)![1];
                     expect(mainFn.match(new RegExp(`\\b${output} = vec4\\(`, 'g'))).toHaveLength(1);

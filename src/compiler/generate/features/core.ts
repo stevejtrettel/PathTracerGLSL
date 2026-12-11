@@ -77,9 +77,9 @@ export function contributeCore(plan: RenderPlan): FeatureContribution {
     }
     blocks.push(
         { origin: 'glsl/core/interaction.glsl', source: interactionGLSL },
-        // Sampler slot (pick-one): sole occupant today; a strategy knob arrives with the
-        // second occupant (fable-components §3 — the Owen–Sobol record).
-        { origin: 'components/sampler/pcg4d/pcg4d.glsl', source: SAMPLERS.pcg4d.glsl },
+        // Sampler slot (pick-one): stateful pcg32 default (4 ALU ops/draw; pcg4d remains
+        // registered for counter-based/QMC workflows).
+        { origin: 'components/sampler/pcg32/pcg32.glsl', source: SAMPLERS.pcg32.glsl },
         { origin: 'components/color/spectrum.glsl', source: spectrumGLSL },
         { origin: 'glsl/core/math.glsl', source: mathGLSL },
     );

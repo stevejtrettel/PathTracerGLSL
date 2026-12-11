@@ -12,6 +12,15 @@ export function flags(p: ProgramDescription) {
         nee: lighting !== null,
         mis: lighting?.method === 'mis',
         media: p.media.present,
+        /** Camera origin needs scene_region_at(ray.origin) to determine starting medium.
+         *  False when containment === 'none' (only uniform ambientMedium exists → -1). */
+        cameraMediumProbe: p.media.present && p.intersection.containment !== 'none',
+        /** Uniform ambient medium with no bounded volume regions and no transmissive
+         *  interfaces: every segment is always in region -1, so s.current_medium is constant. */
+        uniformAmbientOnly: p.media.present && p.intersection.containment === 'none',
+        /** Nested containment: back-face hits can enter another volume region whose material
+         *  differs from the hit surface's owner material. */
+        nestedContainment: p.intersection.containment === 'nested',
         scattering: p.media.scatteringArms,
         /** Some scattering medium settles absorption by WEIGHT rather than by the tracking
          *  lottery, so a per-collision survival probability is owed and the interior
@@ -26,11 +35,16 @@ export function flags(p: ProgramDescription) {
         deflecting: p.media.deflecting,
         dispersion: p.dispersion !== null && p.dispersion.regions.length > 0,
         transmission: p.materials.models.some(modelTransmission),
+        /** η² radiance-compression tracker for Russian roulette (§7.2): only read by
+         *  roulette(), so transmissive scenes without RR skip tracking it completely. */
+        trackEtaScale: p.materials.models.some(modelTransmission) && p.estimator.russianRoulette !== null,
         /** Some material can be lit from below its shading normal (fable-rough-dielectric
          *  §3.1): light_query_surface asks material_two_sided at runtime instead of
          *  folding the constant `false`. A DECISION read from the link map, never
          *  re-derived here. */
         twoSided: p.materials.twoSidedShading,
+        /** Some material terminates paths immediately after scoring emission (e.g. 'emitter'). */
+        terminatesOnHit: p.materials.terminatesOnHit,
         envSamplable: p.environmentSamplable,
         /** The env-vs-finite selection draw is live (u_envSelectProb exists); false in
          *  env-only programs, where BOTH selection sides fold to the constant 1. */

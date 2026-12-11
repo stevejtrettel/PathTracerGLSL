@@ -12,6 +12,7 @@ import { ggxDescriptor } from './ggx/ggx.js';
 import { roughDielectricDescriptor } from './rough_dielectric/rough_dielectric.js';
 import { mirrorDescriptor } from './mirror/mirror.js';
 import { checkerDescriptor } from './checker/checker.js';
+import { emitterDescriptor } from './emitter/emitter.js';
 
 export const MATERIAL_MODELS: Partial<Record<MaterialModel, MaterialModelDescriptor>> = {
     lambert: lambertDescriptor,
@@ -20,6 +21,7 @@ export const MATERIAL_MODELS: Partial<Record<MaterialModel, MaterialModelDescrip
     ggx: ggxDescriptor,
     mirror: mirrorDescriptor,
     checker: checkerDescriptor,
+    emitter: emitterDescriptor,
 };
 
 /** The model's STRUCT surface (D4): its rows plus its derived fields as pseudo-rows —
@@ -51,6 +53,12 @@ export function materialModel(id: MaterialModel): MaterialModelDescriptor {
  *  and unregistered models — both transmit nothing. */
 export function modelTransmission(id: MaterialModel): boolean {
     return id !== 'none' && (MATERIAL_MODELS[id]?.capabilities.transmission ?? false);
+}
+
+/** True when a hit on this model terminates the path right after scoring emission
+ *  (no NEE shadow ray, no continuation bounce). Safe over 'none' and unregistered models. */
+export function modelTerminatesOnHit(id: MaterialModel): boolean {
+    return id !== 'none' && (MATERIAL_MODELS[id]?.capabilities.terminatesOnHit ?? false);
 }
 
 /** THE two-sided-shading predicate (fable-rough-dielectric §3.1) — the one place the

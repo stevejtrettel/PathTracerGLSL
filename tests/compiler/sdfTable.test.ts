@@ -63,7 +63,7 @@ describe('boxed-SDF table plan (fable-sdf-accel T2)', () => {
             type: 'box', parameters: { halfSize: [1, 1, 1] }, material: 'm', backend: 'sdf',
             transform: { position: { param: 'slide', default: [0, 0, 0] } },
         });
-        s.objects.push({ type: 'plane', parameters: { normal: [0, 1, 0], offset: 0 }, material: 'm', backend: 'sdf' });
+        s.objects.push({ type: 'halfspace', parameters: { normal: [0, 1, 0], offset: 0 }, material: 'm', backend: 'sdf' });
         const { table } = dataTenantsOf(s, READS_EVERYTHING);
         expect(table!.sdf.length).toBe(0);
     });

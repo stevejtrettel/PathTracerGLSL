@@ -24,7 +24,7 @@ export const etaScene: SceneDescription = {
     objects: [
         // Water half-space below y = 0 (sdf = p.y)
         {
-            type: 'plane', parameters: { normal: [0, 1, 0], offset: 0.0 },
+            type: 'halfspace', parameters: { normal: [0, 1, 0], offset: 0.0 },
             material: 'water',
         },
         // Emissive plane INSIDE the water: solid below y = -1 (sdf = p.y + 1)

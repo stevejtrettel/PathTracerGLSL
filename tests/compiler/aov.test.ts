@@ -32,11 +32,11 @@ describe('the AOV capture in the walk', () => {
             const walk = walkOf(fragmentOf(withAovs(['albedo', 'normal'], { maxBounces })));
             const capture = walk.indexOf('if (bounce == 0) {');
             expect(capture).toBeGreaterThan(walk.indexOf('Direction wo = -s.ray.direction;'));
-            expect(capture).toBeLessThan(walk.indexOf(`if (bounce == ${maxBounces}) break;   // budget reached`));
-            expect(walk.match(/aov_albedo = albedo_aov\(mat, hit, wo, props, s\.throughput\);/g)).toHaveLength(1);
-            expect(walk.match(/aov_normal = normal_aov\(mat, hit, wo, props, s\.throughput\);/g)).toHaveLength(1);
+            expect(capture).toBeLessThan(walk.indexOf(`if (bounce == ${maxBounces}) break;`));
+            expect(walk.match(/aov_albedo = albedo_aov\([^)]*s\.throughput\);/g)).toHaveLength(1);
+            expect(walk.match(/aov_normal = normal_aov\([^)]*s\.throughput\);/g)).toHaveLength(1);
             // Initialized to 0 on entry: a miss or an early event leaves the sample at 0.
-            expect(walk.indexOf('aov_albedo = vec3(0.0);')).toBeLessThan(walk.indexOf('PathState s = path_state_init(ray);'));
+            expect(walk.indexOf('aov_albedo = vec3(0.0);')).toBeLessThan(walk.indexOf('PathState s = PathState(ray,'));
         }
     });
 });
@@ -57,7 +57,7 @@ describe('the albedo facts', () => {
     it('the material_albedo dispatch exists only where an AOV requires it', () => {
         expect(fragmentOf(minimalStrategy)).not.toContain('material_albedo');
         expect(fragmentOf(withAovs(['normal']))).not.toContain('material_albedo');
-        expect(fragmentOf(withAovs(['albedo']))).toContain('Spectrum material_albedo(int mat, Hit hit, MaterialProperties mp) {');
+        expect(fragmentOf(withAovs(['albedo']))).toMatch(/Spectrum material_albedo\([^)]*(MaterialProperties|Spectrum) mp\)\s*\{/);
     });
 });
 
