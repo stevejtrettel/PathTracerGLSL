@@ -19,6 +19,7 @@ export const ggxDescriptor: MaterialModelDescriptor = {
     derived: [{
         name: 'alpha', glslType: 'float', inputs: ['roughness'],
         fn: (v) => Math.max(1e-3, (v.roughness as number) * (v.roughness as number)),
+        glsl: (r) => `max(1e-3, ${r.roughness} * ${r.roughness})`,
     }],
     usesMicrofacet: true,   // D / G1 / VNDF / frame maps come from glsl/core/microfacet.glsl
     albedo: { row: 'f0' },   // reflectance at normal incidence

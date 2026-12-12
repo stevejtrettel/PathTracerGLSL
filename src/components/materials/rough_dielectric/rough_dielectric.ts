@@ -23,6 +23,7 @@ export const roughDielectricDescriptor: MaterialModelDescriptor = {
     derived: [{
         name: 'alpha', glslType: 'float', inputs: ['roughness'],
         fn: (v) => Math.max(1e-3, (v.roughness as number) * (v.roughness as number)),
+        glsl: (r) => `max(1e-3, ${r.roughness} * ${r.roughness})`,
     }],
     usesMicrofacet: true,
     albedo: { row: 'transmittance' },   // 1 for clear glass, the tint for tinted glass

@@ -4,6 +4,101 @@ What was built, fixed, and measured, newest first. This is the project's history
 code works now, read [CLAUDE.md](CLAUDE.md), the docs it points to, and the code itself. When
 you finish a batch of work, add a dated entry here — not to CLAUDE.md.
 
+## 2026-12-11 — Photorealistic Showcase batch 4 + spatial GLSL roughness fix (`demos/showcase/`)
+
+Added five new showcase studies exercising exact conformal Hopf SDFs, Light-BVH instanced
+emitters with shared BLAS meshes, and GRIN relativistic lensing — all visually verified in
+WebGL2 ANGLE Metal:
+- **`hopf-fibration`** ([hopfFibrationScene.ts](demos/showcase/hopfFibrationScene.ts)): exact
+  conformal `R³ → S³ → S²` Hopf fibration SDF (`hopfTorus`, O(1) azimuthal folding on `S²` +
+  globally-1-Lipschitz `(1 + |q|²)`-damped conformal pullback) across two contrasting nested
+  Clifford tori — 22 deep antique patinated-bronze outer fibers nesting around 16 dark brushed
+  gunmetal inner fibers inside an enclosed matte gallery room (`gallery-dof` + `pinhole`;
+  58 FPS / 17 ms at 800×600).
+- **`hopf-loxodrome`** ([hopfLoxodromeScene.ts](demos/showcase/hopfLoxodromeScene.ts)): exact
+  conformal `R³ → S³ → S²` Hopf loxodrome SDF (`hopfLoxodrome`, 28 precomputed arc-length-
+  uniform `S²` basepoints per spiral along `ψ = 0.24·θ`) forming two intertwined antipodal
+  nautilus spirals in deep antique bronze and dark brushed gunmetal inside the enclosed
+  gallery room (`gallery-dof` + `pinhole`; 24 FPS / 39 ms at 800×600).
+- **`hopf-infinity`** ([hopfInfinityScene.ts](demos/showcase/hopfInfinityScene.ts)): exact O(1)
+  Mercator conformal Hopf loxodrome SDF (`hopfInfinity`, `ψ = 0.50·(θ - phase)` with analytic
+  polar-cap pullback) where the South Pole of `S²` maps stereographically to the tilted
+  straight line through infinity, sweeping a dense pleated outer wing off the left margin while
+  inner turns coil into a glowing vortex lit by a low 2150 K sunset sun and asymmetric
+  apricot-to-petrol-teal twilight sky (`twilight` + `twilight-dof`; 24.5 FPS / 38.4 ms at
+  800×600).
+- **`lantern-pond`** ([lanternPondScene.ts](demos/showcase/lanternPondScene.ts)): twilight
+  *Tōrō Nagashi* floating lantern pond with 220 instanced glowing sphere cores (per-instance
+  warm candle `attributes.emission` → 220 Light-BVH tree lights) paired with ONE shared
+  instanced cedar & bamboo *Tōrō* pavilion BLAS mesh (stepped beveled float tray, four corner
+  posts, hairline *chōchin* bamboo hoops, flared overhanging Japanese hipped roof & finial),
+  38 instanced basalt river stones, and spatially rippled dark mirror water (`mis-bvh` vs
+  `pt-no-bvh`; 36 FPS / 25 ms at 800×600).
+- **`blackhole-paperweight`** ([blackholePaperweightScene.ts](demos/showcase/blackholePaperweightScene.ts)):
+  collector's optical-crystal sphere paperweight resting in a brushed-brass torus cradle atop
+  a honed dark-slate astronomer's desk inlaid with hairline brass celestial meridian rings;
+  cradles a live-mass Majumdar–Papapetrou GRIN black hole (`n = (1 + M/r)²`) with a tilted,
+  spiraling multi-temperature volumetric accretion disk (`paperweight-dof` + `pinhole`; 60 FPS
+  / 14.3 ms at 800×600).
+- **Compiler fix ([materials.ts](src/compiler/generate/features/materials.ts), [ggx.ts](src/components/materials/ggx/ggx.ts), [rough_dielectric.ts](src/components/materials/rough_dielectric/rough_dielectric.ts)):**
+  added optional in-shader `glsl` derivation to `MaterialDerivedSpec` so `ggx` and
+  `rough_dielectric` derive `alpha = max(1e-3, roughness * roughness)` cleanly in GLSL when
+  `roughness` is a spatial GLSL expression or per-instance attribute (previously threw `NaN`).
+  Regression-tested in [phase6SeamCollapse.test.ts](tests/compiler/phase6SeamCollapse.test.ts).
+
+## 2026-12-10 — Photorealistic Showcase batch 3: Architectural Rooms (`demos/showcase/`)
+
+Added three iconic volumetric architectural room studies to the **Photorealistic showcase**
+gallery, visually verified in WebGL2 ANGLE Metal:
+- **`pantheon-oculus`** ([pantheonOculusScene.ts](demos/showcase/pantheonOculusScene.ts)):
+  classical Roman rotunda (`pantheonDome` five-tier 2-step sunken coffered concrete dome with
+  circular zenith oculus + empty-air full-step SDF optimization, `pantheonDrum` eight recessed
+  arched niches and entablature cornices), opus-sectile porphyry & travertine marble floor with
+  a central rainwater reflection film, bounded temple-incense haze (`g = 0.76`), cerulean zenith
+  sky, and a single monumental diagonal 3900 K sun shaft (`oculus-shaft` + `clear-air`).
+- **`concrete-chapel`** ([concreteChapelScene.ts](demos/showcase/concreteChapelScene.ts)):
+  Tadao Ando-inspired board-formed concrete chapel built from pure analytic boxes (44 FPS /
+  21 ms at 800×600) with procedural formwork panel seams and circular tie-rod cone dimples,
+  minimalist charred-cedar (`shou sugi ban`) pews, a floor-to-ceiling cruciform end-wall slit,
+  and low 4100 K morning sun projecting a floating 3D volumetric cross of light (`light-cross`
+  + `clear-air`).
+- **`starlight-hammam`** ([starlightHammamScene.ts](demos/showcase/starlightHammamScene.ts)):
+  Andalusian vaulted bathhouse (`hammamDome` hemispherical plaster dome pierced by thirteen
+  exact 8-pointed Islamic star oculi, `hammamChamber` Moorish horseshoe arch niches and sunken
+  basin), crystal-clear sunken turquoise reflecting pool (`ior 1.333`, aquamarine Beer–Lambert
+  absorption over a Zellige mosaic bed, strictly disjoint from the steam volume above), two
+  warm 2050 K candlelit brass alcove lanterns, and diagonal golden starlight shafts
+  (`starlight-steam` + `clear-air`).
+
+## 2026-12-10 — Photorealistic Showcase batch 2 + 1-field struct const-init unboxing fix
+
+Added three more curated photorealistic showcase scenes under `demos/showcase/`, visually
+verified in WebGL2 ANGLE Metal:
+- **`sunlit-cloister`** ([sunlitCloisterScene.ts](demos/showcase/sunlitCloisterScene.ts)):
+  vaulted Romanesque limestone cloister (`cloisterArcade` 4-arch colonnade with stepped
+  archivolt moldings, `cloisterVault` ribbed barrel vault, `cloisterBasin` carved stone water
+  basin) filled with bounded forward-scattering interior dust haze (HG `g = 0.72`), raked by a
+  low 3600 K directional sun against a cool cobalt twilight procedural sky (`godrays` +
+  `clear-air` toggle; 21 FPS at 800×600).
+- **`flint-prism`** ([flintPrismScene.ts](demos/showcase/flintPrismScene.ts)): darkroom optical
+  bench with a beveled equilateral SCHOTT `N-SF11` dense flint prism (`flintPrism` SDF) on a
+  machined anodized-and-brass rotary stage, illuminated by a deep matte-black vertical-slit
+  5800 K daylight collimator at `θ₁ = 56.8°`, fanning a continuous 9.6° red-to-violet rainbow
+  across a hooded matte white detector screen and satin M6-grid optical breadboard (`spectral` +
+  `rgb`, ACES; 61 FPS / 9.7 ms at 800×600).
+- **`porcelain-tea`** ([porcelainTeaScene.ts](demos/showcase/porcelainTeaScene.ts)): wheel-thrown
+  glazed cream bone-china teapot (`porcelainTeapot` SDF, glossy `rough_dielectric` glaze over
+  isotropic uniform-MFP `subsurfaceMedium` + brushed 18k gold finial) beside a thin hand-blown
+  crystal glass teacup (`glassTeacup` SDF) filled with Beer-Lambert absorbing golden-amber
+  oolong tea (`amberTea` SDF with concave capillary meniscus) on a brushed bronze coaster and
+  beveled dark-slate tray (`slateTeaTray` SDF), lit by `autumn_field_1k.hdr` + warm rim light
+  (`porcelain-sss` + `no-scatter`).
+- **Compiler fix ([structs.ts](src/compiler/lower/structs.ts)):** `unboxSingleFieldStructs` now
+  rewrites constructor calls inside top-level `const` variable initializers (e.g., 1-parameter
+  `defineSDF` shapes such as `CloisterBasin`, `PorcelainTeapot`, and `GlassTeacup` now lower
+  cleanly to `const float shape_... = 0.46;`). Regression-tested in
+  [phase6SeamCollapse.test.ts](tests/compiler/phase6SeamCollapse.test.ts).
+
 ## 2026-12-10 — Photorealistic Showcase scenes (`demos/showcase/`)
 
 Added a dedicated **Photorealistic showcase** category at the top of the gallery

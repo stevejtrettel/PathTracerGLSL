@@ -6,8 +6,8 @@
 import { emissionMayBeNonzero } from '../../../components/color/values.js';
 import { COLOR_MODELS, type ColorModelDescriptor } from '../../../components/color/index.js';
 import { emitSpectrum, emitIndex, glslValue, type SpectrumSite } from '../color.js';
-import { isHeterogeneousMedium, isEmissiveMedium, mediumRoutesToTracking, mediumWeightsAbsorption, mediumMayScatter, mediumIsDeflecting, isValueParam, SETTING_ROLES, mediumSettingRole, type Vec3, type ValueParam, type MaterialModel, type GlslExpression, type IndexProperty } from '../../types.js';
-import type { RenderPlan, PlannedMaterial, PlannedMedium, PlannedUniform } from '../../plan/types.js';
+import { isHeterogeneousMedium, isEmissiveMedium, mediumRoutesToTracking, mediumWeightsAbsorption, mediumMayScatter, mediumIsDeflecting, isValueParam, isGlslExpression, SETTING_ROLES, mediumSettingRole, type Vec3, type ValueParam, type MaterialModel, type GlslExpression, type IndexProperty } from '../../types.js';
+import { isAttributeValue, type RenderPlan, type PlannedMaterial, type PlannedMedium, type PlannedUniform } from '../../plan/types.js';
 import type { ParameterMetadata } from '../../types.js';
 import { emptyContribution, type FeatureContribution } from './types.js';
 import type { ShaderBlock } from '../ShaderIR.js';
@@ -362,6 +362,13 @@ function resolveDerivedInputs(mat: PlannedMaterial, inputs: string[], params: Re
 }
 
 function materialDerivedExpr(mat: PlannedMaterial, s: MaterialDerivedSpec, site: SpectrumSite): DerivedExpr {
+    // When any input row is spatially varying (GLSL expression) or a per-instance attribute,
+    // emit the in-shader derivation over the already-populated `props.<input>` fields.
+    if (s.glsl !== undefined && s.inputs.some((src) => isGlslExpression(mat.values[src]) || isAttributeValue(mat.values[src]))) {
+        const refMap: Record<string, string> = {};
+        for (const src of s.inputs) refMap[src] = `props.${src}`;
+        return { name: s.name, expr: s.glsl(refMap) };
+    }
     // A Spectrum field is emitted by its value's kind: the CPU constant itself, or the derived
     // uniform, a number computed outside the kind (the expression binding).
     const spectrum = (v: ParamValue) => s.glslType === 'Spectrum' ? emitSpectrum(v, s.role, site) : null;

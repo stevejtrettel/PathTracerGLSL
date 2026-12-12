@@ -53,6 +53,17 @@ import { goldRingScene, goldRingStudioStrategy, goldRingSharpStrategy } from './
 import { algebraicMarbleScene, algebraicMarbleStrategies } from './showcase/algebraicMarbleScene.js';
 import { carvedJadeScene, carvedJadeStrategy, carvedJadeNoScatterStrategy } from './showcase/carvedJadeScene.js';
 import { marbleBowlScene, marbleBowlStrategies } from './showcase/marbleBowlScene.js';
+import { sunlitCloisterScene, sunlitCloisterGodraysStrategy, sunlitCloisterClearStrategy } from './showcase/sunlitCloisterScene.js';
+import { flintPrismScene, flintPrismStrategies } from './showcase/flintPrismScene.js';
+import { porcelainTeaScene, porcelainTeaStrategy, porcelainTeaNoScatterStrategy } from './showcase/porcelainTeaScene.js';
+import { pantheonOculusScene, pantheonOculusStrategy, pantheonOculusClearStrategy } from './showcase/pantheonOculusScene.js';
+import { concreteChapelScene, concreteChapelStrategy, concreteChapelClearStrategy } from './showcase/concreteChapelScene.js';
+import { starlightHammamScene, starlightHammamStrategy, starlightHammamClearStrategy } from './showcase/starlightHammamScene.js';
+import { hopfFibrationScene, hopfFibrationStrategy, hopfFibrationSharpStrategy } from './showcase/hopfFibrationScene.js';
+import { hopfLoxodromeScene, hopfLoxodromeStrategy, hopfLoxodromeSharpStrategy } from './showcase/hopfLoxodromeScene.js';
+import { hopfInfinityScene, hopfInfinityStrategy, hopfInfinityDofStrategy } from './showcase/hopfInfinityScene.js';
+import { lanternPondScene, lanternPondBvhStrategy, lanternPondPtStrategy } from './showcase/lanternPondScene.js';
+import { blackholePaperweightScene, blackholePaperweightStrategy, blackholePaperweightPinholeStrategy } from './showcase/blackholePaperweightScene.js';
 
 /** Camera pose is MEASUREMENT data — stamp it onto shared strategy literals per entry. */
 const posed = (position: Vec3, target: Vec3, ...strategies: RenderStrategy[]) =>
@@ -551,6 +562,94 @@ export const demoSuite: Record<string, AnySceneSuiteEntry> = {
             'SHOWCASE — hand-turned dark-slate dish holding 38 physically settled marbles across 7 instanced material batches (SCHOTT N-BK7 crystal, amber/cobalt/ruby blown glass, milky jade & porcelain SSS, and 18k gold), lit by autumn_field_1k.hdr with macro thin-lens DoF + AgX; key 1 = spectral, key 2 = RGB',
         expected:
             'natural settled pile of gleaming colored glass, milky mineral, and gold marbles resting flush inside the curved dark stone dish with four escaped marbles in soft foreground bokeh',
+    },
+    'sunlit-cloister': {
+        scene: sunlitCloisterScene,
+        strategies: [sunlitCloisterGodraysStrategy, sunlitCloisterClearStrategy],
+        exercises:
+            'SHOWCASE — vaulted Romanesque limestone cloister pierced by four semicircular arches, bounded interior dust haze (forward Mie HG g=0.72), low 4100 K directional sun carving golden volumetric god-rays, and sky HDRI fill; key 2 = scattering ignored (clear air)',
+        expected:
+            'four diagonal golden sunbeams slicing through the arched openings across the dusty limestone corridor onto the worn flagstone floor and stone water basin, contrasted against cool sky-lit vaulted shadows; key 2 removes the volumetric shafts cleanly',
+    },
+    'flint-prism': {
+        scene: flintPrismScene,
+        strategies: flintPrismStrategies,
+        exercises:
+            'SHOWCASE — darkroom optical bench with a beveled equilateral SCHOTT N-SF11 dense flint glass prism on an anodized-and-brass rotary stage, deep vertical-slit 5800 K daylight collimator (theta_1 = 56.8°), shaded matte white detector card catching a 9.6° continuous spectrum, thin-lens DoF + ACES; key 1 = 4-wavelength spectral, key 2 = RGB preview',
+        expected:
+            'gleaming crystal prism dispersing the narrow vertical slit ribbon into a vivid continuous red-to-violet rainbow across the shaded viewing screen with a spectral reflection on the satin black optical breadboard; key 2 collapses the rainbow to a plain white band',
+    },
+    'porcelain-tea': {
+        scene: porcelainTeaScene,
+        strategies: [porcelainTeaStrategy, porcelainTeaNoScatterStrategy],
+        exercises:
+            'SHOWCASE — glazed cream porcelain teapot SDF (glossy rough_dielectric glaze over dense warm-ivory random-walk subsurface scattering + brushed 18k gold finial) beside a hand-blown crystal glass teacup filled with Beer-Lambert absorbing golden-amber oolong tea (concave capillary meniscus) on a beveled dark-slate tray, lit by autumn_field_1k.hdr + warm backlight disk, thin-lens DoF + AgX; key 2 = scattering ignored',
+        expected:
+            'creamy glazed porcelain teapot with crisp window highlights and soft warm subsurface translucency along its spout and handle, beside a clear crystal teacup brimming with luminous golden-amber tea; key 2 collapses the porcelain to clear glass while the tea stays amber',
+    },
+    'pantheon-oculus': {
+        scene: pantheonOculusScene,
+        strategies: [pantheonOculusStrategy, pantheonOculusClearStrategy],
+        exercises:
+            'SHOWCASE — classical Roman rotunda (1:1 drum-and-dome proportion) with five tiers of sunken coffers, circular zenith oculus open to cerulean sky, recessed arched wall niches, opus-sectile marble floor with central rainwater mirror pool, bounded temple haze (HG g=0.76), and a single diagonal 3900 K directional sun shaft; key 2 = clear air',
+        expected:
+            'monumental coffered concrete dome lit by warm bounce light from the blazing floor sun-oval and cool cerulean skylight from the oculus, pierced by a single luminous diagonal shaft of sunlight; key 2 removes the volumetric shaft cleanly',
+    },
+    'concrete-chapel': {
+        scene: concreteChapelScene,
+        strategies: [concreteChapelStrategy, concreteChapelClearStrategy],
+        exercises:
+            'SHOWCASE — Tadao Ando-inspired board-formed concrete chapel (pure analytic boxes with formwork seams and p-cone tie-rod dimples, charred cedar pews, floor-to-ceiling cruciform end-wall slit), bounded forward-scattering chapel haze (HG g=0.78), and a low 4100 K directional morning sun; key 2 = clear air',
+        expected:
+            'dark monolithic concrete hall pierced by a blazing cruciform aperture that projects a floating 3D cross of golden volumetric light beams down the aisle and across the charred timber pews; key 2 removes the volumetric beams cleanly',
+    },
+    'starlight-hammam': {
+        scene: starlightHammamScene,
+        strategies: [starlightHammamStrategy, starlightHammamClearStrategy],
+        exercises:
+            'SHOWCASE — Moorish vaulted bathhouse with horseshoe arch niches, hemispherical plaster dome pierced by thirteen 8-pointed Islamic star oculi, sunken turquoise reflecting pool (clear dielectric water with aquamarine Beer-Lambert absorption over a Zellige mosaic bed), two warm 2100 K alcove lanterns, bounded interior bathhouse steam (HG g=0.72), and golden afternoon directional sun; key 2 = clear air',
+        expected:
+            'a constellation of delicate golden starlight shafts slicing diagonally through steamy plaster vaults onto the shimmering turquoise reflecting pool, contrasted with sapphire sky stars overhead and candlelit horseshoe arch alcoves; key 2 clears the steam cleanly',
+    },
+    'hopf-fibration': {
+        scene: hopfFibrationScene,
+        strategies: [hopfFibrationStrategy, hopfFibrationSharpStrategy],
+        exercises:
+            'SHOWCASE — exact conformal R³ -> S³ -> S² Hopf fibration SDF (two contrasting nested Clifford tori of 38 linked Villarceau circles evaluated in O(1) via azimuthal folding on S² with globally-1-Lipschitz conformal pullback) cast in deep antique patinated bronze (outer) and dark brushed gunmetal (inner) inside an enclosed museum gallery room + thin-lens DoF + AgX; key 2 = pinhole',
+        expected:
+            'infinitely smooth two-metal sculpture of deep patinated bronze outer arches nesting around a dark brushed gunmetal inner torus against matte gallery walls',
+    },
+    'hopf-loxodrome': {
+        scene: hopfLoxodromeScene,
+        strategies: [hopfLoxodromeStrategy, hopfLoxodromeSharpStrategy],
+        exercises:
+            'SHOWCASE — exact conformal R³ -> S³ -> S² Hopf loxodrome SDF (56 arc-length-uniform linked Hopf circles whose S² basepoints trace two antipodal spherical rhumb lines psi = 0.24*theta) cast in deep antique patinated bronze and dark brushed gunmetal inside an enclosed museum gallery room + thin-lens DoF + AgX; key 2 = pinhole',
+        expected:
+            'infinitely smooth double-spiral nautilus shell of linked bronze and gunmetal Hopf circles sweeping from grand outer arches down into a tight central eye against matte gallery walls',
+    },
+    'hopf-infinity': {
+        scene: hopfInfinityScene,
+        strategies: [hopfInfinityStrategy, hopfInfinityDofStrategy],
+        exercises:
+            'SHOWCASE — exact O(1) infinite Hopf loxodrome SDF in Mercator (phi, psi) coordinates where the South Pole maps to the diagonal straight axis line through infinity and discrete self-similar Hopf ribs spiral infinitely around it, rendered in neutral matte ceramic lit by a sunset-apricot to dusty-teal twilight sky + low 2800 K sun + AgX; key 2 = thin-lens DoF',
+        expected:
+            'infinite sweeping rib-cage of linked Hopf circles converging along a razor-crisp diagonal axis line on the left and curling into a warm golden-lit spiral vortex on the right against a smooth apricot-to-teal twilight gradient',
+    },
+    'lantern-pond': {
+        scene: lanternPondScene,
+        strategies: [lanternPondBvhStrategy, lanternPondPtStrategy],
+        exercises:
+            'SHOWCASE — twilight Tōrō Nagashi floating lantern pond: 220 instanced glowing sphere cores (per-instance warm candle emission -> 220 Light-BVH tree lights) paired with ONE shared carved cedar & bamboo Tōrō pavilion BLAS mesh instanced 220 times (stepped float tray, four corner posts, hairline chōchin bamboo hoops, flared Japanese hipped roof & finial), 38 instanced basalt river stones, and rippled dark mirror water with thin-lens bokeh + AgX; key 1 = Light-BVH MIS, key 2 = plain PT',
+        expected:
+            'winding stream of 220 hand-crafted floating Japanese cedar-and-bamboo lanterns glowing amber-gold across dark twilight water with crisp mirrored reflections and creamy bokeh; key 2 is dramatically noisier without Light-BVH selection',
+    },
+    'blackhole-paperweight': {
+        scene: blackholePaperweightScene,
+        strategies: [blackholePaperweightStrategy, blackholePaperweightPinholeStrategy],
+        exercises:
+            'SHOWCASE — collector optical-crystal sphere paperweight resting in a brushed-brass torus cradle atop a dark-slate astronomer desk inlaid with brass celestial meridian lines; inside lives a live-mass Majumdar-Papapetrou GRIN black hole (n = (1+M/r)²) with a tilted spiraling volumetric accretion disk, thin-lens DoF + AgX; drag bh.mass live to bend spacetime, key 2 = pinhole',
+        expected:
+            'gleaming crystal paperweight bending the tilted golden-orange accretion disk over and under the jet-black event horizon while warping the inlaid brass desk grid behind it into an Einstein ring',
     },
     tonemap: {
         scene: tonemapScene,

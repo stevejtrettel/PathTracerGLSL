@@ -33,8 +33,8 @@ const e = (id: string, ...partners: string[]): SectionEntry =>
 export const gallerySections: GallerySection[] = [
     {
         title: 'Photorealistic showcase',
-        blurb: 'curated studio and HDRI studies: enclosed-room metal caustics, nested algebraic crystal marbles, random-walk carved jade, and instanced glass marbles',
-        entries: [e('gold-ring'), e('algebraic-marble'), e('carved-jade'), e('marble-bowl')],
+        blurb: 'curated studio, HDRI, architectural room, mathematical sculpture, Light-BVH, and GRIN studies',
+        entries: [e('gold-ring'), e('algebraic-marble'), e('carved-jade'), e('marble-bowl'), e('sunlit-cloister'), e('flint-prism'), e('porcelain-tea'), e('pantheon-oculus'), e('concrete-chapel'), e('starlight-hammam'), e('hopf-fibration'), e('hopf-loxodrome'), e('hopf-infinity'), e('lantern-pond'), e('blackhole-paperweight')],
     },
     {
         title: 'Spectral foundations',

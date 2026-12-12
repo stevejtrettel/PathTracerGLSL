@@ -856,9 +856,7 @@ export function unboxSingleFieldStructs(program: GlslProgram): boolean {
     const mapType = (t: string): string => unboxMap.get(resolveType(env, t))?.rawType ?? t;
 
     // Rewrite expressions & statements before modifying top-level type signatures so inference works.
-    for (const item of program.items) {
-        if (item.kind !== 'fn_def') continue;
-        const scopes: Array<Map<string, string>> = [fnInitScope(item, env)];
+    const makeRwExpr = (scopes: Array<Map<string, string>>) => {
         const rwExpr = (e: Expr): Expr => {
             switch (e.kind) {
                 case 'ident': case 'literal': return e;
@@ -886,6 +884,18 @@ export function unboxSingleFieldStructs(program: GlslProgram): boolean {
                 }
             }
         };
+        return rwExpr;
+    };
+
+    const globalRwExpr = makeRwExpr([new Map(env.globals)]);
+    for (const item of program.items) {
+        if (item.kind === 'var') {
+            for (const d of item.declarators) if (d.init) d.init = globalRwExpr(d.init);
+            continue;
+        }
+        if (item.kind !== 'fn_def') continue;
+        const scopes: Array<Map<string, string>> = [fnInitScope(item, env)];
+        const rwExpr = makeRwExpr(scopes);
         const rwStmt = (s: Stmt): Stmt => {
             switch (s.kind) {
                 case 'block': {

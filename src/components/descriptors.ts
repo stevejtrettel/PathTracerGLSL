@@ -98,6 +98,9 @@ export type MaterialDerivedSpec = (
     inputs: string[];
     /** Pure derivation over resolved input values ({param} rows substituted live). */
     fn(resolved: Record<string, number | number[]>): number | number[];
+    /** Optional in-shader derivation over already-evaluated `props.<input>` expressions,
+     *  used when any input row is spatially varying (GLSL expression) or per-instance attribute. */
+    glsl?(props: Record<string, string>): string;
 }
 
 /** A surface material model: one GLSL file + these facts (contracts §3.2/§3.3). */

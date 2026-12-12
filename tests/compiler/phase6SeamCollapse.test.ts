@@ -7,6 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { Compiler } from '../../src/compiler/Compiler.js';
+import { parseGlsl, printGlsl, unboxSingleFieldStructs } from '../../src/compiler/lower/index.js';
 import type { SceneDescription, RenderStrategy } from '../../src/compiler/types.js';
 import { analyticMinimal, analyticStrategy } from '../witnesses/scenes/analyticMinimal.js';
 import { cornellBox } from '../witnesses/scenes/cornellBox.js';
@@ -139,5 +140,43 @@ describe('Phase 6 North Star seam collapse & hot-path tightening', () => {
             expect(f).toContain('// Path trace loop (');
             expect(f).toContain('// 1. Intersect scene');
         }
+    });
+
+    it('unboxes 1-field struct constructors inside top-level const variable initializers', () => {
+        const src = `#version 300 es
+precision highp float;
+struct SingleParam { float radius; };
+const SingleParam shape_basin = SingleParam(0.46);
+out vec4 fragColor;
+float eval_shape(vec3 p, SingleParam s) { return length(p) - s.radius; }
+void main() { fragColor = vec4(eval_shape(vec3(1.0), shape_basin)); }
+`;
+        const program = parseGlsl(src);
+        expect(unboxSingleFieldStructs(program)).toBe(true);
+        const out = printGlsl(program);
+        expect(out).not.toContain('struct SingleParam');
+        expect(out).not.toContain('SingleParam(');
+        expect(out).toContain('const float shape_basin = 0.46;');
+    });
+
+    it('emits in-shader derived alpha when ggx roughness is a spatial GLSL expression', () => {
+        const scene: SceneDescription = {
+            id: 'spatial-rough-ggx',
+            ambientSpace: { type: 'euclidean' },
+            objects: [
+                { type: 'plane', parameters: { normal: [0, 1, 0], offset: 0 }, material: 'rippled' },
+            ],
+            materials: {
+                rippled: {
+                    model: 'ggx',
+                    f0: [0.06, 0.07, 0.08],
+                    roughness: { kind: 'glsl', source: 'clamp(0.02 + 0.04 * abs(sin(p.z * 8.0)), 0.01, 0.2)' },
+                },
+            },
+            lights: [{ kind: 'point', position: [0, 2, 0], emission: 10 }],
+        };
+        const frag = fragOf(scene, misStrategy);
+        expect(frag).not.toContain('NaN');
+        expect(frag).toContain('max(1e-3,');
     });
 });
