@@ -4,6 +4,31 @@ What was built, fixed, and measured, newest first. This is the project's history
 code works now, read [CLAUDE.md](CLAUDE.md), the docs it points to, and the code itself. When
 you finish a batch of work, add a dated entry here — not to CLAUDE.md.
 
+## 2026-12-16 — Delta-only lighting and hyperbolic mesh rejection
+
+The [planner](src/compiler/plan/Planner.ts) compiles MIS to NEE when only
+delta sources participate in light sampling. It retains the probability
+of the chosen lamp and connection. Across 401 synchronous scenes, 24
+fragment programs in 20 scenes lost a total of 24,525 characters. The
+point and spot Cornell scenes compile to the corresponding NEE shaders
+in all three spaces. The comparison excludes seven asynchronous scenes.
+
+The [H³ mesh chart](src/components/intersection/mesh/hyperbolic.glsl)
+rejects finite segments missing the projected pivot ball before local
+triangle traversal. The mesh change affected only the two existing H³
+mesh scenes in that comparison. In a 272 × 272 first-hit test of a
+four-by-four array of diamond meshes, median frame time fell from 1.97
+to 0.28 ms on Apple M5 via ANGLE Metal. Five batches of 12 frames each
+followed five warmup frames. Hit distances, owner IDs and masks matched
+byte for byte. This timing applies only to that fixture.
+
+All 6,444 tests and 24 targeted WebGL checks passed, including the new
+[finite mesh shadows](tests/witnesses/README.md#curved-mesh-queries).
+Type checking and the production build passed. The [acceleration guide](src/components/accel/README.md#acceleration-by-space)
+records the current limits and open questions for curved scene tables.
+[Agent guidance](AGENTS.md) now requires reading subsystem plans before
+proposing architecture.
+
 ## 2026-12-16 — One connection per point or spot light sample
 
 [Point and spot sources](src/components/lights/README.md#point-and-spot-sources)

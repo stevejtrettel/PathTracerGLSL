@@ -4,7 +4,6 @@ Audit of the working tree through 2026-12-16, including
 [H³ disk lighting](../src/components/ambient/README.md#hyperbolic-disk-lights),
 [S³ disk lighting](../src/components/ambient/README.md#spherical-disk-lights)
 and the [shared segment interface](trace-loop-contract.md#finite-light-paths).
-The point-only MIS optimization remains a proposal.
 
 **Keep the shared path tracer.** At a surface the integrator works in an
 orthonormal tangent frame. Curvature changes where a ray goes, how it arrives
@@ -197,12 +196,12 @@ away from the origin where confusing the two tangent frames is observable.
   connection, terminal cosine and spreading between sampling and MIS.
   Keep sidedness and the distribution over the surface with the light.
   Avoid requiring a fully populated connection record for every query.
-* In point-only Cornell variants, MIS emits `interaction_surface_pdf`,
-  `power_heuristic` and a delta check that always returns one. The
-  [combiner](../src/components/transport/combiner.ts) explicitly defers
-  this optimization. A separate compiler change could omit the competing
-  density when every selectable light is delta and there is no sampled
-  environment. Preserve mixed-light and sampled-environment cases.
+* The [planner](../src/compiler/plan/Planner.ts) specializes MIS to NEE
+  when no sampled emitter has a region and the sky is unsampled. No
+  continuation ray can compete with those light draws. Both the surface
+  and medium estimators use unit weights and still divide by the full
+  sample probability, including the branch probability in S³. A sampled
+  sky, area emitter or active instance light batch keeps MIS.
 
 ## What the H³ disk demonstrates
 

@@ -16,6 +16,14 @@ bool mesh_chart_ray(Ray ray, Point c, float radius, float limit, int arc,
     float u = limit >= 10.0 ? 1.0 : tanh(limit);
     bound = u / (w * max(w + b*u, 1e-10));
     clockData = vec2(w, 0.0);
+    // The intrinsic ball about c projects to a Euclidean ball here.
+    // Minimize on the finite chart segment, including its endpoints.
+    // The chart derivative need not be unit or even well resolved.
+    float speed2 = dot(rd, rd);
+    if (speed2 > 0.0) {
+        vec3 nearest = ro + clamp(-dot(ro, rd) / speed2, 0.0, bound) * rd;
+        if (dot(nearest, nearest) > radius * radius) return false;
+    }
     return true;
 }
 

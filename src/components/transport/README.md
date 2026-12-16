@@ -4,6 +4,14 @@ The [integrator registry](integrators/index.ts) contains two walks. The [one-sho
 walk](integrators/oneShot/oneShot.ts) follows deterministic interfaces before calling
 a [surface shader](../shading/README.md). The sections below describe the path tracer.
 
+The [planner](../../compiler/plan/Planner.ts) records the effective direct
+estimator. When every sampled light is delta, no continuation ray can
+hit a sampled source. MIS then has unit weights at surfaces and in media
+and compiles to NEE. The authored strategy stays intact. Selection and
+connection probabilities still enter the estimate through `LightSample.pdf`.
+An unsampled emitter can still contribute on a hit. A sampled sky or
+sampled area emitter, including an active batch, keeps MIS enabled.
+
 **Taxonomy:** estimator (integrators may ALSO declare measurement truncations — a
 one-bounce renderer changes the integral and says so). This family is the §7
 technique-centric carve (fable-components §7, owner-pinned; emitted GLSL shape per

@@ -60,6 +60,15 @@ The [three fixtures](scenes/pointConnections.ts) check both NEE and MIS.
   to traverse a diameter of an absorbing ball at the lamp's antipode.
   The expected RGB result then equals the integral times (2, 1.5, 1.25).
 
+## Curved mesh queries
+
+Run `npm run witness -- h3-mesh-pose s3-mesh-pose h3-mesh-shadow s3-mesh-shadow`.
+The [mesh scenes](scenes/meshPose.ts) exercise nearest-hit and finite shadow
+traversal. The tilted triangle measures distance and normal transport. In
+the shadow scenes the disk at the pole is 0.2 from the camera. A triangle
+0.65 from the disk blocks the lamp at 0.9 and leaves the lamp at 0.4 visible.
+The returned channels are hit distance, blocked status and a hit mask.
+
 ## Spherical geometry
 
 `npm run witness -- s3-arcs s3-marched s3-pole s3-glass` measures short and long

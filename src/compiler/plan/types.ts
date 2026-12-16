@@ -271,6 +271,7 @@ export interface MaterialsDesc {
 
 export type LightingDesc =
     | {
+        /** Effective direct estimator. With only delta sources MIS has unit weights. */
         method: 'nee' | 'mis';
         /** LIGHT_SELECTIONS registry id (fable-light-bvh §2) — Validator-gatekept. */
         selection: string;
@@ -435,8 +436,8 @@ export interface ChartPlacement {
     frame: PlannedFrame;
     /** Positive local dilation before insertion, independent of the rigid frame. */
     scale: number;
-    /** Projective radius (unscaled for live size, otherwise scaled) for spherical arc clipping. */
-    radius?: number;
+    /** Chart-space bounding radius, before the uniform factor for live scale. */
+    radius: number;
 }
 
 export function isChartPlacement(p: PlannedMesh['placement']): p is ChartPlacement {

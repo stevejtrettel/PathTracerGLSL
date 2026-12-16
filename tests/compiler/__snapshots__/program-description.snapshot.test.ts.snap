@@ -977,7 +977,7 @@ exports[`ProgramDescription structural snapshot (the link map) > absorb-light-am
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -1006,7 +1006,7 @@ exports[`ProgramDescription structural snapshot (the link map) > absorb-light-am
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -1187,7 +1187,7 @@ exports[`ProgramDescription structural snapshot (the link map) > absorb-light-e3
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -1217,7 +1217,7 @@ exports[`ProgramDescription structural snapshot (the link map) > absorb-light-e3
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -1399,7 +1399,7 @@ exports[`ProgramDescription structural snapshot (the link map) > absorb-light-h3
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -1429,7 +1429,7 @@ exports[`ProgramDescription structural snapshot (the link map) > absorb-light-h3
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -1611,7 +1611,7 @@ exports[`ProgramDescription structural snapshot (the link map) > absorb-light-nu
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -1640,7 +1640,7 @@ exports[`ProgramDescription structural snapshot (the link map) > absorb-light-nu
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -9307,7 +9307,7 @@ exports[`ProgramDescription structural snapshot (the link map) > beam-fog + pt-m
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -9336,7 +9336,7 @@ exports[`ProgramDescription structural snapshot (the link map) > beam-fog + pt-m
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -9369,7 +9369,7 @@ exports[`ProgramDescription structural snapshot (the link map) > beam-fog + pt-m
     "emission": false,
     "heterogeneousArms": false,
     "mediumEval": true,
-    "mediumPdf": true,
+    "mediumPdf": false,
     "models": [
       "hg",
     ],
@@ -12462,7 +12462,7 @@ exports[`ProgramDescription structural snapshot (the link map) > concrete-chapel
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -12493,7 +12493,7 @@ exports[`ProgramDescription structural snapshot (the link map) > concrete-chapel
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -12575,7 +12575,7 @@ exports[`ProgramDescription structural snapshot (the link map) > concrete-chapel
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -12606,7 +12606,7 @@ exports[`ProgramDescription structural snapshot (the link map) > concrete-chapel
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -12639,7 +12639,7 @@ exports[`ProgramDescription structural snapshot (the link map) > concrete-chapel
     "emission": false,
     "heterogeneousArms": false,
     "mediumEval": true,
-    "mediumPdf": true,
+    "mediumPdf": false,
     "models": [
       "hg",
     ],
@@ -27785,7 +27785,7 @@ exports[`ProgramDescription structural snapshot (the link map) > grand-bazaar + 
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -27817,7 +27817,7 @@ exports[`ProgramDescription structural snapshot (the link map) > grand-bazaar + 
     ],
     "regionLookup": "data",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -34545,6 +34545,292 @@ vec3 pose_shade(Hit hit, Direction view) {
 }
 `;
 
+exports[`ProgramDescription structural snapshot (the link map) > h3-mesh-shadow + far 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": false,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "oneshot",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": null,
+    "mediumLightSampling": "vertex",
+    "russianRoulette": null,
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "illustration": {
+    "glass": null,
+    "reflection": null,
+    "shaders": [
+      {
+        "calls": [
+          "shadow_probe",
+        ],
+        "functions": [
+          "probe_shade",
+        ],
+        "id": "probe",
+      },
+    ],
+    "shadowTarget": [
+      0,
+      0,
+      1.0265167257081753,
+    ],
+    "surfaceIds": [],
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": true,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": true,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": false,
+    "models": [
+      "lambert",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": false,
+    "surfacePdf": false,
+    "terminatesOnHit": false,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "hyperbolic",
+    "camera": {
+      "fov": 0.0001,
+      "position": [
+        0,
+        0,
+        0.2,
+      ],
+      "target": [
+        0,
+        0,
+        0,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "illustration": {
+      "background": [
+        0,
+        0,
+        0,
+      ],
+      "probes": {
+        "shadow": {
+          "light": 1,
+          "type": "hard",
+        },
+      },
+      "shaders": {
+        "probe": "
+vec3 probe_shade(Hit hit, Direction view) {
+    return vec3(hit.t, shadow_probe(hit) ? 1.0 : 0.0, 1.0);
+}",
+      },
+      "shading": "probe",
+      "surfaceColor": "albedo",
+    },
+    "maxBounces": 0,
+    "maxNullCrossings": 32,
+    "response": "illustration",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "type": "none",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > h3-mesh-shadow + near 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": false,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "oneshot",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": null,
+    "mediumLightSampling": "vertex",
+    "russianRoulette": null,
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "illustration": {
+    "glass": null,
+    "reflection": null,
+    "shaders": [
+      {
+        "calls": [
+          "shadow_probe",
+        ],
+        "functions": [
+          "probe_shade",
+        ],
+        "id": "probe",
+      },
+    ],
+    "shadowTarget": [
+      0,
+      0,
+      0.4107523258028155,
+    ],
+    "surfaceIds": [],
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": true,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": true,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": false,
+    "models": [
+      "lambert",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": false,
+    "surfacePdf": false,
+    "terminatesOnHit": false,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "hyperbolic",
+    "camera": {
+      "fov": 0.0001,
+      "position": [
+        0,
+        0,
+        0.2,
+      ],
+      "target": [
+        0,
+        0,
+        0,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "illustration": {
+      "background": [
+        0,
+        0,
+        0,
+      ],
+      "probes": {
+        "shadow": {
+          "light": 0,
+          "type": "hard",
+        },
+      },
+      "shaders": {
+        "probe": "
+vec3 probe_shade(Hit hit, Direction view) {
+    return vec3(hit.t, shadow_probe(hit) ? 1.0 : 0.0, 1.0);
+}",
+      },
+      "shading": "probe",
+      "surfaceColor": "albedo",
+    },
+    "maxBounces": 0,
+    "maxNullCrossings": 32,
+    "response": "illustration",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "type": "none",
+    },
+  },
+}
+`;
+
 exports[`ProgramDescription structural snapshot (the link map) > h3-point + mis 1`] = `
 {
   "dispersion": null,
@@ -34568,7 +34854,7 @@ exports[`ProgramDescription structural snapshot (the link map) > h3-point + mis 
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -34597,7 +34883,7 @@ exports[`ProgramDescription structural snapshot (the link map) > h3-point + mis 
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -42191,7 +42477,7 @@ exports[`ProgramDescription structural snapshot (the link map) > laser + pt-mis 
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -42223,7 +42509,7 @@ exports[`ProgramDescription structural snapshot (the link map) > laser + pt-mis 
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -42261,7 +42547,7 @@ exports[`ProgramDescription structural snapshot (the link map) > laser + pt-mis 
     "emission": false,
     "heterogeneousArms": false,
     "mediumEval": true,
-    "mediumPdf": true,
+    "mediumPdf": false,
     "models": [
       "hg",
     ],
@@ -52154,7 +52440,7 @@ exports[`ProgramDescription structural snapshot (the link map) > pantheon-oculus
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -52186,7 +52472,7 @@ exports[`ProgramDescription structural snapshot (the link map) > pantheon-oculus
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -52268,7 +52554,7 @@ exports[`ProgramDescription structural snapshot (the link map) > pantheon-oculus
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -52300,7 +52586,7 @@ exports[`ProgramDescription structural snapshot (the link map) > pantheon-oculus
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -52333,7 +52619,7 @@ exports[`ProgramDescription structural snapshot (the link map) > pantheon-oculus
     "emission": false,
     "heterogeneousArms": false,
     "mediumEval": true,
-    "mediumPdf": true,
+    "mediumPdf": false,
     "models": [
       "hg",
     ],
@@ -54803,7 +55089,7 @@ exports[`ProgramDescription structural snapshot (the link map) > point-arcs-s3 +
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "uniform",
     },
     "mediumLightSampling": "vertex",
@@ -54832,7 +55118,7 @@ exports[`ProgramDescription structural snapshot (the link map) > point-arcs-s3 +
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -55013,7 +55299,7 @@ exports[`ProgramDescription structural snapshot (the link map) > point-cornell-e
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -55046,7 +55332,7 @@ exports[`ProgramDescription structural snapshot (the link map) > point-cornell-e
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -55231,7 +55517,7 @@ exports[`ProgramDescription structural snapshot (the link map) > point-cornell-h
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -55264,7 +55550,7 @@ exports[`ProgramDescription structural snapshot (the link map) > point-cornell-h
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -55449,7 +55735,7 @@ exports[`ProgramDescription structural snapshot (the link map) > point-cornell-s
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -55482,7 +55768,7 @@ exports[`ProgramDescription structural snapshot (the link map) > point-cornell-s
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -55667,7 +55953,7 @@ exports[`ProgramDescription structural snapshot (the link map) > point-fog-s3 + 
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -55696,7 +55982,7 @@ exports[`ProgramDescription structural snapshot (the link map) > point-fog-s3 + 
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -55729,7 +56015,7 @@ exports[`ProgramDescription structural snapshot (the link map) > point-fog-s3 + 
     "emission": false,
     "heterogeneousArms": false,
     "mediumEval": true,
-    "mediumPdf": true,
+    "mediumPdf": false,
     "models": [
       "hg",
     ],
@@ -55776,7 +56062,7 @@ exports[`ProgramDescription structural snapshot (the link map) > point-fog-s3 + 
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -55805,7 +56091,7 @@ exports[`ProgramDescription structural snapshot (the link map) > point-fog-s3 + 
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -55838,7 +56124,7 @@ exports[`ProgramDescription structural snapshot (the link map) > point-fog-s3 + 
     "emission": false,
     "heterogeneousArms": false,
     "mediumEval": true,
-    "mediumPdf": true,
+    "mediumPdf": false,
     "models": [
       "hg",
     ],
@@ -65420,6 +65706,294 @@ vec3 pose_shade(Hit hit, Direction view) {
 }",
       },
       "shading": "pose",
+      "surfaceColor": "albedo",
+    },
+    "maxBounces": 0,
+    "maxNullCrossings": 32,
+    "response": "illustration",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "type": "none",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > s3-mesh-shadow + far 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": false,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "oneshot",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": null,
+    "mediumLightSampling": "vertex",
+    "russianRoulette": null,
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "illustration": {
+    "glass": null,
+    "reflection": null,
+    "shaders": [
+      {
+        "calls": [
+          "shadow_probe",
+        ],
+        "functions": [
+          "probe_shade",
+        ],
+        "id": "probe",
+      },
+    ],
+    "shadowTarget": [
+      0,
+      0,
+      0.7833269096274834,
+      0.6216099682706644,
+    ],
+    "surfaceIds": [],
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": true,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": true,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": false,
+    "models": [
+      "lambert",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": false,
+    "surfacePdf": false,
+    "terminatesOnHit": false,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "spherical",
+    "camera": {
+      "fov": 0.0001,
+      "position": [
+        0,
+        0,
+        0.2,
+      ],
+      "target": [
+        0,
+        0,
+        0,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "illustration": {
+      "background": [
+        0,
+        0,
+        0,
+      ],
+      "probes": {
+        "shadow": {
+          "light": 1,
+          "type": "hard",
+        },
+      },
+      "shaders": {
+        "probe": "
+vec3 probe_shade(Hit hit, Direction view) {
+    return vec3(hit.t, shadow_probe(hit) ? 1.0 : 0.0, 1.0);
+}",
+      },
+      "shading": "probe",
+      "surfaceColor": "albedo",
+    },
+    "maxBounces": 0,
+    "maxNullCrossings": 32,
+    "response": "illustration",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "type": "none",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > s3-mesh-shadow + near 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": false,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "oneshot",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": null,
+    "mediumLightSampling": "vertex",
+    "russianRoulette": null,
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "illustration": {
+    "glass": null,
+    "reflection": null,
+    "shaders": [
+      {
+        "calls": [
+          "shadow_probe",
+        ],
+        "functions": [
+          "probe_shade",
+        ],
+        "id": "probe",
+      },
+    ],
+    "shadowTarget": [
+      0,
+      0,
+      0.3894183423086505,
+      0.9210609940028851,
+    ],
+    "surfaceIds": [],
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": true,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": true,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": false,
+    "models": [
+      "lambert",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": false,
+    "surfacePdf": false,
+    "terminatesOnHit": false,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "spherical",
+    "camera": {
+      "fov": 0.0001,
+      "position": [
+        0,
+        0,
+        0.2,
+      ],
+      "target": [
+        0,
+        0,
+        0,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "illustration": {
+      "background": [
+        0,
+        0,
+        0,
+      ],
+      "probes": {
+        "shadow": {
+          "light": 0,
+          "type": "hard",
+        },
+      },
+      "shaders": {
+        "probe": "
+vec3 probe_shade(Hit hit, Direction view) {
+    return vec3(hit.t, shadow_probe(hit) ? 1.0 : 0.0, 1.0);
+}",
+      },
+      "shading": "probe",
       "surfaceColor": "albedo",
     },
     "maxBounces": 0,
@@ -87345,7 +87919,7 @@ exports[`ProgramDescription structural snapshot (the link map) > spot-aim-h3 + m
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -87374,7 +87948,7 @@ exports[`ProgramDescription structural snapshot (the link map) > spot-aim-h3 + m
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -87555,7 +88129,7 @@ exports[`ProgramDescription structural snapshot (the link map) > spot-cornell-e3
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -87588,7 +88162,7 @@ exports[`ProgramDescription structural snapshot (the link map) > spot-cornell-e3
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -87621,7 +88195,7 @@ exports[`ProgramDescription structural snapshot (the link map) > spot-cornell-e3
     "emission": false,
     "heterogeneousArms": false,
     "mediumEval": true,
-    "mediumPdf": true,
+    "mediumPdf": false,
     "models": [
       "hg",
     ],
@@ -87781,7 +88355,7 @@ exports[`ProgramDescription structural snapshot (the link map) > spot-cornell-h3
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -87814,7 +88388,7 @@ exports[`ProgramDescription structural snapshot (the link map) > spot-cornell-h3
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -87847,7 +88421,7 @@ exports[`ProgramDescription structural snapshot (the link map) > spot-cornell-h3
     "emission": false,
     "heterogeneousArms": false,
     "mediumEval": true,
-    "mediumPdf": true,
+    "mediumPdf": false,
     "models": [
       "hg",
     ],
@@ -88007,7 +88581,7 @@ exports[`ProgramDescription structural snapshot (the link map) > spot-cornell-s3
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -88040,7 +88614,7 @@ exports[`ProgramDescription structural snapshot (the link map) > spot-cornell-s3
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -88073,7 +88647,7 @@ exports[`ProgramDescription structural snapshot (the link map) > spot-cornell-s3
     "emission": false,
     "heterogeneousArms": false,
     "mediumEval": true,
-    "mediumPdf": true,
+    "mediumPdf": false,
     "models": [
       "hg",
     ],
@@ -89863,7 +90437,7 @@ exports[`ProgramDescription structural snapshot (the link map) > sunlit-cloister
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -89895,7 +90469,7 @@ exports[`ProgramDescription structural snapshot (the link map) > sunlit-cloister
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -89977,7 +90551,7 @@ exports[`ProgramDescription structural snapshot (the link map) > sunlit-cloister
       "compensation": false,
     },
     "lighting": {
-      "method": "mis",
+      "method": "nee",
       "selection": "power",
     },
     "mediumLightSampling": "vertex",
@@ -90009,7 +90583,7 @@ exports[`ProgramDescription structural snapshot (the link map) > sunlit-cloister
     ],
     "regionLookup": "baked",
     "surfaceEval": true,
-    "surfacePdf": true,
+    "surfacePdf": false,
     "terminatesOnHit": false,
     "twoSidedShading": false,
   },
@@ -90042,7 +90616,7 @@ exports[`ProgramDescription structural snapshot (the link map) > sunlit-cloister
     "emission": false,
     "heterogeneousArms": false,
     "mediumEval": true,
-    "mediumPdf": true,
+    "mediumPdf": false,
     "models": [
       "hg",
     ],

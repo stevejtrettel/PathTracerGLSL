@@ -378,6 +378,14 @@ exports[`scene-data textures (byte fingerprints) > h3-mesh-pose 1`] = `
 }
 `;
 
+exports[`scene-data textures (byte fingerprints) > h3-mesh-shadow 1`] = `
+{
+  "indices": "4096x1 10dc10eb26b03875",
+  "nodes": "4096x1 687e7264b04bc93a",
+  "vertices": "4096x1 eb40ad3da66be023",
+}
+`;
+
 exports[`scene-data textures (byte fingerprints) > h3-point 1`] = `null`;
 
 exports[`scene-data textures (byte fingerprints) > h3-seven 1`] = `null`;
@@ -865,6 +873,14 @@ exports[`scene-data textures (byte fingerprints) > s3-lamp-short 1`] = `null`;
 exports[`scene-data textures (byte fingerprints) > s3-marched 1`] = `null`;
 
 exports[`scene-data textures (byte fingerprints) > s3-mesh-pose 1`] = `
+{
+  "indices": "4096x1 10dc10eb26b03875",
+  "nodes": "4096x1 687e7264b04bc93a",
+  "vertices": "4096x1 eb40ad3da66be023",
+}
+`;
+
+exports[`scene-data textures (byte fingerprints) > s3-mesh-shadow 1`] = `
 {
   "indices": "4096x1 10dc10eb26b03875",
   "nodes": "4096x1 687e7264b04bc93a",

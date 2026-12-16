@@ -65,7 +65,7 @@ describe('intrinsic mesh placement', () => {
             const extent = 1 / Number(mesh.transform!.scale);
             expect(distance(a.scale * extent)).toBeCloseTo(0.2);
             expect(distance(b.scale * extent)).toBeCloseTo(0.6);
-            if (type === 'spherical') expect(b.radius).toBeCloseTo(Math.tan(0.6));
+            expect(distance(b.radius)).toBeCloseTo(0.6);
             const { scene, strategies } = gallery(0.2);
             const renderer = new Compiler().compile(scene, strategies[0]);
             const shader = renderer.shaders.get(renderer.id + '-main')!.fragment;

@@ -5,8 +5,14 @@ import hyperbolic from '../../../components/intersection/mesh/hyperbolic.glsl?ra
 import spherical from '../../../components/intersection/mesh/spherical.glsl?raw';
 import type { ChartPlacement, PlannedMesh } from '../../plan/types.js';
 
+// Each chart declares how many forward visits its ray map can produce.
+const charts: Record<string, { source: string; visits: number }> = {
+    hyperbolic: { source: hyperbolic, visits: 1 },
+    spherical: { source: spherical, visits: 2 },
+};
+
 export function chartMeshSource(ambient: string): string {
-    return ambient === 'spherical' ? spherical : hyperbolic;
+    return charts[ambient].source;
 }
 
 // Traverse the existing local BLAS in increasing arc order. Both nearest
@@ -28,8 +34,12 @@ export function emitChartMesh(m: PlannedMesh, placement: ChartPlacement, engine:
         : `${formatMat3(inverse)} * ${v}`;
     const normal = (n: string) => `mesh_chart_normal(c, hit.p, z, ${identity ? n : rotation + ' * ' + n})`;
     const args = { triCount: m.triCount, smooth: m.smooth, ro: 'localO', rd: 'localD', bound: 's' };
-    const radius = placement.radius === undefined ? '0.0' :
-        size ? `${formatFloat(placement.radius)} * ${size} + 0.001` : formatFloat(placement.radius + 0.001);
+    // Pad in chart units after scaling. A tangent ray can round outside
+    // the vertex bound when the chart map and the inverse frame use floats.
+    const chartPadding = 0.001;
+    const radius = size
+        ? `${formatFloat(placement.radius)} * ${size} + ${formatFloat(chartPadding)}`
+        : formatFloat(placement.radius + chartPadding);
     const limit = any ? 'maxDist' : 'hit.t';
     const fill = any ? `if (${engine.anyCall(m.slot, args)}) return true;` : `uvec3 bestTri; vec3 bestBary, gLocal;
         if (!${engine.nearestCall(m.slot, args)}) continue;
@@ -49,7 +59,7 @@ export function emitChartMesh(m: PlannedMesh, placement: ChartPlacement, engine:
         return true;`;
     return `bool mesh_${any ? 'any_' : ''}${id}(Ray ray, ${any ? 'float maxDist' : 'inout Hit hit'}) {
     Point c = ${center};
-    for (int arc = 0; arc < ${placement.radius === undefined ? 1 : 2}; arc++) {
+    for (int arc = 0; arc < ${charts[frame.ambient].visits}; arc++) {
         vec3 ro, rd; float s; vec2 clockData;
         if (!mesh_chart_ray(ray, c, ${radius}, ${limit}, arc, ro, rd, s, clockData)) continue;
         vec3 localO = ${local('ro')};

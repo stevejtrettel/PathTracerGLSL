@@ -41,3 +41,45 @@ vec3 pose_shade(Hit hit, Direction view) {
         },
     };
 }
+
+// The eye sees the disk at the pole. Both shadow rays point back past
+// the eye. Only the longer one reaches the triangle at distance 0.65.
+export function meshShadow(type: 'hyperbolic' | 'spherical'): SceneSuiteEntry {
+    const id = type === 'hyperbolic' ? 'h3-mesh-shadow' : 's3-mesh-shadow';
+    const strategies = ['near', 'far'].map((name, light) => oneShot({
+        id: name,
+        camera: { type: 'pinhole', position: [0, 0, 0.2], target: [0, 0, 0], fov: 0.0001 },
+        shading: 'probe', background: [0, 0, 0],
+        shaders: { probe: `
+vec3 probe_shade(Hit hit, Direction view) {
+    return vec3(hit.t, shadow_probe(hit) ? 1.0 : 0.0, 1.0);
+}` },
+        probes: { shadow: { type: 'hard', light } },
+    }));
+    return {
+        scene: {
+            id, name: 'Finite mesh shadows · ' + type, ambientSpace: { type },
+            materials: { paint: { model: 'lambert', albedo: 1 } },
+            objects: [
+                { type: 'disk', material: 'paint', parameters: { normal: [0, 0, 1], radius: 0.2 } },
+                {
+                    kind: 'mesh', material: 'paint',
+                    positions: new Float32Array([-1, -1, 0, 1, -1, 0, 0, 1, 0]),
+                    indices: new Uint32Array([0, 1, 2]),
+                    transform: { position: [0, 0, 0.65], scale: { param: 'size', default: 0.1, min: 0.01 } },
+                },
+            ],
+            lights: [
+                { kind: 'point', position: [0, 0, 0.4], emission: 1 },
+                { kind: 'point', position: [0, 0, 0.9], emission: 1 },
+            ],
+        },
+        strategies,
+        exercises: 'Move the shadow endpoint from before the mesh to beyond it.',
+        expected: 'The receiver stays at distance 0.2 and only the far lamp is blocked.',
+        witness: { size: [8, 8], spp: 1, checks: strategies.map(({ id }, strategy) => ({
+            kind: 'mean', strategy, picture: 'illustration', label: id + ' lamp',
+            value: [0.2, strategy, 1], tol: 0.0001,
+        })) },
+    };
+}

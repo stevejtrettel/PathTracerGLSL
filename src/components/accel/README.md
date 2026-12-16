@@ -38,6 +38,50 @@ emits the walks and the `BVH_STACK_DEPTH` define from `bvh.ts`'s const); the app
 consumes builders through the owning family's packers (`packMesh`,
 `packInstanceBatch`).
 
+## Acceleration by space
+
+The [mesh BVH](../../../docs/impl-plan-mesh-bvh.md) indexes the triangles
+of **one mesh** in its local coordinates. The [scene tree](../../../docs/fable-object-tables.md)
+indexes **objects**. These solve different problems. A large bunny in H³
+can use a triangle tree even when the scene has only one object.
+
+| Query | E³ | H³ and S³ |
+|---|---|---|
+| Triangle traversal | Local ray, BVH by default | [Straight chart segments](../ambient/README.md#inserting-a-triangle-mesh), same local BVH |
+| Whole mesh rejection | Root box in BVH traversal | Pivot ball in the mesh chart before traversal |
+| Small scenes | Unrolled object queries | Unrolled object queries |
+| Many objects | Optional object records and scene BVH | Scene tables unavailable |
+| Marched shapes | Declared analytic intervals or table leaf boxes where bounded | Intrinsic fields without an analytic interval still march the search range |
+
+The [current dispatch policy](../intersection/index.ts) selects tables by
+default at nine marched objects in E³. That threshold came from shader
+compile times. [The incident record](../../../docs/impl-plan-sdf-accel.md#the-failure-and-the-fix-aug-10-2026--the-post-build-incident-record)
+explains why calling an object-count-sized dispatch inside a leaf can
+multiply the generated work. Grouping unrolled objects behind extra tests
+alone would still leave a copy of every object's code in the shader.
+
+### Open questions for curved scene tables
+
+No scene-wide bounding volume or record format has been chosen for H³
+or S³. The relevant constraints come from the [SDF contract](../../../docs/fable-sdf-contract.md),
+[per-object intersection](../../../docs/impl-plan-sdf-as-shape.md) and
+[table leaves](../../../docs/fable-sdf-accel.md).
+
+- A shape must establish containment in the chosen metric. For example,
+  a capsule lies in the ball of radius `halfHeight + radius` by the triangle
+  inequality. A box with finite face offsets can extend to infinity in H³.
+  The Euclidean bounding box alone gives no proof for that case.
+- A bound must conservatively cover the **whole** queried geodesic segment.
+  In S³ a ray starting inside a bounding ball may leave it, miss the object
+  and reach the object on re-entry before completing a circuit. Clipping
+  to the first exit would lose that hit. An interval implementation needs
+  to cover both visits or keep the full range when it cannot exclude one.
+- A future table traversal should preserve the unrolled reference, including
+  finite shadow endpoints, nearest hit, containment and live placements.
+  Compare grazing and interior rays as well as ordinary exterior rays.
+  Measure compilation and steady-state rendering independently before
+  choosing a default for either curved space.
+
 ## Adding an occupant
 
 One folder (`accel/<name>/{<name>.ts, <name>.glsl?, <name>.md?}`) + imports from its

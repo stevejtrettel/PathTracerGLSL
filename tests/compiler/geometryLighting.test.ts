@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cornellBoxIn, diskCornell, tintedCornell } from '../../demos/cornellComparison.js';
+import { cornellBoxIn, diskCornell, pointSourceCornell, tintedCornell } from '../../demos/cornellComparison.js';
 import { Compiler } from '../../src/compiler/Compiler.js';
 import { analyze } from '../../src/compiler/analyze/Analyzer.js';
 import { planRenderers } from '../../src/compiler/plan/Planner.js';
@@ -26,8 +26,40 @@ function generate(scene: SceneDescription, strategy: RenderStrategy) {
     const merged = collectFeatures(plan, bag);
     bag.throwIfErrors();
     const { shaders } = buildShaders(merged, 'test', plan.program.view.tonemap, plan.pipeline.pictures);
-    return { blocks: merged.blocks, fragment: shaders.get('test-main')!.fragment, lights: plan.lights };
+    return { blocks: merged.blocks, fragment: shaders.get('test-main')!.fragment, lights: plan.lights, program: plan.program };
 }
+
+describe('direct lighting specialization', () => {
+    it.each(spaces)('compiles delta-only MIS to the NEE program at surfaces and in fog in %s', space => {
+        for (const kind of ['point', 'spot'] as const) {
+            const { scene, strategies: [mis, nee] } = pointSourceCornell(space, kind);
+            const { program, fragment } = generate(scene, mis);
+            expect(mis.estimator.directLighting).toBe('mis');
+            expect(program.estimator.lighting?.method).toBe('nee');
+            expect(program.materials.surfaceEval).toBe(true);
+            expect(program.media.mediumEval).toBe(kind === 'spot');
+            expect(program.materials.surfacePdf || program.media.mediumPdf).toBe(false);
+            expect(fragment).not.toMatch(/power_heuristic|interaction_(surface|medium)_pdf|combiner_w_light|prev_bsdf_pdf/);
+            expect(fragment.includes('ambient_other_aim(')).toBe(space === 'spherical');
+            expect(fragment).toBe(generate(scene, { ...nee, id: mis.id }).fragment);
+        }
+    });
+
+    it('preserves MIS if a sampled sky or finite emitter competes with a continuation ray', () => {
+        const { scene, strategies: [mis] } = pointSourceCornell('euclidean', 'spot');
+        const disk = diskCornell('euclidean').scene.lights[0];
+        const mixed = generate({ ...scene, lights: [...scene.lights, disk] }, mis);
+        const sky = generate({ ...scene, environment: { type: 'constant', color: 1, sampleAsLight: true } }, mis);
+        expect(mixed.program.emitters.lightingPdf).toBe(true);
+        expect(sky.program.environmentPdf).toBe(true);
+        for (const { program, fragment } of [mixed, sky]) {
+            expect(program.estimator.lighting?.method).toBe('mis');
+            expect(program.materials.surfacePdf && program.media.mediumPdf).toBe(true);
+            expect(fragment).toContain('power_heuristic(');
+            expect(fragment).toMatch(/ls\.flags & LIGHT_DELTA/);
+        }
+    });
+});
 
 describe('geometric light queries', () => {
     it.each(spaces)('shares a single aperture sampler and uses intrinsic beam power in %s', space => {

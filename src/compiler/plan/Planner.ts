@@ -542,9 +542,14 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
     const batchLights = samplesBatchLights(strategy, scenePlan.lightBatches);
     const hasLights = features.lighting.totalLightCount > 0 || envKindSamplable || batchLights;
     const wantsNEE = strategy.estimator.directLighting !== 'none' && hasLights;
-    const lighting = wantsNEE
+    // Only a sampled emitter with a region or a sampled sky can also be
+    // reached by a continuation ray. With delta lights alone MIS reduces
+    // to NEE at both surface and volume vertices, including in mixed media.
+    const samplableEmitters = lights.some(l => l.regionId !== undefined) || batchLights;
+    const mis = strategy.estimator.directLighting === 'mis' && (samplableEmitters || envKindSamplable);
+    const lighting: ProgramDescription['estimator']['lighting'] = wantsNEE
         ? {
-              method: (strategy.estimator.directLighting === 'mis' ? 'mis' : 'nee') as 'mis' | 'nee',
+              method: mis ? 'mis' : 'nee',
               selection,
               // The env selection OVERRIDE rides only when authored — absent means the value
               // the selection method derives.
@@ -554,7 +559,6 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
           }
         : null;
     const envSamplable = envKindSamplable && lighting !== null;
-    const mis = lighting?.method === 'mis';
 
     // Taxonomy §8 (the volumeIntegrator split): whether scattering is COMPUTED is a
     // measurement truncation (scattering 'ignored' renders scattering media absorbing-only);
@@ -623,11 +627,6 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
     const weightedAbsorptionArms = strategy.estimator.russianRoulette != null
         && mediumMaterials.some((m) =>
             m.medium !== null && mediumWeightsAbsorption(m.medium, scatters(m)));
-
-    // §6.2: samplable-emitter machinery exists iff some light entered the registry with a
-    // region (delta-only scenes compile to the pre-area-light program) — or batch
-    // instance lights are live under the tree (their region is the batch's).
-    const samplableEmitters = lights.some((l) => l.regionId !== undefined) || batchLights;
 
     // Object dispatch (hoisted so regionLookup shares the decision — one truth):
     // scene-dependent default (T6) past MARCHED_TABLE_THRESHOLD; an explicit
@@ -773,7 +772,7 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
         },
         emitters: {
             samplable: samplableEmitters,
-            lightingPdf: samplableEmitters && lighting?.method === 'mis',
+            lightingPdf: samplableEmitters && mis,
             // Driven-lights Stage A: a ValueParam reaches PlannedLight.values ONLY via a
             // driven radiometric row (geometry stays constant in v1), so this is exactly
             // "some light's emission is a {param}".
@@ -852,9 +851,7 @@ function planMeshPlacement(obj: MeshObject, ambient: string, index: number): Sce
     }
     const extent = meshExtent(obj.positions);
     const { frame, scale } = planFrame(ambient, obj.transform, index, meshScaleLimit(ambient, extent), extent);
-    return ambient === 'spherical'
-        ? { kind: 'chart', frame, scale, radius: extent * scale }
-        : { kind: 'chart', frame, scale };
+    return { kind: 'chart', frame, scale, radius: extent * scale };
 }
 
 // ============================================================================

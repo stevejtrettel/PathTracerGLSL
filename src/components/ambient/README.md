@@ -157,6 +157,15 @@ straight for the existing triangle and BVH tests. In S³ only the hemisphere
 facing the chart centre represents the mesh. Splitting the ray into chart
 visits avoids a second copy at the antipode. The hit parameter becomes arc
 length again and the chart plane normal is expressed in the hit frame.
+
+Both charts can reject a mesh before reading its triangle data. In H³
+the ball around the mesh pivot projects to a ball of radius tanh(d).
+The closest point to the chart origin on `ro + s rd` occurs at
+`s = clamp(-dot(ro,rd) / dot(rd,rd), 0, bound)`. The upper endpoint
+corresponds to the nearest hit so far or the shadow endpoint. In S³ the
+chart tests the great circle against the ball and clips each forward
+visit separately. See [acceleration by space](../accel/README.md#acceleration-by-space).
+
 A mesh transform rotates the local model, then parallel transports
 its axes from the pole along the authored radial geodesic to `position`.
 The [frame](index.ts) is resolved on the CPU. This agrees with the camera's
