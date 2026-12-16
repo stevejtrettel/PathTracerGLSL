@@ -25,7 +25,8 @@
     #gallery label { flex: none; }
     #gallery [role=alert] { color: #ffb9a3; }
     [hidden] { display: none !important; }
-    #methods { display: flex; gap: 5px; }
+    #methods, #horizon-modes { display: flex; gap: 5px; }
+    #horizon-modes { margin: 0; padding: 0; border: 0; min-width: 0; flex-wrap: wrap; }
     #views { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: clamp(6px, 1.4vw, 24px); }
     figure { margin: 0; }
     canvas { width: 100%; aspect-ratio: 1; display: block; background: #1b2025; border-radius: 5px; }
@@ -46,10 +47,11 @@
   </style>
 </head>
 <body>
-  <header><a href="./#compare-geometries">← Scene suite</a><nav><a href="compare.html">Cornell box</a> · <a href="?scene=disk">Disk light</a> · <a href="?scene=tinted">Amber glass</a> · <a href="?scene=fog">Fog</a> · <a href="?scene=beam">Soft beam</a> · <a href="?scene=point">Point light</a> · <a href="?scene=spot">Spotlight</a> · <a href="?scene=tiles">Tiled box</a> · <a href="?scene=materials">Materials</a> · <a href="?scene=triangle">Geodesic triangle</a> · <a href="?scene=shapes">Shapes and mesh</a> · <a href="?scene=solids">Solids and disk</a> · <a href="?scene=meshes">Mesh gallery</a></nav><span id="status">Compiling shaders…</span></header>
+  <header><a href="./#compare-geometries">← Scene suite</a><nav><a href="?scene=horizon">Horizon</a> · <a href="compare.html">Cornell box</a> · <a href="?scene=disk">Disk light</a> · <a href="?scene=tinted">Amber glass</a> · <a href="?scene=fog">Fog</a> · <a href="?scene=beam">Soft beam</a> · <a href="?scene=point">Point light</a> · <a href="?scene=spot">Spotlight</a> · <a href="?scene=tiles">Tiled box</a> · <a href="?scene=materials">Materials</a> · <a href="?scene=triangle">Geodesic triangle</a> · <a href="?scene=shapes">Shapes and mesh</a> · <a href="?scene=solids">Solids and disk</a> · <a href="?scene=meshes">Mesh gallery</a></nav><span id="status">Compiling shaders…</span></header>
   <main>
     <div class="bar">
       <h1>Cornell box</h1>
+      <fieldset id="horizon-modes" hidden aria-label="Horizon scene"></fieldset>
       <div id="methods" role="group" aria-label="Renderer">
         <button data-id="mis" aria-pressed="true">MIS</button>
         <button data-id="nee" aria-pressed="false">NEE</button>
@@ -78,7 +80,7 @@
     <div id="views"></div>
     <div class="controls">
       <label hidden id="orbit">Orbit <input id="yaw" type="range" min="-180" max="180" value="0"><output for="yaw"></output></label>
-      <label>Eye distance <input id="distance" type="range" min="0.55" max="1.5" step="0.01"><output for="distance"></output></label>
+      <label><span id="distance-label">Eye distance</span> <input id="distance" type="range" min="0.55" max="1.5" step="0.01"><output for="distance"></output></label>
       <label>Field of view <input id="fov" type="range" min="45" max="110"><output for="fov"></output></label>
       <button id="reset">Reset view</button>
       <button id="pause">Pause</button>

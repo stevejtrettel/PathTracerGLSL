@@ -1,4 +1,5 @@
 import { geodesicTriangle } from './geodesicTriangle.js';
+import { horizon } from './horizon.js';
 import { intrinsicShapes } from './intrinsicShapes.js';
 // demos/index.ts — the DEMO registry: replaceable scenes made while testing and
 // building. Churn freely — nothing outside this folder depends on any entry here.
@@ -73,6 +74,8 @@ import { hopfLoxodromeScene, hopfLoxodromeStrategy, hopfLoxodromeSharpStrategy }
 import { hopfInfinityScene, hopfInfinityStrategy, hopfInfinityDofStrategy } from './showcase/hopfInfinityScene.js';
 import { lanternPondScene, lanternPondBvhStrategy, lanternPondPtStrategy } from './showcase/lanternPondScene.js';
 import { blackholePaperweightScene, blackholePaperweightStrategy, blackholePaperweightPinholeStrategy } from './showcase/blackholePaperweightScene.js';
+import sevenfold from './showcase/sevenfold.js';
+import nautilus from './showcase/nautilus.js';
 
 /** Camera pose is MEASUREMENT data — stamp it onto shared strategy literals per entry. */
 const posed = (position: Vec3, target: Vec3, ...strategies: RenderStrategy[]) =>
@@ -90,6 +93,17 @@ const cornellOneshotStrategy: RenderStrategy = {
 // Sync demos + the ASYNC data-scene entries (fable-instance-clouds §7 — thunks over
 // untracked .inst files; registry-iterating tests skip them via isAsyncSceneEntry).
 export const demoSuite: Record<string, AnySceneSuiteEntry> = {
+    'h3-sevenfold': sevenfold,
+    's3-nautilus': nautilus,
+    'horizon-h3': horizon('hyperbolic'),
+    'horizon-e3': horizon('euclidean'),
+    'horizon-s3': horizon('spherical'),
+    'parallels-h3': horizon('hyperbolic', 'parallels'),
+    'parallels-e3': horizon('euclidean', 'parallels'),
+    'parallels-s3': horizon('spherical', 'parallels'),
+    'colonnade-h3': horizon('hyperbolic', 'colonnade'),
+    'colonnade-e3': horizon('euclidean', 'colonnade'),
+    'colonnade-s3': horizon('spherical', 'colonnade'),
     'hopf-ink': {
         scene: illustrationScene, strategies: illustrationStrategies,
         exercises: 'Switch between ink (1), flat colour (2), oriented normals (3), path tracing (4) and a local two-tone shader (5) on the same four linked circles.',

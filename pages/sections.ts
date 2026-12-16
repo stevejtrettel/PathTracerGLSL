@@ -33,6 +33,11 @@ const e = (id: string, ...partners: string[]): SectionEntry =>
 
 export const gallerySections: GallerySection[] = [
     {
+        title: 'Curved space showcase',
+        blurb: 'A mirrored garden in H³ and a porcelain spiral in S³',
+        entries: [e('h3-sevenfold'), e('s3-nautilus')],
+    },
+    {
         title: 'Mathematical illustration',
         blurb: 'deterministic surface shading, hard shadows, reflections and refraction',
         entries: [e('hopf-ink'), e('illustration-rays')],
@@ -41,7 +46,10 @@ export const gallerySections: GallerySection[] = [
         title: 'Compare geometries',
         blurb: 'Shared scenes in negative, zero and positive curvature',
         comparison: 'compare.html',
-        entries: [e('cornell-h3'), e('cornell-e3'), e('cornell-s3'),
+        entries: [e('horizon-h3'), e('horizon-e3'), e('horizon-s3'),
+            e('parallels-h3'), e('parallels-e3'), e('parallels-s3'),
+            e('colonnade-h3'), e('colonnade-e3'), e('colonnade-s3'),
+            e('cornell-h3'), e('cornell-e3'), e('cornell-s3'),
             e('disk-cornell-h3'), e('disk-cornell-e3'), e('disk-cornell-s3'),
             e('tinted-disk-cornell-h3'), e('tinted-disk-cornell-e3'), e('tinted-disk-cornell-s3'),
             e('fog-cornell-h3'), e('fog-cornell-e3'), e('fog-cornell-s3'),

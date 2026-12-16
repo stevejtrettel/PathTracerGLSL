@@ -12433,6 +12433,741 @@ exports[`ProgramDescription structural snapshot (the link map) > clamp-ref + pat
 }
 `;
 
+exports[`ProgramDescription structural snapshot (the link map) > colonnade-e3 + mis 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": true,
+    "samplable": true,
+  },
+  "environment": {
+    "color": [
+      0.132,
+      0.25,
+      0.4,
+    ],
+    "intensity": 1,
+    "type": "constant",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 3,
+    },
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "separateLocal": true,
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+    "uvMaterialIds": [
+      0,
+      2,
+      3,
+    ],
+  },
+  "measurement": {
+    "ambient": "euclidean",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        0,
+        0.32,
+        -1,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "maxBounces": 5,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": undefined,
+      "type": "aces",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > colonnade-e3 + normal 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": true,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "oneshot",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": null,
+    "mediumLightSampling": "vertex",
+    "russianRoulette": null,
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "illustration": {
+    "glass": null,
+    "reflection": null,
+    "shaders": [
+      {
+        "calls": [],
+        "functions": [
+          "normal_shade",
+        ],
+        "id": "normal",
+      },
+    ],
+    "shadowTarget": null,
+    "surfaceIds": [],
+  },
+  "intersection": {
+    "anyQuery": false,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": false,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "separateLocal": true,
+    "surfaceEval": false,
+    "surfacePdf": false,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "euclidean",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        0,
+        0.32,
+        -1,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "illustration": {
+      "background": [
+        0.05,
+        0.1,
+        0.18,
+      ],
+      "shading": "normal",
+      "surfaceColor": "albedo",
+    },
+    "maxBounces": 0,
+    "maxNullCrossings": 32,
+    "response": "illustration",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "type": "none",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > colonnade-h3 + mis 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": true,
+    "samplable": true,
+  },
+  "environment": {
+    "color": [
+      0.132,
+      0.25,
+      0.4,
+    ],
+    "intensity": 1,
+    "type": "constant",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 3,
+    },
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "separateLocal": true,
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+    "uvMaterialIds": [
+      0,
+      2,
+      3,
+    ],
+  },
+  "measurement": {
+    "ambient": "hyperbolic",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        0,
+        0.4185309760608805,
+        -0.97929696349666,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "maxBounces": 5,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": undefined,
+      "type": "aces",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > colonnade-h3 + normal 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": true,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "oneshot",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": null,
+    "mediumLightSampling": "vertex",
+    "russianRoulette": null,
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "illustration": {
+    "glass": null,
+    "reflection": null,
+    "shaders": [
+      {
+        "calls": [],
+        "functions": [
+          "normal_shade",
+        ],
+        "id": "normal",
+      },
+    ],
+    "shadowTarget": null,
+    "surfaceIds": [],
+  },
+  "intersection": {
+    "anyQuery": false,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": false,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "separateLocal": true,
+    "surfaceEval": false,
+    "surfacePdf": false,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "hyperbolic",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        0,
+        0.4185309760608805,
+        -0.97929696349666,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "illustration": {
+      "background": [
+        0.05,
+        0.1,
+        0.18,
+      ],
+      "shading": "normal",
+      "surfaceColor": "albedo",
+    },
+    "maxBounces": 0,
+    "maxNullCrossings": 32,
+    "response": "illustration",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "type": "none",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > colonnade-s3 + mis 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": true,
+    "samplable": true,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 3,
+    },
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "separateLocal": true,
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+    "uvMaterialIds": [
+      0,
+      2,
+      3,
+    ],
+  },
+  "measurement": {
+    "ambient": "spherical",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        -6.674984174428485e-17,
+        0.20437105231816735,
+        -1.011833727503509,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "maxBounces": 5,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": undefined,
+      "type": "aces",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > colonnade-s3 + normal 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": true,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "oneshot",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": null,
+    "mediumLightSampling": "vertex",
+    "russianRoulette": null,
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "illustration": {
+    "glass": null,
+    "reflection": null,
+    "shaders": [
+      {
+        "calls": [],
+        "functions": [
+          "normal_shade",
+        ],
+        "id": "normal",
+      },
+    ],
+    "shadowTarget": null,
+    "surfaceIds": [],
+  },
+  "intersection": {
+    "anyQuery": false,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": false,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "separateLocal": true,
+    "surfaceEval": false,
+    "surfacePdf": false,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "spherical",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        -6.674984174428485e-17,
+        0.20437105231816735,
+        -1.011833727503509,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "illustration": {
+      "background": [
+        0.05,
+        0.1,
+        0.18,
+      ],
+      "shading": "normal",
+      "surfaceColor": "albedo",
+    },
+    "maxBounces": 0,
+    "maxNullCrossings": 32,
+    "response": "illustration",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "type": "none",
+    },
+  },
+}
+`;
+
 exports[`ProgramDescription structural snapshot (the link map) > concrete-chapel + clear-air 1`] = `
 {
   "dispersion": null,
@@ -35697,6 +36432,124 @@ exports[`ProgramDescription structural snapshot (the link map) > h3-seven + path
 }
 `;
 
+exports[`ProgramDescription structural snapshot (the link map) > h3-sevenfold + pathtracer 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": false,
+  },
+  "environment": {
+    "color": [
+      0.004,
+      0.007,
+      0.018,
+    ],
+    "intensity": 1,
+    "type": "constant",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "nee",
+      "selection": "uniform",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": null,
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": true,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "ggx",
+      "mirror",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": false,
+    "terminatesOnHit": false,
+    "twoSidedShading": false,
+    "uvMaterialIds": [
+      3,
+      4,
+      5,
+    ],
+  },
+  "measurement": {
+    "ambient": "hyperbolic",
+    "camera": {
+      "fov": 1.17,
+      "position": [
+        0,
+        0,
+        1.3,
+      ],
+      "target": [
+        0,
+        0,
+        0,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "maxBounces": 16,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": undefined,
+      "type": "aces",
+    },
+  },
+}
+`;
+
 exports[`ProgramDescription structural snapshot (the link map) > h3-slab-pose + illustration 1`] = `
 {
   "dispersion": null,
@@ -38935,6 +39788,729 @@ exports[`ProgramDescription structural snapshot (the link map) > hopf-loxodrome 
     "tonemap": {
       "exposure": 0.94,
       "type": "agx",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > horizon-e3 + mis 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": true,
+    "samplable": true,
+  },
+  "environment": {
+    "color": [
+      0.132,
+      0.25,
+      0.4,
+    ],
+    "intensity": 1,
+    "type": "constant",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 3,
+    },
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+    "uvMaterialIds": [
+      0,
+    ],
+  },
+  "measurement": {
+    "ambient": "euclidean",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        0,
+        0.32,
+        -1,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "maxBounces": 5,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": undefined,
+      "type": "aces",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > horizon-e3 + normal 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": true,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "oneshot",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": null,
+    "mediumLightSampling": "vertex",
+    "russianRoulette": null,
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "illustration": {
+    "glass": null,
+    "reflection": null,
+    "shaders": [
+      {
+        "calls": [],
+        "functions": [
+          "normal_shade",
+        ],
+        "id": "normal",
+      },
+    ],
+    "shadowTarget": null,
+    "surfaceIds": [],
+  },
+  "intersection": {
+    "anyQuery": false,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": false,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": false,
+    "surfacePdf": false,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "euclidean",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        0,
+        0.32,
+        -1,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "illustration": {
+      "background": [
+        0.05,
+        0.1,
+        0.18,
+      ],
+      "shading": "normal",
+      "surfaceColor": "albedo",
+    },
+    "maxBounces": 0,
+    "maxNullCrossings": 32,
+    "response": "illustration",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "type": "none",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > horizon-h3 + mis 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": true,
+    "samplable": true,
+  },
+  "environment": {
+    "color": [
+      0.132,
+      0.25,
+      0.4,
+    ],
+    "intensity": 1,
+    "type": "constant",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 3,
+    },
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+    "uvMaterialIds": [
+      0,
+    ],
+  },
+  "measurement": {
+    "ambient": "hyperbolic",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        0,
+        0.4185309760608805,
+        -0.97929696349666,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "maxBounces": 5,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": undefined,
+      "type": "aces",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > horizon-h3 + normal 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": true,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "oneshot",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": null,
+    "mediumLightSampling": "vertex",
+    "russianRoulette": null,
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "illustration": {
+    "glass": null,
+    "reflection": null,
+    "shaders": [
+      {
+        "calls": [],
+        "functions": [
+          "normal_shade",
+        ],
+        "id": "normal",
+      },
+    ],
+    "shadowTarget": null,
+    "surfaceIds": [],
+  },
+  "intersection": {
+    "anyQuery": false,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": false,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": false,
+    "surfacePdf": false,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "hyperbolic",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        0,
+        0.4185309760608805,
+        -0.97929696349666,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "illustration": {
+      "background": [
+        0.05,
+        0.1,
+        0.18,
+      ],
+      "shading": "normal",
+      "surfaceColor": "albedo",
+    },
+    "maxBounces": 0,
+    "maxNullCrossings": 32,
+    "response": "illustration",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "type": "none",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > horizon-s3 + mis 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": true,
+    "samplable": true,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 3,
+    },
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+    "uvMaterialIds": [
+      0,
+    ],
+  },
+  "measurement": {
+    "ambient": "spherical",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        -6.674984174428485e-17,
+        0.20437105231816735,
+        -1.011833727503509,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "maxBounces": 5,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": undefined,
+      "type": "aces",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > horizon-s3 + normal 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": true,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "oneshot",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": null,
+    "mediumLightSampling": "vertex",
+    "russianRoulette": null,
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "illustration": {
+    "glass": null,
+    "reflection": null,
+    "shaders": [
+      {
+        "calls": [],
+        "functions": [
+          "normal_shade",
+        ],
+        "id": "normal",
+      },
+    ],
+    "shadowTarget": null,
+    "surfaceIds": [],
+  },
+  "intersection": {
+    "anyQuery": false,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": false,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": false,
+    "surfacePdf": false,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "spherical",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        -6.674984174428485e-17,
+        0.20437105231816735,
+        -1.011833727503509,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "illustration": {
+      "background": [
+        0.05,
+        0.1,
+        0.18,
+      ],
+      "shading": "normal",
+      "surfaceColor": "albedo",
+    },
+    "maxBounces": 0,
+    "maxNullCrossings": 32,
+    "response": "illustration",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "type": "none",
     },
   },
 }
@@ -52899,6 +54475,729 @@ exports[`ProgramDescription structural snapshot (the link map) > pantheon-oculus
 }
 `;
 
+exports[`ProgramDescription structural snapshot (the link map) > parallels-e3 + mis 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": true,
+    "samplable": true,
+  },
+  "environment": {
+    "color": [
+      0.132,
+      0.25,
+      0.4,
+    ],
+    "intensity": 1,
+    "type": "constant",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 3,
+    },
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+    "uvMaterialIds": [
+      0,
+    ],
+  },
+  "measurement": {
+    "ambient": "euclidean",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        0,
+        0.32,
+        -1,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "maxBounces": 5,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": undefined,
+      "type": "aces",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > parallels-e3 + normal 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": true,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "oneshot",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": null,
+    "mediumLightSampling": "vertex",
+    "russianRoulette": null,
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "illustration": {
+    "glass": null,
+    "reflection": null,
+    "shaders": [
+      {
+        "calls": [],
+        "functions": [
+          "normal_shade",
+        ],
+        "id": "normal",
+      },
+    ],
+    "shadowTarget": null,
+    "surfaceIds": [],
+  },
+  "intersection": {
+    "anyQuery": false,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": false,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": false,
+    "surfacePdf": false,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "euclidean",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        0,
+        0.32,
+        -1,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "illustration": {
+      "background": [
+        0.05,
+        0.1,
+        0.18,
+      ],
+      "shading": "normal",
+      "surfaceColor": "albedo",
+    },
+    "maxBounces": 0,
+    "maxNullCrossings": 32,
+    "response": "illustration",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "type": "none",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > parallels-h3 + mis 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": true,
+    "samplable": true,
+  },
+  "environment": {
+    "color": [
+      0.132,
+      0.25,
+      0.4,
+    ],
+    "intensity": 1,
+    "type": "constant",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 3,
+    },
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+    "uvMaterialIds": [
+      0,
+    ],
+  },
+  "measurement": {
+    "ambient": "hyperbolic",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        0,
+        0.4185309760608805,
+        -0.97929696349666,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "maxBounces": 5,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": undefined,
+      "type": "aces",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > parallels-h3 + normal 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": true,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "oneshot",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": null,
+    "mediumLightSampling": "vertex",
+    "russianRoulette": null,
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "illustration": {
+    "glass": null,
+    "reflection": null,
+    "shaders": [
+      {
+        "calls": [],
+        "functions": [
+          "normal_shade",
+        ],
+        "id": "normal",
+      },
+    ],
+    "shadowTarget": null,
+    "surfaceIds": [],
+  },
+  "intersection": {
+    "anyQuery": false,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": false,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": false,
+    "surfacePdf": false,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "hyperbolic",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        0,
+        0.4185309760608805,
+        -0.97929696349666,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "illustration": {
+      "background": [
+        0.05,
+        0.1,
+        0.18,
+      ],
+      "shading": "normal",
+      "surfaceColor": "albedo",
+    },
+    "maxBounces": 0,
+    "maxNullCrossings": 32,
+    "response": "illustration",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "type": "none",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > parallels-s3 + mis 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": true,
+    "samplable": true,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "mis",
+      "selection": "power",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 3,
+    },
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": true,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+    "uvMaterialIds": [
+      0,
+    ],
+  },
+  "measurement": {
+    "ambient": "spherical",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        -6.674984174428485e-17,
+        0.20437105231816735,
+        -1.011833727503509,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "maxBounces": 5,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": undefined,
+      "type": "aces",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > parallels-s3 + normal 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": true,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "oneshot",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": null,
+    "mediumLightSampling": "vertex",
+    "russianRoulette": null,
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "illustration": {
+    "glass": null,
+    "reflection": null,
+    "shaders": [
+      {
+        "calls": [],
+        "functions": [
+          "normal_shade",
+        ],
+        "id": "normal",
+      },
+    ],
+    "shadowTarget": null,
+    "surfaceIds": [],
+  },
+  "intersection": {
+    "anyQuery": false,
+    "classes": {
+      "instanced": false,
+      "mesh": false,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": false,
+    "models": [
+      "lambert",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": false,
+    "surfacePdf": false,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+  },
+  "measurement": {
+    "ambient": "spherical",
+    "camera": {
+      "fov": 1.3264502315156903,
+      "position": [
+        0,
+        0.32,
+        0,
+      ],
+      "target": [
+        -6.674984174428485e-17,
+        0.20437105231816735,
+        -1.011833727503509,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "illustration": {
+      "background": [
+        0.05,
+        0.1,
+        0.18,
+      ],
+      "shading": "normal",
+      "surfaceColor": "albedo",
+    },
+    "maxBounces": 0,
+    "maxNullCrossings": 32,
+    "response": "illustration",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "type": "none",
+    },
+  },
+}
+`;
+
 exports[`ProgramDescription structural snapshot (the link map) > perf-cloud + pathtracer 1`] = `
 {
   "dispersion": null,
@@ -66511,6 +68810,119 @@ vec3 probe_shade(Hit hit, Direction view) {
   "view": {
     "tonemap": {
       "type": "none",
+    },
+  },
+}
+`;
+
+exports[`ProgramDescription structural snapshot (the link map) > s3-nautilus + pathtracer 1`] = `
+{
+  "dispersion": null,
+  "emitters": {
+    "driven": false,
+    "lightingPdf": false,
+    "samplable": false,
+  },
+  "environment": {
+    "type": "none",
+  },
+  "environmentPdf": false,
+  "environmentSamplable": false,
+  "environmentSelectionLive": false,
+  "estimator": {
+    "accumulation": {
+      "type": "average",
+    },
+    "envSampler": {
+      "chart": "equirect",
+      "compensation": false,
+    },
+    "lighting": {
+      "method": "nee",
+      "selection": "uniform",
+    },
+    "mediumLightSampling": "vertex",
+    "russianRoulette": {
+      "startDepth": 3,
+    },
+    "volumeSampling": "none",
+    "wavelengths": undefined,
+  },
+  "intersection": {
+    "anyQuery": true,
+    "classes": {
+      "instanced": false,
+      "mesh": true,
+      "primitive": true,
+    },
+    "containment": "none",
+    "drivenPlacement": false,
+    "instanceAccel": "tlas",
+    "meshTraversal": "bvh",
+    "objectDispatch": "unrolled",
+    "sceneRegionAt": false,
+  },
+  "materials": {
+    "materialsReadUv": true,
+    "models": [
+      "lambert",
+      "ggx",
+      "emitter",
+    ],
+    "regionLookup": "baked",
+    "surfaceEval": true,
+    "surfacePdf": false,
+    "terminatesOnHit": true,
+    "twoSidedShading": false,
+    "uvMaterialIds": [
+      1,
+      2,
+    ],
+  },
+  "measurement": {
+    "ambient": "spherical",
+    "camera": {
+      "fov": 1.55,
+      "position": [
+        0,
+        0,
+        0,
+      ],
+      "target": [
+        0,
+        0,
+        -1,
+      ],
+      "type": "pinhole",
+    },
+    "color": "rgb",
+    "maxBounces": 4,
+    "maxNullCrossings": 32,
+    "response": "radiance",
+    "scattering": "full",
+    "sensor": "ideal",
+    "shadows": "opaque-dielectrics",
+  },
+  "media": {
+    "deflecting": false,
+    "emission": false,
+    "heterogeneousArms": false,
+    "mediumEval": false,
+    "mediumPdf": false,
+    "models": [],
+    "nullInterfaces": false,
+    "present": false,
+    "scatteringArms": false,
+    "scatteringMedia": [],
+    "shadowWalker": false,
+    "uniformAmbientShadow": false,
+    "weightedAbsorptionArms": false,
+  },
+  "spectrumKinds": [],
+  "view": {
+    "tonemap": {
+      "exposure": undefined,
+      "type": "aces",
     },
   },
 }

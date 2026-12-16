@@ -81,15 +81,15 @@ const defineSDF = sdfModule(import.meta.hot);
 
 ## Layout (impl-plan-geometry-descriptors, July 2026)
 
-**One folder per primitive, both backends together**: `sphere/`, `plane/`, `box/`
-(SDF-only), `cylinder/` (SDF-only, canonical Y-axis — orientation is placement),
-`quad/` and `disk/` (analytic-only, zero-thickness — the two thin tenants; the disk's
-unit `normal` is a real parameter because the analytic set must stay similarity-closed,
-canonicalized through the descriptor `canonicalize` fact). Each folder holds ONE GLSL file
-with all of that primitive's math — included wholesale when the primitive is present
-(§2.12) — plus one descriptor (`<type>.ts`). This family owns the SHAPES only; the
-engines that traverse them live in `components/intersection/` (the marcher — owner-
-decided July 16: raymarching is an intersection METHOD, not geometry).
+**One folder per primitive, both backends together.** The descriptor (`<type>.ts`)
+selects the GLSL for each supported space. For example, [cylinders](cylinder/cylinder.ts)
+and [boxes](box/box.ts) have analytic and SDF implementations in E³ and use
+bounded SDF marching in H³ and S³. A cylinder's local axis is +Y. Placement
+sets its orientation, as in the [colonnade](../../../demos/horizon.ts).
+The thin quad and disk use analytic intersections. The disk descriptor
+canonicalizes its normal so the planner can fold a similarity into its parameters.
+See the [ambient contract](../ambient/README.md) for geometry-specific support.
+Traversal, including the marcher, lives in `components/intersection/`.
 `similarity.ts` is the shared placement algebra (fable-transforms §2). The registry
 lives in `index.ts` (`PRIMITIVES`).
 

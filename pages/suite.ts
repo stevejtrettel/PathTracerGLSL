@@ -123,7 +123,7 @@ for (const sectionSpec of gallerySections) {
     section.innerHTML = `
         <h2 id="${slug(sectionSpec.title)}">${sectionSpec.title} <span class="count">· ${rowCount}</span></h2>
         <div class="blurb">${sectionSpec.blurb}</div>
-        ${sectionSpec.comparison ? `<a class="comparison" href="${sectionSpec.comparison}">Compare Cornell boxes →</a> &nbsp; <a class="comparison" href="compare.html?scene=tiles">Tiled boxes →</a> &nbsp; <a class="comparison" href="compare.html?scene=materials">Material gallery →</a> &nbsp; <a class="comparison" href="compare.html?scene=triangle">Compare triangles →</a> &nbsp; <a class="comparison" href="compare.html?scene=meshes">Open mesh gallery →</a>` : ''}
+        ${sectionSpec.comparison ? `<a class="comparison" href="compare.html?scene=horizon">Horizon →</a> &nbsp; <a class="comparison" href="${sectionSpec.comparison}">Compare Cornell boxes →</a> &nbsp; <a class="comparison" href="compare.html?scene=tiles">Tiled boxes →</a> &nbsp; <a class="comparison" href="compare.html?scene=materials">Material gallery →</a> &nbsp; <a class="comparison" href="compare.html?scene=triangle">Compare triangles →</a> &nbsp; <a class="comparison" href="compare.html?scene=meshes">Open mesh gallery →</a>` : ''}
     `;
 
     for (const { id, partners } of sectionSpec.entries) {

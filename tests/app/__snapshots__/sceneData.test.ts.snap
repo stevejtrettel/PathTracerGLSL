@@ -124,6 +124,12 @@ exports[`scene-data textures (byte fingerprints) > clamp 1`] = `null`;
 
 exports[`scene-data textures (byte fingerprints) > clamp-ref 1`] = `null`;
 
+exports[`scene-data textures (byte fingerprints) > colonnade-e3 1`] = `null`;
+
+exports[`scene-data textures (byte fingerprints) > colonnade-h3 1`] = `null`;
+
+exports[`scene-data textures (byte fingerprints) > colonnade-s3 1`] = `null`;
+
 exports[`scene-data textures (byte fingerprints) > concrete-chapel 1`] = `null`;
 
 exports[`scene-data textures (byte fingerprints) > conjugation 1`] = `null`;
@@ -392,6 +398,16 @@ exports[`scene-data textures (byte fingerprints) > h3-point 1`] = `null`;
 
 exports[`scene-data textures (byte fingerprints) > h3-seven 1`] = `null`;
 
+exports[`scene-data textures (byte fingerprints) > h3-sevenfold 1`] = `
+{
+  "indices": "4096x6 c43c68dd5ec364f5",
+  "nodes": "4096x23 1c03d3fe24f0b5a5",
+  "normals": "4096x4 6e7e4a28f7d123b9",
+  "uvs": "4096x4 b5275c058e14d2f5",
+  "vertices": "4096x4 afc3911dc73578bd",
+}
+`;
+
 exports[`scene-data textures (byte fingerprints) > h3-slab-pose 1`] = `null`;
 
 exports[`scene-data textures (byte fingerprints) > h3-sphere 1`] = `null`;
@@ -421,6 +437,12 @@ exports[`scene-data textures (byte fingerprints) > hopf-infinity 1`] = `null`;
 exports[`scene-data textures (byte fingerprints) > hopf-ink 1`] = `null`;
 
 exports[`scene-data textures (byte fingerprints) > hopf-loxodrome 1`] = `null`;
+
+exports[`scene-data textures (byte fingerprints) > horizon-e3 1`] = `null`;
+
+exports[`scene-data textures (byte fingerprints) > horizon-h3 1`] = `null`;
+
+exports[`scene-data textures (byte fingerprints) > horizon-s3 1`] = `null`;
 
 exports[`scene-data textures (byte fingerprints) > hundred-spheres 1`] = `
 {
@@ -706,6 +728,12 @@ exports[`scene-data textures (byte fingerprints) > paint 1`] = `null`;
 
 exports[`scene-data textures (byte fingerprints) > pantheon-oculus 1`] = `null`;
 
+exports[`scene-data textures (byte fingerprints) > parallels-e3 1`] = `null`;
+
+exports[`scene-data textures (byte fingerprints) > parallels-h3 1`] = `null`;
+
+exports[`scene-data textures (byte fingerprints) > parallels-s3 1`] = `null`;
+
 exports[`scene-data textures (byte fingerprints) > perf-cloud 1`] = `
 {
   "nodes": "4096x196 c69e2d94126a9f4a",
@@ -889,6 +917,16 @@ exports[`scene-data textures (byte fingerprints) > s3-mesh-shadow 1`] = `
   "indices": "4096x1 10dc10eb26b03875",
   "nodes": "4096x1 687e7264b04bc93a",
   "vertices": "4096x1 eb40ad3da66be023",
+}
+`;
+
+exports[`scene-data textures (byte fingerprints) > s3-nautilus 1`] = `
+{
+  "indices": "4096x18 947199a42d386e6d",
+  "nodes": "4096x71 218222c05ce395ed",
+  "normals": "4096x10 f6d3cf13a6352af3",
+  "uvs": "4096x10 3013d51e952c6d1e",
+  "vertices": "4096x10 af6d99ebaf9abc7d",
 }
 `;
 

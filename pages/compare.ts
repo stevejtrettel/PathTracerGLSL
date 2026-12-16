@@ -1,4 +1,5 @@
 import { geodesicTriangle, triangleCamera, triangleLeg } from '../demos/geodesicTriangle.js';
+import { eyeHeight, horizon, horizonFov, horizonModes, levelCamera } from '../demos/horizon.js';
 import { intrinsicShapes, shapesCamera } from '../demos/intrinsicShapes.js';
 import { App } from '../src/app/App.js';
 import { materialGallery, materialCamera } from '../demos/materialGallery.js';
@@ -20,6 +21,14 @@ const spaces = [
 async function main() {
     const query = new URLSearchParams(location.search);
     const sceneId = query.get('scene');
+    const initialMode = horizonModes.find(([key]) => key === query.get('view'))?.[0] ?? 'row';
+    const horizonViews = sceneId === 'horizon' ? spaces.map(([type]) => horizon(type, initialMode)) : undefined;
+    if (horizonViews) {
+        document.title = document.querySelector('h1')!.textContent = 'Horizon';
+        document.querySelector('#distance-label')!.textContent = 'Eye height';
+        distance.min = '0.05';
+        distance.max = '0.60';
+    }
     const galleryModule = sceneId === 'meshes' ? await import('./meshGallery.js') : undefined;
     const gallery = galleryModule?.galleryControls(query);
     const yaw = document.querySelector<HTMLInputElement>('#yaw')!;
@@ -81,25 +90,24 @@ async function main() {
             ? 'A prism, pyramid and rounded box share a disk. Above them are a cone, spherical shell and wedge.'
             : 'The gold diamond is the same triangle mesh in all three views. The ring, capsule, cylinder, box, tube, slab and back half-space use intrinsic distances.';
     }
-    const panels = spaces.map(([type, label, curvature]) => {
-        const entry = source ? pointSourceCornell(type, source)
+    const panels = spaces.map(([type, label, curvature], i) => {
+        const triangleScene = triangle ? geodesicTriangle(type) : undefined;
+        const { scene, strategies } = horizonViews?.[i] ?? triangleScene ?? (source ? pointSourceCornell(type, source)
             : beam ? beamCornell(type)
             : fog ? fogCornell(type)
             : tinted ? tintedCornell(type)
             : disk ? diskCornell(type)
             : materials ? materialGallery(type)
             : tiles ? texturedCornell(type)
-            : triangle ? geodesicTriangle(type)
             : gallery ? gallery.makeScene(type)
-            : shapes ? intrinsicShapes(type, solids) : cornellBoxIn(type);
-        const { scene, strategies } = entry;
-        const measure = 'closingLength' in entry ? ' · Gold edge ' + entry.closingLength.toFixed(4) : '';
+            : shapes ? intrinsicShapes(type, solids) : cornellBoxIn(type));
+        const measure = triangleScene ? ' · Gold edge ' + triangleScene.closingLength.toFixed(4) : '';
         const figure = document.createElement('figure');
         const title = gallery ? label : `<a href="lab.html?scene=${scene.id}">${label} ↗</a>`;
         figure.innerHTML = `<figcaption>${title}<small>K = ${curvature}${measure}</small></figcaption>
             <canvas aria-label="${scene.name}"></canvas>`;
         views.append(figure);
-        return { canvas: figure.querySelector('canvas')!, scene, strategies };
+        return { canvas: figure.querySelector('canvas')!, link: figure.querySelector('a'), scene, strategies };
     });
     for (const button of methods) {
         button.hidden = !panels.every(p => p.strategies.some(s => s.id === button.dataset.id));
@@ -116,7 +124,49 @@ async function main() {
     let dirty = true;
     let size = 0;
     let loading = false;
-    let defaultFov = gallery?.defaultFov() ?? Math.round(camera.fov * 180 / Math.PI);
+    let defaultFov = gallery?.defaultFov() ?? Math.round((horizonViews ? horizonFov : camera.fov) * 180 / Math.PI);
+    if (horizonViews) {
+        const controls = document.querySelector<HTMLFieldSetElement>('#horizon-modes')!;
+        function describe(mode: typeof initialMode, entries: ReturnType<typeof horizon>[]) {
+            document.querySelector('#description')!.textContent = entries[0].exercises + ' ' + entries[0].expected;
+            const hasLab = mode !== 'floor' && mode !== 'single';
+            entries.forEach(({ scene }, i) => {
+                const { link, canvas } = panels[i];
+                canvas.setAttribute('aria-label', scene.name!);
+                if (!link) return;
+                if (hasLab) link.href = 'lab.html?scene=' + scene.id;
+                else link.removeAttribute('href');
+                link.textContent = spaces[i][1] + (hasLab ? ' ↗' : '');
+            });
+            for (const button of controls.querySelectorAll('button')) {
+                button.setAttribute('aria-pressed', String(button.value === mode));
+            }
+        }
+        for (const [mode, label] of horizonModes) {
+            const button = document.createElement('button');
+            button.textContent = label;
+            button.value = mode;
+            controls.append(button);
+            button.onclick = async () => {
+                if (button.getAttribute('aria-pressed') === 'true') return;
+                controls.disabled = loading = true;
+                try {
+                    const next = spaces.map(([type]) => horizon(type, mode));
+                    await Promise.all(apps.map((app, i) => app.recompile(next[i].scene)));
+                    // Changing scene IDs also changes renderer IDs.
+                    for (const app of apps) app.selectRendererByStrategy(method);
+                    describe(mode, next);
+                    query.set('view', mode);
+                    history.replaceState(null, '', '?' + query);
+                    updateCamera();
+                } finally {
+                    controls.disabled = loading = false;
+                }
+            };
+        }
+        describe(initialMode, horizonViews);
+        controls.hidden = false;
+    }
     gallery?.connect(async (params, makeScene) => {
         loading = true;
         try {
@@ -157,9 +207,11 @@ async function main() {
         const angle = yaw.valueAsNumber * Math.PI / 180;
         document.querySelector<HTMLOutputElement>('output[for=yaw]')!.value = yaw.value + '°';
         const r = distance.valueAsNumber;
-        for (const app of apps) {
+        for (const [i, app] of apps.entries()) {
+            const pose = horizonViews ? levelCamera(spaces[i][0], r) : undefined;
             app.setParameters({
-                'camera.position': [r * Math.sin(angle), camera.position[1], r * Math.cos(angle)],
+                'camera.position': pose?.position ?? [r * Math.sin(angle), camera.position[1], r * Math.cos(angle)],
+                ...(pose && { 'camera.target': pose.target }),
                 'camera.fov': fov.valueAsNumber * Math.PI / 180,
             });
             app.clearAccumulation();
@@ -168,7 +220,7 @@ async function main() {
     }
     function resetView() {
         yaw.valueAsNumber = 0;
-        distance.valueAsNumber = camera.position[2];
+        distance.valueAsNumber = horizonViews ? eyeHeight : camera.position[2];
         fov.valueAsNumber = defaultFov;
         updateCamera();
     }

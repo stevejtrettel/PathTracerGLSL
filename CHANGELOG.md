@@ -4,6 +4,71 @@ What was built, fixed, and measured, newest first. This is the project's history
 code works now, read [CLAUDE.md](CLAUDE.md), the docs it points to, and the code itself. When
 you finish a batch of work, add a dated entry here — not to CLAUDE.md.
 
+## 2026-12-16 — Parallel lines and a colonnade
+
+[Parallel lines](compare.html?scene=horizon&view=parallels) and
+[Colonnade](compare.html?scene=horizon&view=colonnade) share twelve floor
+positions. Both rows start perpendicular to a common baseline. The markers
+straddle the S³ crossing at π/2, leaving room for the marble columns.
+Red and blue bands identify the rows. The [scene](demos/horizon.ts) uses
+rigid groups and the existing cylinder charts. The comparison keeps the
+camera and renderer when switching views and links to all six lab scenes.
+
+Type checking, the build and 6,598 tests passed. Construction tests check
+the row positions against parallel transport, the column joints and the
+height along each floor normal. Both views rendered in WebGL in all three
+spaces. The parallel rows matched the 498 × 498 preview at 512 samples
+per pixel. Updated the geometry README's description of cylinder backends.
+
+## 2026-12-16 — A row of balls on the horizon
+
+[Horizon](compare.html?scene=horizon) now opens with ten identical red
+balls of radius 0.085. Their points of contact follow a floor geodesic at
+intervals of 0.4. The [scene](demos/horizon.ts) places the row as a rigid
+group at construction time. Switching between the row, the original ball
+and the floor alone keeps the same camera and lighting.
+
+Type checking, the build and 6,541 tests passed, including checks of
+straightness, spacing and floor contact in each geometry. At 650 × 650
+with the default camera, WebGL centre samples hit six balls in H³, ten in
+E³ and five in S³. The sixth in H³ covered just five pixels.
+
+## 2026-12-16 — A level view of a geodesic plane
+
+[Horizon](compare.html?scene=horizon) shows the same [scene](demos/horizon.ts)
+in H³, E³ and S³. Rings on the floor mark half-unit intervals from the point
+under the camera. The red sphere can be hidden to see the whole horizon.
+The eye height control parallel transports the viewing direction up the floor
+normal. The camera stays level as the hyperbolic horizon drops, the Euclidean
+horizon stays centred and the spherical floor fills the frame.
+
+Type checking, the production build and 6,535 tests passed. With the sphere
+hidden, WebGL floor coverage matched the predicted count to within half a
+pixel in five columns of a 501 × 501 image at heights 0.05, 0.32 and 0.60 in
+each space. In S³ the centre ray hit the floor at distance π/2 at all three
+heights.
+
+## 2026-12-16 — Sevenfold and Nautilus
+
+Two still scenes open the [gallery](index.html). Both use the existing
+mesh placement code, procedural materials and path tracer. A shared
+[mesh builder](demos/showcase/petalMesh.ts) samples the smooth sheets
+and their normals at scene construction.
+
+- [Sevenfold](lab.html?scene=h3-sevenfold) places one jewelled flower
+  inside seven geodesic mirrors in H³. Their traces on the floor form
+  a regular heptagon with 120° corners, dual to the triangular tiling
+  in [Seven triangles at a vertex](lab.html?scene=h3-seven). Sixteen
+  bounces preserve several layers of reflections near the horizon.
+- [Nautilus](lab.html?scene=s3-nautilus) repeats one fluted porcelain
+  mesh at equal intervals on a great circle in S³. The transported
+  frame rolls between shells. The eleven rings span the equator and
+  frame a reflective sphere against an emissive disk.
+
+Type checking, the production build and 6,499 tests passed. Both gallery
+entries rendered in WebGL. At 592 × 512, camera rays in Nautilus reached
+ten shells, including three seen entirely beyond the equator.
+
 ## 2026-12-16 — Vertex bounds for curved solids
 
 Boxes, rounded boxes, prisms and pyramids now derive their enclosing balls
