@@ -1,4 +1,5 @@
-import { isGlslExpression, isHeterogeneousMedium, isInstancedObject, isValueParam, isEmissiveMedium, mediumMayScatter, mediumIsDeflecting, type SceneDescription } from '../types.js';
+import { isGlslExpression, isHeterogeneousMedium, isInstancedObject, isValueParam, isEmissiveMedium, mediumScatters, mediumIsDeflecting, type SceneDescription } from '../types.js';
+import type { MaterialUse } from './types.js';
 import { spectralCeilingRange } from '../../components/color/spectral/majorant.js';
 import { namedKindOf } from '../../components/color/spectra/index.js';
 import { MATERIAL_MODELS } from '../../components/materials/index.js';
@@ -8,7 +9,7 @@ import { MATERIAL_MODELS } from '../../components/materials/index.js';
  *  adds two limits on plain values: reflectance at most 1 (the bounded lift), and the media
  *  ceilings its tracking bound is certified for (spectral README, "Tracking bound"). A named
  *  kind's numbers are checked against the domains it declares (propertyValidation.ts). */
-export function spectralLimitations(scene: SceneDescription): string[] {
+export function spectralLimitations(scene: SceneDescription, use: MaterialUse, scattering: 'full' | 'ignored'): string[] {
     const reasons: string[] = [];
     // Every component of a plain constant, a slider default and both slider bounds is at most
     // `ceiling`. Values of any other shape are reported by the shared checker.
@@ -31,19 +32,20 @@ export function spectralLimitations(scene: SceneDescription): string[] {
     }
     for (const [name, mat] of Object.entries(scene.materials)) {
         const med = mat.medium;
-        if (med !== undefined) {
+        if (med !== undefined && use.media.has(name)) {
             const deflecting = mediumIsDeflecting(med);
             const heterogeneous = !deflecting && isHeterogeneousMedium(med);
             if (heterogeneous && !(typeof med.majorant === 'number' && Number.isFinite(med.majorant)
                 && med.majorant >= spectralCeilingRange[0] && med.majorant <= spectralCeilingRange[1]))
                 reasons.push(`spectral medium '${name}' requires a density ceiling in [2^-60, 2^18]`);
-            const derivedTracking = !deflecting && !heterogeneous && isEmissiveMedium(med) && mediumMayScatter(med);
+            const derivedTracking = !deflecting && !heterogeneous && isEmissiveMedium(med) && mediumScatters(med, scattering);
             const ceiling = heterogeneous ? 2 ** 60 : derivedTracking ? spectralCeilingRange[1] / 2 : Infinity;
             for (const field of ['sigma_a', 'sigma_s'] as const) {
                 if (Number.isFinite(ceiling) && !isGlslExpression(med[field]) && !atMost(med[field] ?? 0, ceiling))
                     reasons.push(`spectral medium '${name}' property '${field}' must be at most ${ceiling}, including parameter defaults and bounds`);
             }
         }
+        if (!use.boundaries.has(name)) continue;
         for (const row of MATERIAL_MODELS[mat.model]?.properties ?? []) {
             if (row.role !== 'reflectance') continue;
             const value = mat[row.source] ?? row.default;

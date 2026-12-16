@@ -19,7 +19,7 @@ import { SETTING_ROLES } from '../../types.js';
 import type { DiagnosticBag } from '../../../errors/core/DiagnosticBag.js';
 import { emptyContribution, type FeatureContribution } from './types.js';
 import { mintValueUniform, type ParamValue } from '../values.js';
-import { ENV_CHARTS, EQUIRECT_MAP } from '../../../components/env/index.js';
+import { ENV_CHARTS, EQUIRECT_MAP, ENV_EXTERN_NAMES, envTableNames } from '../../../components/env/index.js';
 import envSamplerCdfGLSL from '../../../components/env/sampler_cdf.glsl?raw';
 
 const ORIGIN = 'generated:environment';
@@ -44,11 +44,6 @@ function rotCsUniform(rotation: number): PlannedUniform {
         default: [Math.cos(rotation), Math.sin(rotation)],
         compute: (p) => { const r = (p['env.rotation'] as number) ?? rotation; return [Math.cos(r), Math.sin(r)]; },
     };
-}
-
-/** T5 variant table suffix: which registered CDF pair this program samples. */
-export function envVariantSuffix(chart: string, compensation: boolean): string {
-    return (chart === 'octahedral' ? '_oct' : '') + (compensation ? '_comp' : '');
 }
 
 /** A chart's program blocks, from the chart registry (D3; origin derived from the key): the
@@ -106,7 +101,7 @@ function envProvides(samplable: boolean, pdf: 'none' | 'generated' | 'component'
     return provides;
 }
 
-export function contributeEnvironment(plan: RenderPlan, _bag: DiagnosticBag): FeatureContribution {
+export function contributeEnvironment(plan: RenderPlan, bag: DiagnosticBag): FeatureContribution {
     const env = plan.program.environment;
 
     // The samplable decision is Planner-resolved (T2: single source of truth for lighting,
@@ -128,7 +123,7 @@ export function contributeEnvironment(plan: RenderPlan, _bag: DiagnosticBag): Fe
         const parameters: Record<string, ParameterMetadata> = {
             'env.intensity': { type: 'float', default: intensity, range: [0, 5], name: 'Sky intensity', group: 'Environment', triggersReset: true },
         };
-        mintValueUniform(env.color as ParamValue, 'vec3', 'color', uniforms, parameters, new Set(), true, plan.program.measurement.color, SETTING_ROLES.sky);   // no-op if constant; sky radiance is HDR (E2)
+        mintValueUniform(env.color as ParamValue, 'vec3', 'color', uniforms, parameters, bag, true, plan.program.measurement.color, SETTING_ROLES.sky);   // no-op if constant; sky radiance is HDR (E2)
         const blocks = [{ origin: ORIGIN, source: radianceFn(`return ${colorExpr};`) }];
         if (samplable) blocks.push({ origin: 'generated:environment-sampler', source: constantSampler(colorExpr) });
         if (plan.program.environmentPdf) blocks.push({ origin: 'generated:environment-pdf', source: CONSTANT_PDF });
@@ -161,10 +156,10 @@ export function contributeEnvironment(plan: RenderPlan, _bag: DiagnosticBag): Fe
             { origin: ORIGIN, source: '// Image radiance: the equirect map read through equirect_uv (sampler-chart-independent)\n'
                 + radianceFn(`return ${skyRadiance(glslValue('texture(u_envMap, equirect_uv(dir)).rgb'))};`) },
         ];
-        const textures = [{ name: 'u_envMap', source: 'extern:env_map' }];
+        const textures = [{ name: 'u_envMap', source: `extern:${ENV_EXTERN_NAMES.map}` }];
         if (samplable) {
             const { chart, compensation } = plan.program.estimator.envSampler;
-            const suffix = envVariantSuffix(chart, compensation);
+            const names = envTableNames(chart, compensation);
             // Chart files before the radiance/sampler, after the map (which they may need).
             blocks.splice(1, 0, ...chartBlocks(chart).filter((b) => b.origin !== EQUIRECT_MAP.origin));
             if (chart === 'octahedral') {
@@ -173,8 +168,8 @@ export function contributeEnvironment(plan: RenderPlan, _bag: DiagnosticBag): Fe
             }
             blocks.push({ origin: 'components/env/sampler_cdf.glsl', source: `const bool ENV_COMPENSATED = ${compensation};\n` + envSamplerCdfGLSL });
             textures.push(
-                { name: 'u_envCdfCond', source: `extern:env_cdf_cond${suffix}` },
-                { name: 'u_envCdfMarg', source: `extern:env_cdf_marg${suffix}` },
+                { name: 'u_envCdfCond', source: `extern:${names.cond}` },
+                { name: 'u_envCdfMarg', source: `extern:${names.marg}` },
             );
             uniforms.push({ name: 'u_envSize', type: 'vec2', parameterPath: sizeParamPath(chart), default: [1, 1] });
         }
@@ -218,12 +213,12 @@ export function contributeEnvironment(plan: RenderPlan, _bag: DiagnosticBag): Fe
         uniforms.push(rotCsUniform(rotation));
         const textures: FeatureContribution['textures'] = [];
         if (samplable) {
-            const suffix = envVariantSuffix(chart, compensation);
+            const names = envTableNames(chart, compensation);
             blocks.splice(1, 0, ...chartBlocks(chart));   // chart (and the files it needs) before radiance/sampler
             blocks.push({ origin: 'components/env/sampler_cdf.glsl', source: `const bool ENV_COMPENSATED = ${compensation};\n` + envSamplerCdfGLSL });
             textures.push(
-                { name: 'u_envCdfCond', source: `extern:env_cdf_cond${suffix}` },
-                { name: 'u_envCdfMarg', source: `extern:env_cdf_marg${suffix}` },
+                { name: 'u_envCdfCond', source: `extern:${names.cond}` },
+                { name: 'u_envCdfMarg', source: `extern:${names.marg}` },
             );
             uniforms.push({ name: 'u_envSize', type: 'vec2', parameterPath: sizeParamPath(chart), default: [1, 1] });
             // The equirect chart applies rotation ADDITIVELY (needs the angle, not cos/sin).

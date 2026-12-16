@@ -11,6 +11,14 @@ multiplies `|cosθ|`, §2.2) and a `Hit` (hemisphere, two-sided); the volume ins
 neither. Same `eval`/`sample`/`pdf` triple and §11.3 obligation — do NOT fold them into one
 family (folding would carry a meaningless `Hit` and re-introduce the cosine confusion).
 
+## Surface formulas
+
+Use `p` for material attached to the rigid object frame, `uv` for the
+surface chart and `worldP` for a pattern shared across objects. Field rows
+and hit emission use the [same coordinate contract](../../../docs/claude-surface-coordinates.md).
+The index belongs to the region and cannot vary across its surface.
+Image-valued rows are [proposed separately](../../../docs/claude-image-textures.md).
+
 ## What an occupant supplies
 
 **GLSL** (`<id>.glsl`), four functions in the `(uc, u)` sampler form:

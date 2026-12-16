@@ -1,6 +1,6 @@
 # components/ — the library of swappable research code
 
-A renderer in this system is nothing but answers to three mathematical questions:
+A path tracer in this system answers three mathematical questions:
 
 1. **What integral am I computing?** — the *scene* supplies the integrand (materials =
    the scattering kernel f, lights = the source term, media = the RTE terms, geometry,
@@ -9,6 +9,10 @@ A renderer in this system is nothing but answers to three mathematical questions
 2. **How do I estimate it?** — sampling techniques, weights, RNG, accumulation.
    Changes noise, never the answer.
 3. **How do I display it?** — tonemap, exposure.
+
+For [one-shot illustrations](shading/README.md), the measurement is a colour function
+of a visible surface and any probes it calls. The renderer evaluates that function
+directly at the pixel centre. The scene, camera and intersection components are shared.
 
 This folder is the **vocabulary for answering them**: each subfolder is one category of
 answer (a *family*), each occupant folder one available answer. The compiler takes your

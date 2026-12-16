@@ -1,7 +1,7 @@
 # Media shadow transmittance — what it computes and why
 
 The segment-walking form of the §6.3 contract, emitted INSTEAD of `../opaque/` when
-the scene has media + NEE: the shadow ray crosses a sequence of regions, and the
+the scene has media, null interfaces and direct lighting: the shadow ray crosses a sequence of regions, and the
 surviving fraction is the product of each segment's Beer–Lambert factor.
 
 The walk, per segment (as many as the path's remaining null-crossing budget allows, below):
@@ -12,11 +12,11 @@ The walk, per segment (as many as the path's remaining null-crossing budget allo
 - if the current region has a medium: `T *= medium_transmittance(med_mat, ray,
   seg_len)` — the generated seam-2 dispatch into the volume bodies; spectral, so
   chromatic media cast chromatic shadows;
-- at the boundary: **null interfaces pass** (medium handoff, `ray_spawn` re-spawn to
-  the far side, then the direction re-aimed at the light point with `ambient_direction_to` —
-  kept, it would run parallel to the segment it should test, one spawn offset off per
-  crossing, and meet the light's own surface at a slant); EVERYTHING else — opaque and dielectric alike — returns ZERO (the
-  `opaque-dielectrics` truncation, same ledger entry as the opaque form);
+- At a null boundary the walk hands off the medium and asks
+  [the space](../../../ambient/README.md#finite-geodesic-segments) for
+  `ambient_resume_segment(segment, h)`. The space preserves the selected
+  connection through the numerical offset. All other surfaces block the
+  shadow, including dielectrics under the current measurement.
 - **crossing budget**: the shadow ray is the last segment of a path, and
   `measurement.maxNullCrossings` limits the null crossings of the whole path. The caller passes
   what the path has not spent (`shadow_crossings_left`); a shadow ray needing more returns ZERO,

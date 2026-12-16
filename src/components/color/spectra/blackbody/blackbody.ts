@@ -2,7 +2,7 @@ import type { Vec3, BlackbodyValue, ValueParam } from '../../../../compiler/type
 import type { SpectrumKind, EmitContext } from '../spectrumKind.js';
 import { cie1931Curves } from '../../../sensor/cie1931/curves.js';
 import { spectralData } from '../../spectral/data.js';
-import { isValueParam } from '../../../param.js';
+import { isValueParam, sharedCalculation } from '../../../param.js';
 import { formatFloat, paramToUniform } from '../../../glsl-format.js';
 import blackbodyGLSL from './blackbody.glsl?raw';
 
@@ -42,6 +42,11 @@ export function blackbodyColor(kelvin: number): { rgb: Vec3; normalization: numb
 
 export function blackbodyRGB(kelvin: number, scale = 1): Vec3 {
     return blackbodyColor(kelvin).rgb.map(v => v * scale) as Vec3;
+}
+
+function temperaturePair(params: Record<string, unknown>, path: string, fallback: number) {
+    const temperature = (params[path] as number) ?? fallback;
+    return [temperature, blackbodyColor(temperature).normalization];
 }
 
 export function isBlackbody(v: unknown): v is BlackbodyValue {
@@ -108,26 +113,19 @@ export const blackbodyKind: SpectrumKind<BlackbodyValue> = {
     mint(v, ctx) {
         const { kelvin, scale = 1 } = v.blackbody;
         if (isValueParam(kelvin)) {
-            const name = temperatureUniform(kelvin);
-            if (!ctx.seen.has(name)) {
-                ctx.seen.add(name);
-                const project = (temperature: number) => [temperature, blackbodyColor(temperature).normalization];
-                ctx.uniforms.push({
-                    name, type: 'vec2',
-                    parameterPath: kelvin.param,
-                    default: project(kelvin.default!),
-                    compute: p => project((p[kelvin.param] as number) ?? kelvin.default!),
-                });
-                const seg = kelvin.param.split('.');
-                ctx.parameters[kelvin.param] = {
-                    type: 'float', default: kelvin.default, name: 'Kelvin', unit: 'K',
-                    group: seg.length > 1 ? seg[0] : undefined, triggersReset: true,
-                    // The default slider spans the domain's minimum to 12000 K (a UI choice
-                    // inside the domain), widened to reach a higher default; an authored
-                    // min/max overrides either end.
-                    range: [kelvin.min ?? blackbodyTemperatureRange[0], kelvin.max ?? Math.max(12000, kelvin.default!)],
-                };
-            }
+            const compute = sharedCalculation(temperaturePair, kelvin.param, kelvin.default!);
+            ctx.uniforms.push({
+                name: temperatureUniform(kelvin), type: 'vec2',
+                parameterPath: kelvin.param,
+                default: compute({}), compute,
+            });
+            const seg = kelvin.param.split('.');
+            ctx.declareParameter(kelvin.param, {
+                type: 'float', default: kelvin.default, name: 'Kelvin', unit: 'K',
+                group: seg.length > 1 ? seg[0] : undefined, triggersReset: true,
+                // Widen the default slider up to the authored temperature if necessary.
+                range: [kelvin.min ?? blackbodyTemperatureRange[0], kelvin.max ?? Math.max(12000, kelvin.default!)],
+            });
         }
         ctx.mint(scale, 'float', 'float', true);
     },

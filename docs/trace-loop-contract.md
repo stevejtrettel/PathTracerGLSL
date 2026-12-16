@@ -21,7 +21,7 @@ PDFs remain with the estimator; throughput and accumulated radiance remain on `P
 Search bounds still belong to queries. Transport ray construction must supply or inherit the
 carrier; wavelength-changing propagation or scattering must be able to produce a new one.
 See [spectral design §3.4](claude-spectral-design.md#34-wavelengths-belong-on-the-ray-d3--decided).
-RGB uses an initialized placeholder; spectral rendering remains unimplemented.
+RGB uses an initialized placeholder. H³ and S³ currently support RGB only.
 
 ## The loop — five abstractions
 
@@ -80,19 +80,32 @@ struct Ray { Point origin; Direction direction; Wavelengths wl; }; // no search 
   — the offset is the hit's OWN positional uncertainty (provenance-filled, impl-plan-epsilon-
   discipline), along the GEOMETRIC normal, toward the side of the true surface `wi` travels
   into (reflection and transmission alike). Robust at grazing angles (offset along the normal)
-  and curved-space-correct (the exp-map step). The true geometric point lives on `Hit.p`; the ray's
-  `origin` is legitimately the escaped point.
+  and curved-space-correct (the exp-map step). The true geometric point lives on `Hit.p`.
+  The new ray starts at the escaped point. Its direction is transported there from `Hit.p`.
 
 ```glsl
 Ray make_ray(Point origin, Direction dir, Wavelengths wl); // explicit carrier, no interval
 ```
 
-## The Riemannian metric — `ambient_dot`, paid once
+## The Riemannian metric and the arriving direction
 
-Any inner product of **two world-space physical directions** (transport cosines, same-hemisphere
-tests, phase-angle cosines) is a *metric* operation → `ambient_dot(a, b, p)`, not raw `dot`. In
-Euclidean space `ambient_dot` unpacks to `dot`, so this is invisible today — and silently wrong the
-day curvature turns on, which is exactly why we name it now.
+Both arguments to `ambient_dot(a, b, p)` must be tangents **at p**. At a surface,
+`ray_tangent_at(ray, hit.p)` is the incoming tangent used to orient the normal.
+Its negative is the direction toward the observer or preceding scattering vertex.
+The [ambient geometry](../src/components/ambient/README.md) expresses directions in
+orthonormal coordinates in E³, H³ and S³. The inner product
+therefore reduces to a dot product in each space. The arriving direction comes from
+`ambient_ray_tangent`. E³ and H³ use parallel transport between endpoints.
+In the left-invariant frame on S³ the initial coefficients remain constant
+on the ray, even at an antipode. See [spherical rays](../src/components/ambient/README.md#spherical-coordinates-and-rays).
+
+The same rule applies at volume events and null interfaces. For a geodesic
+flight, `MediumSample.exit_dir` is `ray_tangent_at(ray, ms.exit_p)`. The
+phase function sees its negative as the direction toward the previous
+vertex. At a null interface, evaluate the arriving tangent at the hit
+before `ray_spawn` moves it to the escaped origin. A variable-index
+integrator supplies the actual tangent of its bent path. See the
+[transport audit](claude-geometry-light-audit.md#where-the-geometry-lives).
 
 **The rule (mechanical, so the compiler-less discipline is checkable by eye):**
 - world-space direction · direction, or the world↔frame projection (`to_local`/`from_local`) → **`ambient_dot`**
@@ -110,10 +123,16 @@ direction with `ambient_dot`, and dots between the resulting local vectors are r
 bool     scene_intersect     (Ray ray, out Hit hit);                   // hit.t = MAX_DIST in; running nearest out. Ray READ-ONLY.
 bool     <backend>_intersect (Ray ray, inout Hit hit);                 // accumulate nearest into hit (bound = hit.t); never mutate ray
 bool     scene_intersect_any (Ray ray, float maxDist);                 // occlusion bound is an argument
-Spectrum shadow_transmittance(Ray shadow_ray, Point light_p, int crossings_left);   // destination is a POINT — see below
+GeodesicSegment ambient_shadow_segment(Hit hit, Direction wi, float travel);
+GeodesicSegment ambient_medium_segment(Ray ray, float travel);
+Spectrum shadow_transmittance(GeodesicSegment segment, int crossings_left);
 Point    ambient_geodesic    (Point origin, Direction dir, float t);   // UNCHANGED — the geodesic mechanism
 float    ambient_dot         (Direction a, Direction b, Point p);      // UNCHANGED — now actually called
 Direction ambient_direction_to(Point from, Point to);                 // unit start direction of the geodesic from → to (aims shadow rays)
+float    ambient_distance    (Point from, Point to);                  // shortest intrinsic distance
+Direction ambient_parallel_transport(Direction v, Point from, Point to);
+Direction ambient_ray_tangent(Direction d, Point origin, Point p);
+Direction ray_tangent_at(Ray ray, Point p);                          // p lies on the ray
 ```
 The **running nearest lives on `hit.t`** (not on the Ray, and not `inout Ray`): each backend reads
 `hit.t` as its far bound and, on a closer hit, fills the whole Hit and shrinks `hit.t`. The Ray is
@@ -125,36 +144,98 @@ never mutated by intersection — it is a pure seed.
   `ambient_geodesic(origin, dir, t) → Point`; that signature holds in *every* space, including a
   black hole (which integrates the ODE internally — an implementation/perf detail of the ambient
   module, never a type in the loop). There is no stepper state in the trace loop.
-- **Fable §6.3** `shadow_transmittance(p, wi, dist)` → `shadow_transmittance(Ray, Point light_p, int crossings_left)`.
-  **A shadow ray is defined by its DESTINATION, not a distance.** The scalar `maxDist` form (an
-  earlier revision) was non-robust for the media segment-walk: the walker decremented `remaining`
-  and re-spawned the ray (offset) at each null-interface crossing without subtracting that
-  offset, so the light back-off drifted by one spawn offset per crossing. After ≥2 crossings
-  (entering + exiting one bounded medium) the drift exceeded the fixed light margin and the AREA
-  LIGHT'S OWN surface blocked the shadow ray → NEE went dark through any bounded medium (pt, which
-  reaches the light via the emitter-hit, stayed correct). Passing the light POINT lets each segment
-  re-derive the back-off against the fixed target (pbrt's `SpawnRayTo` discipline), so no drift can
-  accumulate. **The ray is aimed at the destination as well.** The caller takes the origin from `ray_spawn`
-  (moved ε off the surface) and sets the direction to `ambient_direction_to(origin, light_p)`. A
-  ray that kept the direction computed from the unmoved hit point would be the true segment shifted
-  by ε: it passes beside the light point, and when the light is seen at a slant it meets the light's
-  own surface before the back-off — whenever ε·[(−n_g·n_l)/cos θ_l − cos θ] > `SHADOW_BACKOFF`
-  (θ from the receiver's normal n_g, θ_l from the light's normal n_l). Only visibility uses the
-  aimed direction; the BSDF, the cosine and the pdfs keep the sampled one (witnesses
-  `shadow-aim-march`, `shadow-aim-far`). The media walk re-aims the same way at every null
-  crossing, where it re-spawns (`shadow-aim-fog`). The opaque fast path derives its `maxDist` from the point; the media walk measures
-  `length(light_p − seg_ray.origin) − SHADOW_BACKOFF` per segment (the back-off's derivation —
-  angle-amplified, never fp-relative — lives on the constant in core math). (length() is Euclidean; a geodesic
-  ambient-distance helper is the curved-space follow-up, like the straight-ray march itself.)
-  **`crossings_left` is the path's unspent null-crossing budget.** `measurement.maxNullCrossings`
-  bounds the null crossings of a whole path, and a shadow ray is a path's last segment, so the
-  caller passes what the path has left (`shadow_crossings_left(s)`, generated with the walk) and
-  a shadow ray that needs more returns zero. The walk ends a BSDF-sampled path at the same total,
-  so every technique drops the same paths. The opaque form ignores the argument: without media
-  there are no null interfaces.
+
+## Finite light paths
+
+An [`Aim`](../src/components/ambient/README.md#aiming-between-two-points)
+describes one connection between the original query and a target.
+Its direction lives at the query. Its length and area per steradian
+belong to that connection. A light can use those facts to build a
+`LightSample`. A `GeodesicSegment` then represents the actual visibility
+ray after any surface escape. Neither the sample nor the path state
+stores the `Aim`.
+
+The light picks an initial direction and a travel length. They determine
+one oriented geodesic segment. This replaces the endpoint-only shadow
+query in Fable §6.3. The scene, estimator and medium all use the same
+visibility interface.
+
+Point and spot sources return one `LightSample` per draw. The sampler uses
+the available [aims](../src/components/ambient/README.md#aiming-between-two-points)
+and puts the selected connection's conditional mass in `pdf`. The dispatcher
+multiplies this by the lamp selection probability. The surface and volume
+estimators divide by the resulting mass and use MIS weight one. Only the
+first arrival in each direction participates.
+
+```glsl
+GeodesicSegment segment = ambient_shadow_segment(hit, ls.wi, ls.distance);
+Spectrum vis = shadow_transmittance(segment, shadow_crossings_left(s));
+```
+
+The [space](../src/components/ambient/README.md#finite-geodesic-segments)
+supplies the segment after escaping the surface. The ray starts at the
+escaped origin. Visibility stops at `segment.distance - SHADOW_BACKOFF`.
+Absorption runs the full `segment.distance` to the lamp, even when the
+segment is shorter than the backoff. A nearer null boundary ends the
+current medium's contribution at `hit.t`.
+The BSDF, cosine and PDFs use the original sampled direction. A parallel
+shift can miss the target or intersect the lamp before the cutoff at
+grazing incidence. The witnesses are `shadow-aim-march` and
+`shadow-aim-far`. In S³, using the shortest distance to the target can
+also lose a blocker beyond π. See `s3-disk-blocked`.
+
+An unbounded medium or a bounded medium without null interfaces needs
+one occlusion test and at most one attenuation evaluation. A null crossing
+requires `ambient_resume_segment(segment, hit)`. It must account for the
+escape offset. Decrementing the previous length by `hit.t` alone allows
+offsets to accumulate across boundaries. E³ and H³ keep the original
+light point and re-aim at every crossing. In S³ the space also uses
+the remaining oriented travel to choose the arc after each crossing.
+A long arc can become short during the walk. See `shadow-aim-fog` and
+the [three-space checks](../tests/witnesses/README.md#media-and-soft-beams).
+
+The path and all its shadow connections share the measurement's
+`maxNullCrossings` budget. The caller passes the number of crossings
+still available on that path. A shadow connection that needs another
+crossing contributes zero, just as a path tracked through the same
+boundaries would terminate. The compiler drops this argument in scenes
+without null interfaces.
+
+## Homogeneous interior media
+
+A null interface (`model: 'none'`) changes regions without consuming a
+bounce. The continuation uses the arriving tangent at the interface.
+Inside a region, free flights, attenuation and integrated emission all
+use lengths along the ray. At a scatter, evaluate the phase function in
+the local tangent frame. Start a direct connection with
+`ambient_medium_segment` at that event, without a surface escape.
+
+E³, H³ and S³ support uniform absorption, scattering and volume emission
+in bounded regions. A medium that both emits and scatters uses delta
+tracking for the full scattering measurement. The existing restriction
+against MIS with tracking applies in all spaces.
+
+## Absorbing glass
+
+A solid dielectric may carry a spatially uniform `medium.sigma_a` in
+E³, H³ or S³. Classify the camera origin with `scene_region_at`. Weight
+each flight in the current medium by `exp(-sigma_a * hit.t)` per channel.
+Reflection keeps that medium. Transmission takes `hit.region_to`. The
+interface still supplies Fresnel probabilities and radiance scaling.
+The same absorption law applies on an unobstructed direct connection
+inside the glass. A connection that crosses a dielectric is blocked
+under the opaque-dielectric shadow policy. A sampled path can still
+reach the light by refraction.
+
+The [WebGL tests](../tests/witnesses/README.md#absorption-in-three-geometries)
+cover a camera inside the glass, a complete diameter and an S³ connection
+that travels farther than π.
 
 ## Deferred (not this contract)
 
-Curved ambient spaces (H³/Schwarzschild — `ambient_*` are the seam);
-`Point`→`vec4` per space; BVH under non-straight geodesics
-(open in the archive too); Fable's bare-`f`-vs-`f·cos` cosine-placement question (orthogonal).
+H³ and S³ support point, spot, disk, soft beam and sphere lighting with NEE and MIS.
+Repeated laps through transparent media in S³, curved-space acceleration,
+ambient media in curved spaces, spatially varying media, gradient indices,
+equiangular sampling in curved spaces and Fable's cosine-placement question remain open. The
+hyperboloid chart fits in a `vec3` because its time coordinate follows from
+the spatial coordinates.

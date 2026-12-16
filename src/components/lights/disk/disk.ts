@@ -7,13 +7,14 @@
 // in the library so far.
 
 import type { LightKindDescriptor } from '../../descriptors.js';
-import { unitVec3 } from '../../geometry/index.js';
+import { diskSurfaceIntegral, unitVec3 } from '../../geometry/index.js';
 import { radiantScalar } from '../power.js';
+import { apertureSampler } from '../aperture/aperture.js';
 import lightDiskGLSL from './disk.glsl?raw';
 
 export const diskLightDescriptor: LightKindDescriptor = {
     kind: 'disk',
-    glsl: lightDiskGLSL,
+    ...apertureSampler(lightDiskGLSL),
     delta: false,
     // Authored input (besides kind/emission): position → row `center`; optional normal.
     // The normal's default lives ON THE ROW (D1) — applied once by the framework, so
@@ -29,10 +30,10 @@ export const diskLightDescriptor: LightKindDescriptor = {
         { name: 'normal', shape: 'vec3', kind: 'direction' },
         { name: 'radiance', shape: 'vec3', role: 'emission' },   // Le, precomputed product
     ],
-    // pbrt PowerLightSampler: one-sided disk π·A·Le = π·(π r²)·Le.
-    power(v) {
-        const r = v.radius as number;
-        return Math.max(1e-8, Math.PI * Math.PI * r * r * radiantScalar(v.radiance as number[]));
+    // One-sided Lambertian power is π times area times emitted radiance.
+    power(v, ctx) {
+        const powerPerRadiance = diskSurfaceIntegral(v.radius as number, Math.PI, ctx?.ambient);
+        return Math.max(1e-8, powerPerRadiance * radiantScalar(v.radiance as number[]));
     },
     // Desugar (A3): hittable — a backing disk region + the registry entry from the
     // SAME authored fields. The region's raw normal is canonicalized by the framework

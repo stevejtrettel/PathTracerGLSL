@@ -27,9 +27,8 @@ export interface EmitContext {
 
 export interface MintContext {
     uniforms: PlannedUniform[];
-    parameters: Record<string, ParameterMetadata>;
-    /** Uniform names and parameter paths already minted; shared sliders are minted once. */
-    seen: Set<string>;
+    /** Report every reader. The compiler checks that shared controls agree. */
+    declareParameter(path: string, metadata: ParameterMetadata): void;
     /** The compiler's slider for a plain value. */
     mint(value: unknown, glslType: 'vec3' | 'float', metaType: 'color' | 'float', hdr: boolean): void;
 }

@@ -8,13 +8,14 @@
 // kind-crossing at the limit.
 
 import type { LightKindDescriptor } from '../../descriptors.js';
-import { unitVec3 } from '../../geometry/index.js';
+import { diskSurfaceIntegral, unitVec3 } from '../../geometry/index.js';
+import { apertureSampler } from '../aperture/aperture.js';
 import { radiantScalar } from '../power.js';
 import lightSoftbeamGLSL from './softbeam.glsl?raw';
 
 export const softbeamLightDescriptor: LightKindDescriptor = {
     kind: 'softbeam',
-    glsl: lightSoftbeamGLSL,
+    ...apertureSampler(lightSoftbeamGLSL),
     delta: false,
     authoredParams: [
         { name: 'position', shape: 'vec3', required: true, kind: 'point' },
@@ -29,11 +30,11 @@ export const softbeamLightDescriptor: LightKindDescriptor = {
         { name: 'cos_divergence', shape: 'number', kind: 'angle' },
         { name: 'radiance', shape: 'vec3', role: 'emission' },   // Le inside the cone, precomputed product
     ],
-    // Φ = Le·A·∫_cone cosθ dω = Le·(π r²)·(π sin²δ) — exact, not small-angle.
-    power(v) {
-        const r = v.radius as number;
+    // The angular integral is π sin²δ in each local tangent space.
+    power(v, ctx) {
+        const full = diskSurfaceIntegral(v.radius as number, Math.PI, ctx?.ambient);
         const c = v.cos_divergence as number;
-        return Math.max(1e-8, Math.PI * Math.PI * r * r * (1 - c * c) * radiantScalar(v.radiance as number[]));
+        return Math.max(1e-8, full * (1 - c * c) * radiantScalar(v.radiance as number[]));
     },
     toValues: (a, product) => ({
         position: a.position as number[],
@@ -57,7 +58,6 @@ export const softbeamLightDescriptor: LightKindDescriptor = {
     // The directional-emission fact (the profile miniature): the hit-side dispatch
     // gates this kind's backing material by the SAME cone the sampler's step() reads.
     emissionCone: (v) => ({
-        direction: v.direction as [number, number, number],
         cosDivergence: v.cos_divergence as number,
     }),
     // Coupled rule: the (0, π/2) upper bound (positivity is the row's).

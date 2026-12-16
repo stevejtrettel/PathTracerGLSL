@@ -5,8 +5,8 @@
 // its own book footnotes the divergence from the scattering literature — do NOT "fix" this
 // file against PBRT: mixing the conventions swaps forward/backward scattering AND desyncs
 // eval from sample (the second-pass audit caught exactly this).
-// Raw dot() is forced here: the pinned §3.5 signature carries no Point, so the metric seam
-// (ambient_dot) waits for the phase interface to gain a position argument with curved spaces.
+// Both directions are coefficients in the same orthonormal frame at
+// the scatter event. The incoming ray tangent is evaluated there first.
 
 Spectrum hg_eval(Direction wi, Direction wo, MediumProperties mp) {
     float g = mp.phase_g;

@@ -324,12 +324,12 @@ export class ProductionPanelExtension extends UIExtension {
             case 'cancel':
                 this.app.stop();
                 break;
-            // PNG: the picture on screen, as shown. HDR: the raw radiance.
+            // PNG: the picture on screen, as shown. HDR: the raw main picture.
             case 'savePNG':
                 this.app.save(this.app.getDisplayedPicture(), 'png').catch((err) => console.error('PNG save failed:', err));
                 break;
             case 'saveHDR':
-                this.app.save('radiance', 'hdr').catch((err) => console.error('HDR save failed:', err));
+                this.app.save(this.app.getPictures()[0], 'hdr').catch((err) => console.error('HDR save failed:', err));
                 break;
             case 'close':
                 // Close triggers stop, which triggers layout/resolution restore

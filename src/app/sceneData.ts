@@ -28,7 +28,15 @@ export interface PackedSceneData {
 export async function packSceneData(plan: SceneDataPlan): Promise<PackedSceneData | null> {
     const { layout } = plan;
     if (DATA_CHANNELS.every((c) => layout.totals[c] === 0) && layout.totals.nodesq === 0) return null;
-    const ch = Object.fromEntries(DATA_CHANNELS.map((c) => [c, allocChannel(layout.totals[c])])) as Record<DataChannel, PackedChannel>;
+    const channels: PackedSceneData['channels'] = {};
+    for (const c of DATA_CHANNELS) {
+        if (layout.totals[c] > 0) channels[c] = allocChannel(layout.totals[c]);
+    }
+    function channel(name: DataChannel): PackedChannel {
+        const packed = channels[name];
+        if (!packed) throw new Error(`Missing scene data channel '${name}' for a planned write`);
+        return packed;
+    }
     const chq = layout.totals.nodesq > 0 ? allocChannelU32(layout.totals.nodesq) : null;
 
     // Mesh geometry: vertex data + a BLAS per slot. A mesh object used in several slots (a
@@ -37,13 +45,13 @@ export async function packSceneData(plan: SceneDataPlan): Promise<PackedSceneDat
     const geometry: PackedMesh[] = plan.geometry.map(({ mesh, slot }) => {
         let p = packCache.get(mesh);
         if (p === undefined) { p = packMesh(mesh); packCache.set(mesh, p); }
-        writeVec3s(ch.vertices, slot.vbase, mesh.positions, p.vertexCount);
+        writeVec3s(channel('vertices'), slot.vbase, mesh.positions, p.vertexCount);
         // Unauthored normals/uvs stay zero: the leaf reads them only for smooth shading / uv readers.
-        if (mesh.normals !== undefined) writeVec3s(ch.normals, slot.vbase, mesh.normals, p.vertexCount);
-        if (mesh.uvs !== undefined) writeVec2s(ch.uvs, slot.vbase, mesh.uvs, p.vertexCount);
-        writeUvec3s(ch.indices, slot.tbase, p.reindexedTriangles, p.triCount);
+        if (channels.normals && mesh.normals !== undefined) writeVec3s(channels.normals, slot.vbase, mesh.normals, p.vertexCount);
+        if (channels.uvs && mesh.uvs !== undefined) writeVec2s(channels.uvs, slot.vbase, mesh.uvs, p.vertexCount);
+        writeUvec3s(channel('indices'), slot.tbase, p.reindexedTriangles, p.triCount);
         assertFits('mesh BLAS nodes', p.nodeCount * 2, nodeTexelBound(p.triCount));
-        writeTexels(ch.nodes, slot.nbase, p.nodes.subarray(0, p.nodeCount * 8));
+        writeTexels(channel('nodes'), slot.nbase, p.nodes.subarray(0, p.nodeCount * 8));
         return p;
     });
 
@@ -51,8 +59,8 @@ export async function packSceneData(plan: SceneDataPlan): Promise<PackedSceneDat
     for (const { geometry: g, placement, slot } of plan.meshLights) {
         const p = geometry[g];
         const light = packMeshLight(plan.geometry[g].mesh, placement, p.reindexedTriangles);
-        writeVec3s(ch.vertices, slot.wposBase, light.wpos, p.vertexCount);
-        writeScalars(ch.records, slot.cdfBase, light.cdf, p.triCount);
+        writeVec3s(channel('vertices'), slot.wposBase, light.wpos, p.vertexCount);
+        writeScalars(channel('records'), slot.cdfBase, light.cdf, p.triCount);
     }
 
     // Instance batches: every batch's SAH build runs at once (in workers at cloud scale).
@@ -62,14 +70,14 @@ export async function packSceneData(plan: SceneDataPlan): Promise<PackedSceneDat
     const batchRoots: AABB[] = packedBatches.map((packed, i) => {
         const { slot } = plan.batches[i];
         const n = placementCount(plan.batches[i].placements);
-        writeTexels(ch.records, slot.placementsBase, packed.placements);
+        writeTexels(channel('records'), slot.placementsBase, packed.placements);
         assertFits('instance TLAS nodes', packed.nodeCount * 2, nodeTexelBound(n));
-        writeTexels(ch.nodes, slot.tlasBase, packed.nodes.subarray(0, packed.nodeCount * 8));
-        if (packed.attributes !== undefined) writeTexels(ch.records, slot.attrsBase, packed.attributes);
+        writeTexels(channel('nodes'), slot.tlasBase, packed.nodes.subarray(0, packed.nodeCount * 8));
+        if (packed.attributes !== undefined) writeTexels(channel('records'), slot.attrsBase, packed.attributes);
         if (packed.cwbvh !== undefined && chq !== null) {
             assertFits('cwbvh nodes', packed.cwbvh.nodeCount * CWBVH_NODE_TEXELS, cwbvhNodeTexelBound(n));
             writeTexelsU32(chq, slot.cwbvhNodesBase, packed.cwbvh.nodes.subarray(0, packed.cwbvh.nodeCount * CWBVH_NODE_WORDS));
-            writeTexels(ch.records, slot.cwbvhRecordsBase, packed.cwbvh.records);
+            writeTexels(channel('records'), slot.cwbvhRecordsBase, packed.cwbvh.records);
         }
         return rootBoxOf(packed.nodes, packed.nodeCount);
     });
@@ -84,23 +92,23 @@ export async function packSceneData(plan: SceneDataPlan): Promise<PackedSceneDat
     // marches over its node box, so node box = object box), and the leaf list in TLAS order.
     if (plan.sceneTable !== undefined) {
         const { slot, records, leaves } = plan.sceneTable;
-        writeTexels(ch.records, slot.analyticBase, records);
+        writeTexels(channel('records'), slot.analyticBase, records);
         const tlas = buildBVHNodes(leaves.map((leaf) => resolveBox(leaf.box)), 1);
         assertFits('scene TLAS nodes', tlas.nodeCount * 2, nodeTexelBound(leaves.length));
-        writeTexels(ch.nodes, slot.tlasBase, tlas.nodes.subarray(0, tlas.nodeCount * 8));
+        writeTexels(channel('nodes'), slot.tlasBase, tlas.nodes.subarray(0, tlas.nodeCount * 8));
         const leafTexels = new Float32Array(leaves.length * 4);
         for (let i = 0; i < leaves.length; i++) {
             const leaf = leaves[tlas.order[i]];
             leafTexels[i * 4] = leaf.kind; leafTexels[i * 4 + 1] = leaf.ref;
         }
-        writeTexels(ch.records, slot.leafListBase, leafTexels);
+        writeTexels(channel('records'), slot.leafListBase, leafTexels);
     }
 
     // The light tree: the registry lights' rows, then a tree over every light — registry
     // lights first, then each light-eligible batch's instances in record order.
     if (plan.lightTree !== undefined) {
         const { slot, table, lights, batchLights } = plan.lightTree;
-        if (table.length > 0) writeTexels(ch.records, slot.tableBase, table);
+        if (table.length > 0) writeTexels(channel('records'), slot.tableBase, table);
         const total = lights.length + batchLights.reduce((a, b) => a + b.count, 0);
         const boxes = new Float64Array(6 * total);
         const powers = new Float64Array(total);
@@ -138,8 +146,8 @@ export async function packSceneData(plan: SceneDataPlan): Promise<PackedSceneDat
         }
         const tree = await buildLightTreeOffThread(boxes, powers, total);
         assertFits('light tree nodes', tree.nodeCount * 2, nodeTexelBound(total));
-        writeTexels(ch.nodes, slot.treeBase, tree.nodes.subarray(0, tree.nodeCount * 8));
-        writeTexels(ch.records, slot.trailsBase, tree.trails);
+        writeTexels(channel('nodes'), slot.treeBase, tree.nodes.subarray(0, tree.nodeCount * 8));
+        writeTexels(channel('records'), slot.trailsBase, tree.trails);
     }
 
     // Region→material ids, four per texel.
@@ -148,12 +156,8 @@ export async function packSceneData(plan: SceneDataPlan): Promise<PackedSceneDat
         assertFits('region-material ids', Math.ceil(ids.length / 4), texels);
         const data = new Float32Array(texels * 4);
         data.set(ids);
-        writeTexels(ch.records, base, data);
+        writeTexels(channel('records'), base, data);
     }
 
-    const channels: Partial<Record<DataChannel, PackedChannel>> = {};
-    for (const c of DATA_CHANNELS) {
-        if (layout.totals[c] > 0) channels[c] = ch[c];
-    }
     return { channels, nodesq: chq };
 }

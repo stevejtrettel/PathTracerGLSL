@@ -13,23 +13,33 @@ export interface EnvImportanceTable {
     totalWeight: number;
 }
 
+interface ImportanceOptions {
+    /** Blur the proposal to cover the image filter footprint. */
+    blur?: boolean;
+    /** Equirectangular texels carry a sinθ factor. Octahedral texels are equal-area. */
+    chart?: string;
+    /** Subtract the mean luminance under MIS. The BSDF covers omitted directions. */
+    compensation?: boolean;
+}
+
 export function buildEnvImportanceTable(
-    hdrRGB: Float32Array, // length = W*H*3, linear RGB in radiance units
-    W: number,
-    H: number,
-    opts: {
-        /** Support-coverage blur (pbrt-v3 §14.2.4 / env-plan D2.3) — default true. */
-        blur?: boolean;
-        /** Chart the table lives in (T5, D11): 'equirect' weights texels by the sinθ
-         *  Jacobian; 'octahedral' texels are equal-area (constant weight). */
-        chart?: string;
-        /** MIS compensation (pbrt-v4 / Karlík et al. 2019): subtract the dΩ-weighted mean
-         *  luminance before the CDF build — spend light samples only where the env beats
-         *  the average BSDF sampling already covers. ONLY sound under MIS (Validator-
-         *  gated); pdf-0-where-L>0 is deliberate here. */
-        compensation?: boolean;
-    } = {},
+    hdrRGB: Float32Array, W: number, H: number, opts: ImportanceOptions = {},
 ): EnvImportanceTable {
+    const condCDF = new Float32Array(W * H), margCDF = new Float32Array(H);
+    const totalWeight = accumulateImportance(hdrRGB, W, H, opts, { condCDF, margCDF, rowSum: new Float64Array(H) });
+    return { condCDF, margCDF, totalWeight };
+}
+
+/** The uncompensated mass used by light selection, even when no renderer
+ * samples the default distribution. Preserve the table builder's rounding. */
+export function measureEnvWeight(hdrRGB: Float32Array, W: number, H: number): number {
+    return accumulateImportance(hdrRGB, W, H, {});
+}
+
+function accumulateImportance(
+    hdrRGB: Float32Array, W: number, H: number, opts: ImportanceOptions,
+    tables?: { condCDF: Float32Array; margCDF: Float32Array; rowSum: Float64Array },
+): number {
     const blur = opts.blur ?? true;
     const chart = opts.chart ?? 'equirect';
     const compensation = opts.compensation ?? false;
@@ -94,11 +104,7 @@ export function buildEnvImportanceTable(
     }
 
     // 2) conditional CDF per row & marginal CDF over rows
-    const condCDF = new Float32Array(W * H);
-    const margCDF = new Float32Array(H);
     // Accumulate and normalize in one precision; only the stored CDFs are float32.
-    const rowSum = new Float64Array(H);
-
     let total = 0.0;
     const PI = Math.PI;
 
@@ -109,20 +115,22 @@ export function buildEnvImportanceTable(
         const sinT = chart === 'octahedral' ? 1.0 : Math.sin(theta);
         let sum = 0.0;
         for (let i = 0; i < W; ++i) sum += Math.max(0, Y[j * W + i]) * sinT;
-        rowSum[j] = sum;
+        total += sum;
+        if (!tables) continue;
+        tables.rowSum[j] = sum;
         let c = 0.0;
         for (let i = 0; i < W; ++i) {
             c += Math.max(0, Y[j * W + i]) * sinT;
-            condCDF[j * W + i] = sum > 0 ? c / sum : 0;
+            tables.condCDF[j * W + i] = sum > 0 ? c / sum : 0;
         }
-        total += sum;
     }
 
+    if (!tables) return total;
     let acc = 0.0;
     for (let j = 0; j < H; ++j) {
-        acc += rowSum[j];
-        margCDF[j] = total > 0 ? (acc / total) : 0;
+        acc += tables.rowSum[j];
+        tables.margCDF[j] = total > 0 ? (acc / total) : 0;
     }
 
-    return { condCDF, margCDF, totalWeight: total };
+    return total;
 }

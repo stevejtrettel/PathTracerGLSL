@@ -1,10 +1,8 @@
-// Transport-integrator registry (pick-one family, fable-components §3/§7). One occupant
-// today; the strategy-level integrator axis arrives with the second occupant (one-shot,
-// Whitted, and debug probes are new walks COMPOSING the existing techniques — see pt.ts's
-// header for what an integrator owns vs what techniques own).
-
+// The measurement chooses the walk. Both integrators use the same scene queries.
 import { contributeTransport } from './pt/pt.js';
+import { contributeOneShot } from './oneShot/oneShot.js';
 
 export const INTEGRATORS = {
     pt: contributeTransport,
+    oneShot: contributeOneShot,
 };

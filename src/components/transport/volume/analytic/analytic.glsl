@@ -25,11 +25,8 @@ MediumSample medium_sample_analytic(MediumProperties m, Ray ray, float t_max, ve
         float    pdf = spectrum_average(sigma_t * tr);
         ms.scattered = true;
         ms.t         = t;
-        // The EVENT RAY (impl-plan-grin-media): every scattering arm reports its event's
-        // position + incident direction — this one trivially (straight flight), the GRIN
-        // arm because a bent event is not recomputable from (origin, dir, t).
         ms.exit_p    = ambient_geodesic(ray.origin, ray.direction, t);
-        ms.exit_dir  = ray.direction;
+        ms.exit_dir  = ray_tangent_at(ray, ms.exit_p);
         ms.weight    = m.sigma_s * tr / max(pdf, 1e-20);
     } else {
         // Survived to the boundary. pdf = P(t ≥ t_max) = (1/N) Σ_c e^{−σ_c t_max}.
@@ -55,7 +52,7 @@ MediumSample medium_sample_analytic_gray(float sigma_t, float albedo, Ray ray, f
         ms.scattered = true;
         ms.t         = t;
         ms.exit_p    = ambient_geodesic(ray.origin, ray.direction, t);
-        ms.exit_dir  = ray.direction;
+        ms.exit_dir  = ray_tangent_at(ray, ms.exit_p);
         ms.weight    = Spectrum(albedo);
     } else {
         ms.scattered = false;

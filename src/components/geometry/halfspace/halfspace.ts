@@ -3,10 +3,15 @@
 // zero-thickness `plane` sheet. Reuses canonicalPlane for unit-normal normalization
 // and the same coupled similarity fold (R·n̂, s·d − ⟨t, R·n̂⟩).
 
+import { charted } from '../charts.js';
+import chart from './uv.glsl?raw';
 import type { PrimitiveDescriptor } from '../../descriptors.js';
 import { similarityApplyDirection } from '../similarity.js';
 import { canonicalPlane } from '../plane/plane.js';
 import halfspaceGLSL from './halfspace.glsl?raw';
+
+import hyperbolic from './hyperbolic.glsl?raw';
+import spherical from './spherical.glsl?raw';
 
 export const halfspaceDescriptor: PrimitiveDescriptor = {
     type: 'halfspace',
@@ -14,7 +19,8 @@ export const halfspaceDescriptor: PrimitiveDescriptor = {
         { name: 'normal', kind: 'direction', shape: 'vec3', required: true, constraint: { kind: 'min-length', value: 1e-8 } },
         { name: 'offset', kind: 'length', shape: 'number', required: false, default: 0.0 },
     ],
-    glsl: halfspaceGLSL,
+    ...charted(halfspaceGLSL, hyperbolic, spherical, chart),
+    intrinsicSdfOnly: true,
     provides: { sdf: true, analytic: true },
     marchBound: 'unbounded',
     similarityClosed: true,

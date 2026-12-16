@@ -1,12 +1,16 @@
 // Sphere area-light descriptor — co-located with sphere.glsl (struct-alignment batch).
 // Sampled via the visible cone; inside-the-sphere the sampler punts (deferred fallback).
 
+import spherical from './spherical.glsl?raw';
+import hyperbolic from './hyperbolic.glsl?raw';
 import type { LightKindDescriptor } from '../../descriptors.js';
+import { sphereSurfaceIntegral } from '../../geometry/index.js';
 import { radiantScalar } from '../power.js';
 import lightSphereGLSL from './sphere.glsl?raw';
 
 export const sphereLightDescriptor: LightKindDescriptor = {
     kind: 'sphere',
+    intrinsic: { hyperbolic, spherical },
     glsl: lightSphereGLSL,
     delta: false,
     // Authored input (besides kind/emission): authored `position` maps to the registry
@@ -20,10 +24,10 @@ export const sphereLightDescriptor: LightKindDescriptor = {
         { name: 'radius', shape: 'number', kind: 'length' },
         { name: 'radiance', shape: 'vec3', role: 'emission' },   // Le, precomputed product
     ],
-    // pbrt PowerLightSampler: π·4πr²·Le.
-    power(v) {
-        const r = v.radius as number;
-        return Math.max(1e-8, Math.PI * 4 * Math.PI * r * r * radiantScalar(v.radiance as number[]));
+    // One-sided Lambertian power is π times area times emitted radiance.
+    power(v, ctx) {
+        const powerPerRadiance = sphereSurfaceIntegral(v.radius as number, Math.PI, ctx?.ambient);
+        return Math.max(1e-8, powerPerRadiance * radiantScalar(v.radiance as number[]));
     },
     // Desugar (A3): authored 'position' becomes the struct/primitive 'center'.
     toValues: (a, product) => ({ center: a.position as number[], radius: a.radius as number, radiance: product }),

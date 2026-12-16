@@ -20,6 +20,22 @@ export const FIELDS: Record<string, (p: number[], v: PrimitiveValues) => number>
         const c = v.center as number[];
         return Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) - (v.radius as number);
     },
+    shell: (p, v) => Math.abs(Math.hypot(...p) - Number(v.radius)) - Number(v.halfWidth),
+    roundedBox: (p, v) => FIELDS.box(p, { ...v, center: [0, 0, 0] }) - Number(v.radius),
+    cone: (p, v) => {
+        const [x, y, z] = p;
+        return Math.hypot(x, z) * Math.cos(Number(v.halfAngle)) - y * Math.sin(Number(v.halfAngle));
+    },
+    wedge: (p, v) => {
+        const [x, y] = p;
+        return Math.abs(x) * Math.cos(Number(v.halfAngle)) - y * Math.sin(Number(v.halfAngle));
+    },
+    prism: (p, v) => Math.max(polygonSupport(p, v) - Number(v.inradius), Math.abs(p[1]) - Number(v.halfHeight)),
+    pyramid: (p, v) => {
+        const h = Number(v.halfHeight), m = Number(v.inradius) / (2*h), y = p[1];
+        return Math.max(-y - h, (polygonSupport(p, v) + m * (y - h)) / Math.hypot(1, m));
+    },
+    capsule: (p, v) => Math.hypot(p[0], Math.max(0, Math.abs(p[1]) - Number(v.halfHeight)), p[2]) - Number(v.radius),
     halfspace: (p, v) => {
         const n = v.normal as number[];
         return p[0] * n[0] + p[1] * n[1] + p[2] * n[2] + (v.offset as number);
@@ -198,4 +214,12 @@ export function projectToSurface(f: (p: number[]) => number, p0: number[], tol =
         p = [0, 1, 2].map((k) => p[k] - d * g[k] / g2);
     }
     return Math.abs(f(p)) < 1e-8 ? p : null;
+}
+
+function polygonSupport(p: number[], v: PrimitiveValues) {
+    const [x, , z] = p;
+    return Math.max(...Array.from({ length: Number(v.sides) }, (_, i) => {
+        const angle = 2 * Math.PI * i / Number(v.sides);
+        return x * Math.cos(angle) + z * Math.sin(angle);
+    }));
 }

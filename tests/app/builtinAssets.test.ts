@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { BuiltinAssets } from '../../src/app/BuiltinAssets.js';
 import { Compiler } from '../../src/compiler/Compiler.js';
 import { minimalScene, minimalStrategy } from '../witnesses/scenes/minimalScene.js';
+import { spectralFoundationSuite } from '../witnesses/scenes/spectralFoundation.js';
 
 const rgb = new Compiler().compile(minimalScene, minimalStrategy);
 const spectral = new Compiler().compile(minimalScene, { ...minimalStrategy, measurement: { ...minimalStrategy.measurement, color: 'spectral' } });
@@ -13,6 +14,22 @@ describe('built-in resource provisioning', () => {
         const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
         await new BuiltinAssets().upload([rgb], engine());
         expect(fetch).not.toHaveBeenCalled();
+    });
+    it('loads just the observer curves for direct white emission and adds coefficients for a coloured surface', async () => {
+        const entry = spectralFoundationSuite['spectral-direct'];
+        const direct = new Compiler().compileScene(entry.scene, entry.strategies).renderers;
+        const fetch = vi.fn(async (url: string) => {
+            const file = url.includes('coefficients') ? 'coefficients' : 'curves';
+            return new Response(readFileSync(new URL(`../../src/components/color/spectral/data/${file}.bin`, import.meta.url)));
+        });
+        vi.stubGlobal('fetch', fetch);
+        const assets = new BuiltinAssets(), first = engine(), mixed = engine();
+        await assets.upload(direct, first);
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(first.registerDataTexture.mock.calls.map(([id]) => id)).toEqual(['jh-cie1931-d65-v1-curves']);
+        await assets.upload([...direct, spectral], mixed);
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(mixed.registerDataTexture).toHaveBeenCalledTimes(2);
     });
     it('deduplicates referenced assets and reuploads cached bytes to a restored context', async () => {
         const fetch = vi.fn(async (url: string) => {

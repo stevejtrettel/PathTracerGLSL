@@ -29,22 +29,22 @@ const ANDO_CONCRETE_GLSL = `mix(
         vec3(0.28, 0.284, 0.288),
         clamp(
             0.50
-            + 0.16 * sin(dot(p.xy + p.zy, vec2(1.17, 0.89)) + 0.7 * sin(dot(p.xz, vec2(-1.43, 1.91))))
-            + 0.11 * sin(dot(p.yz, vec2(-3.7, 2.9)) + 0.5 * cos(dot(p.xy, vec2(4.3, -3.1))))
-            + 0.07 * (fract(sin(dot(floor(vec2((p.x + p.z) * 0.62, p.y * 1.12)), vec2(127.1, 311.7))) * 43758.5453) - 0.5),
+            + 0.16 * sin(dot(worldP.xy + worldP.zy, vec2(1.17, 0.89)) + 0.7 * sin(dot(worldP.xz, vec2(-1.43, 1.91))))
+            + 0.11 * sin(dot(worldP.yz, vec2(-3.7, 2.9)) + 0.5 * cos(dot(worldP.xy, vec2(4.3, -3.1))))
+            + 0.07 * (fract(sin(dot(floor(vec2((worldP.x + worldP.z) * 0.62, worldP.y * 1.12)), vec2(127.1, 311.7))) * 43758.5453) - 0.5),
             0.0, 1.0
         )
     ),
     min(
         // Subtle recessed horizontal and vertical formwork panel joints.
         smoothstep(0.004, 0.015, min(
-            min(fract((p.x + p.z) * 0.62), 1.0 - fract((p.x + p.z) * 0.62)),
-            min(fract(p.y * 1.12), 1.0 - fract(p.y * 1.12))
+            min(fract((worldP.x + worldP.z) * 0.62), 1.0 - fract((worldP.x + worldP.z) * 0.62)),
+            min(fract(worldP.y * 1.12), 1.0 - fract(worldP.y * 1.12))
         )),
-        // Signature circular formwork tie-rod cone dimples (p-cones) in neat rows.
+        // Signature circular formwork tie-rod cone dimples (worldP-cones) in neat rows.
         smoothstep(0.020, 0.042, length(vec2(
-            fract((p.x + p.z) * 1.86) - 0.5,
-            fract(p.y * 2.24) - 0.5
+            fract((worldP.x + worldP.z) * 1.86) - 0.5,
+            fract(worldP.y * 2.24) - 0.5
         ) * vec2(0.54, 0.45)))
     )
 )`;
@@ -57,13 +57,13 @@ const CEDAR_FLOOR_GLSL = `mix(
         vec3(0.125, 0.098, 0.076),
         clamp(
             0.48
-            + 0.22 * (fract(sin(dot(floor(vec2(p.x * 4.5, p.z * 0.35 + 0.5 * floor(p.x * 4.5))), vec2(127.1, 311.7))) * 43758.5453) - 0.5)
-            + 0.18 * sin(p.x * 26.0 + 1.4 * sin(p.z * 1.9 + p.x * 3.1))
-            + 0.10 * sin(dot(p.xz, vec2(-2.3, 1.7))),
+            + 0.22 * (fract(sin(dot(floor(vec2(worldP.x * 4.5, worldP.z * 0.35 + 0.5 * floor(worldP.x * 4.5))), vec2(127.1, 311.7))) * 43758.5453) - 0.5)
+            + 0.18 * sin(worldP.x * 26.0 + 1.4 * sin(worldP.z * 1.9 + worldP.x * 3.1))
+            + 0.10 * sin(dot(worldP.xz, vec2(-2.3, 1.7))),
             0.0, 1.0
         )
     ),
-    smoothstep(0.008, 0.030, min(fract(p.x * 4.5), 1.0 - fract(p.x * 4.5)))
+    smoothstep(0.008, 0.030, min(fract(worldP.x * 4.5), 1.0 - fract(worldP.x * 4.5)))
 )`;
 
 // Minimalist dark cedar pew rows flanking the quiet central aisle.

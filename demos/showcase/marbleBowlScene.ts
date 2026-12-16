@@ -11,10 +11,12 @@
 // rests flush on the stone and its neighbors with zero floating or overlap.
 
 import type { SceneDescription, RenderStrategy, Transform, Vec3 } from '../../src/compiler/types.js';
-import { defineSDF } from '../../src/components/geometry/custom.js';
+import { sdfModule } from '../../src/components/geometry/custom.js';
 import { instance } from '../../src/authoring/instance.js';
 import { N_BK7 } from '../../src/authoring/opticalGlass.js';
 import { subsurfaceMedium } from '../../src/authoring/subsurface.js';
+
+const defineSDF = sdfModule(import.meta.hot);
 
 // Exact dish cavity geometry shared between the SDF and the CPU marble settler.
 const CAVITY_CY = 2.94;

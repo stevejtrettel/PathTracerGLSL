@@ -8,7 +8,9 @@
 // bounce light against cool cerulean skylight.
 
 import type { SceneDescription, RenderStrategy, BlackbodyValue } from '../../src/compiler/types.js';
-import { defineSDF } from '../../src/components/geometry/custom.js';
+import { sdfModule } from '../../src/components/geometry/custom.js';
+
+const defineSDF = sdfModule(import.meta.hot);
 
 const blackbody = (kelvin: number, scale: number): BlackbodyValue => ({ blackbody: { kelvin, scale } });
 
@@ -187,9 +189,9 @@ const ROMAN_PLASTER_GLSL = `mix(
     vec3(0.52, 0.46, 0.38),
     clamp(
         0.50
-        + 0.18 * sin(dot(p.xz, vec2(1.13, 0.87)) + 0.7 * sin(dot(p.xy, vec2(-1.41, 1.29))))
-        + 0.12 * sin(dot(p.yz, vec2(-2.9, 2.3)) + 0.6 * cos(dot(p.xz, vec2(3.4, -2.7))))
-        - 0.08 * smoothstep(3.5, 8.0, p.y),
+        + 0.18 * sin(dot(worldP.xz, vec2(1.13, 0.87)) + 0.7 * sin(dot(worldP.xy, vec2(-1.41, 1.29))))
+        + 0.12 * sin(dot(worldP.yz, vec2(-2.9, 2.3)) + 0.6 * cos(dot(worldP.xz, vec2(3.4, -2.7))))
+        - 0.08 * smoothstep(3.5, 8.0, worldP.y),
         0.0, 1.0
     )
 )`;
@@ -202,20 +204,20 @@ const OPUS_SECTILE_GLSL = `mix(
         mix(
             vec3(0.44, 0.37, 0.27),
             vec3(0.24, 0.12, 0.12),
-            smoothstep(0.32, 0.30, length(fract(p.xz * 0.72) - 0.5))
+            smoothstep(0.32, 0.30, length(fract(worldP.xz * 0.72) - 0.5))
         ),
         mix(
             vec3(0.20, 0.21, 0.22),
             vec3(0.42, 0.36, 0.28),
-            smoothstep(0.30, 0.28, max(abs(fract(p.xz.x * 0.72) - 0.5), abs(fract(p.xz.y * 0.72) - 0.5)))
+            smoothstep(0.30, 0.28, max(abs(fract(worldP.xz.x * 0.72) - 0.5), abs(fract(worldP.xz.y * 0.72) - 0.5)))
         ),
-        mod(floor(p.x * 0.72) + floor(p.z * 0.72), 2.0)
+        mod(floor(worldP.x * 0.72) + floor(worldP.z * 0.72), 2.0)
     ),
     smoothstep(0.008, 0.024, min(
-        min(fract(p.x * 0.72), 1.0 - fract(p.x * 0.72)),
-        min(fract(p.z * 0.72), 1.0 - fract(p.z * 0.72))
+        min(fract(worldP.x * 0.72), 1.0 - fract(worldP.x * 0.72)),
+        min(fract(worldP.z * 0.72), 1.0 - fract(worldP.z * 0.72))
     ))
-) * (0.90 + 0.10 * sin(dot(p.xz, vec2(2.7, -1.9)) + 0.8 * sin(dot(p.xz, vec2(4.1, 3.3)))))`;
+) * (0.90 + 0.10 * sin(dot(worldP.xz, vec2(2.7, -1.9)) + 0.8 * sin(dot(worldP.xz, vec2(4.1, 3.3)))))`;
 
 export const pantheonOculusScene: SceneDescription = {
     id: 'pantheon-oculus',

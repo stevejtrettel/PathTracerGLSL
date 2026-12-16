@@ -17,7 +17,7 @@ import { AppEvents } from '../events.js';
  *   p/P     : Start production render (prompts for samples)
  *   Escape  : Stop rendering
  *   x       : Save the picture on screen as PNG
- *   X       : Save the raw radiance as HDR
+ *   X       : Save the main picture as HDR
  *   j/J     : Quick save session
  *   o/O     : Load session from file
  *   m/M     : Cycle the displayed picture (radiance, variance, …)
@@ -48,7 +48,7 @@ export class AppShortcutsExtension implements Extension {
         console.log('  \\       : Pause/resume');
         console.log('  p       : Production render');
         console.log('  Escape  : Stop');
-        console.log('  x/X     : Save PNG (on screen) / HDR (radiance)');
+        console.log('  x/X     : Save PNG (on screen) / HDR (main picture)');
         console.log('  j/o     : Save/load session');
         console.log('  m       : Cycle the displayed picture');
     }
@@ -124,10 +124,10 @@ export class AppShortcutsExtension implements Extension {
                 this.app.save(this.app.getDisplayedPicture(), 'png').catch((err) => console.error('PNG save failed:', err));
                 break;
 
-            // X (shift+x): Save the raw radiance as HDR
+            // X (shift+x): Save the main picture as HDR
             case 'X':
                 e.preventDefault();
-                this.app.save('radiance', 'hdr').catch((err) => console.error('HDR save failed:', err));
+                this.app.save(this.app.getPictures()[0], 'hdr').catch((err) => console.error('HDR save failed:', err));
                 break;
 
             // m/M: Cycle the displayed picture

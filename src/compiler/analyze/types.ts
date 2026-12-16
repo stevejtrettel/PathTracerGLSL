@@ -8,8 +8,16 @@
 
 export type AmbientSpaceType = string;   // AMBIENT_SPACES registry key (D3: the open door)
 
+/** Authored names used in each role, before lights acquire generated regions.
+ * A null interface owns a boundary. An ambient medium need not own one. */
+export interface MaterialUse {
+    boundaries: ReadonlySet<string>;
+    media: ReadonlySet<string>;
+}
+
 export interface SceneFeatures {
     ambientSpace: AmbientSpaceType;
+    materials: MaterialUse;
 
     geometry: {
         /** Mesh objects present — Validator-rejected until the BVH/mesh backend. */
@@ -23,14 +31,14 @@ export interface SceneFeatures {
     };
 
     media: {
-        /** Any material declares a medium block, or the scene names an ambientMedium. */
+        /** A referenced owner or the exterior has a medium. */
         hasMedia: boolean;
-        /** Any medium has σ_s nonzero or {param}-driven — transport needs the scattering arms. */
+        /** A referenced medium may scatter if the measurement includes scattering. */
         hasScatteringMedia: boolean;
         /** Any medium has ε possibly nonzero (impl-plan-medium-emission) — the emission
          *  machinery (lookup field, collection lines, walk radiance line) is needed. */
         hasEmissiveMedia: boolean;
-        /** Any material has model 'none' (§3.6) — transport needs the null-crossing branch. */
+        /** A boundary has model 'none' (§3.6). */
         hasNullInterfaces: boolean;
     };
 

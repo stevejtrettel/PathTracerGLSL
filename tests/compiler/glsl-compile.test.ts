@@ -56,6 +56,9 @@ describe.each([['rgb', COLOR_MODELS.rgb], ['rg-canary', rgCanary]] as const)('%s
      *  code and exists only as out-param hygiene. */
     function checkEpsFills(fragment: string, label: string): void {
         if (!fragment.includes('bool scene_intersect(Ray ray, out Hit hit)')) return;
+        // A pure emitter terminates every path at the first hit. With no ray to
+        // respawn the lowerer removes the entire eps field, including its seed.
+        if (!/\bstruct Hit\s*\{[^}]*\bfloat eps;/.test(fragment) && !/\.eps\b/.test(fragment)) return;
         const count = (re: RegExp) => (fragment.match(re) ?? []).length;
         const pWrites = count(/hit\.p\s*=(?!=)/g);
         const epsWrites = count(/hit\.eps\s*=(?!=)/g);
@@ -67,10 +70,10 @@ describe.each([['rgb', COLOR_MODELS.rgb], ['rg-canary', rgCanary]] as const)('%s
     describe('generated GLSL compiles (glslang static check)', () => {
         for (const [key, entry] of Object.entries(sceneSuite)) {
             for (const strategy of entry.strategies) {
-                // AOV programs are RGB only by declaration (the Validator; components/aov): their
+                // AOVs and illustrations are RGB only by declaration (the Validator). Their
                 // pictures are the film's vec3, so the canary representation is not theirs to
                 // carry. They compile under RGB here and in the AOV cases below.
-                if (model !== rgb && (strategy.measurement.aovs?.length ?? 0) > 0) continue;
+                if (model !== rgb && ((strategy.measurement.aovs?.length ?? 0) > 0 || strategy.measurement.response === 'illustration')) continue;
                 it(`${key} + ${strategy.id}`, () => {
                     const renderer = compiler.compile(entry.scene, strategy);
                     for (const [shaderId, prog] of renderer.shaders) {
@@ -175,10 +178,18 @@ describe.each([['rgb', COLOR_MODELS.rgb], ['rg-canary', rgCanary]] as const)('%s
             // whose generic values violate its own validateValues fails loudly below rather
             // than dropping out of compile coverage.
             const sampleParameters: Record<string, Record<string, number | number[]>> = {
+                roundedBox: { halfSize: [0.4, 0.3, 0.5], radius: 0.08 },
+                shell: { radius: 0.8, halfWidth: 0.1 },
                 torus: { ringRadius: 0.8, tubeRadius: 0.25 },
                 bottle: { baseRadius: 0.6, baseHeight: 0.8, neckRadius: 0.2, neckHeight: 0.4 },
                 menger: { size: 0.6, iterations: 3 },
                 apollonian: { size: 0.5, morph: 1.2, iterations: 6 },
+                // Use the showcase proportions. Independent dummy values can put
+                // the field outside its bound or invalidate the distance estimate.
+                cloisterArcade: { halfThick: 0.26, height: 4.65, halfLen: 5.4, bay: 2.25, archR: 0.6, springY: 1.88 },
+                cloisterVault: { innerR: 1.68, thick: 0.42, halfLen: 6.0, bay: 2.25 },
+                pantheonDome: { innerR: 4.2, thick: 0.72, oculusR: 1.08 },
+                hopfLoxodrome: { phase: 0, rho: 0.036, scale: 0.56 },
             };
             for (const d of Object.values(PRIMITIVES)) {
                 const parameters = Object.fromEntries(d.params.map((p, i) =>

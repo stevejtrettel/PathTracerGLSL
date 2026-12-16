@@ -294,15 +294,20 @@ export const VALIDATION_ERRORS = {
         category: 'validation' as const,
         description: 'A uniform is bound by more than one binding'
     },
+    'define-conflict': {
+        code: 'define-conflict',
+        category: 'validation' as const,
+        description: 'A GLSL macro conflicts with another declaration'
+    },
     'uniform-conflict': {
         code: 'uniform-conflict',
         category: 'validation' as const,
-        description: 'Two feature contributions declare the same uniform with different type/path'
+        description: 'Incompatible declarations of a uniform or parameter'
     },
     'texture-conflict': {
         code: 'texture-conflict',
         category: 'validation' as const,
-        description: 'Two feature contributions declare the same texture with different sources'
+        description: 'Incompatible sources or sampler declarations for a texture'
     },
     'seam-conflict': {
         code: 'seam-conflict',

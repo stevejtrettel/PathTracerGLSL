@@ -6,9 +6,15 @@
 // so "swapping the details of intersect" is exactly what the codegen does. Region ids are
 // globally unique across both backends (§2.3), so material_of() spans them.
 
+import { emitChartMesh, chartMeshSource } from './chartMesh.js';
+import { frameExpressions } from './intrinsicFrame.js';
+import charts from '../../../components/geometry/charts.glsl?raw';
+import intrinsicBasis from '../../../glsl/core/intrinsic_basis.glsl?raw';
+import { AMBIENT_SPACES, pointTypeFor } from '../../../components/ambient/index.js';
 import type { IndexProperty } from '../../types.js';
-import type { RenderPlan, PlannedPrimitiveObject, PlannedMesh, PlannedInstanceBatch, PlannedMaterial, PlannedSceneTable, DrivenPlacement, PlannedPlacement } from '../../plan/types.js';
-import { isDrivenPlacement } from '../../plan/types.js';
+import type { RenderPlan, PlannedPrimitiveObject, PlannedMesh, PlannedInstanceBatch, PlannedMaterial, PlannedSceneTable, DrivenPlacement, PlannedPlacement, PlannedFrame } from '../../plan/types.js';
+import { bakedRegionLookup, regionMaterials } from '../../plan/regionMaterials.js';
+import { isChartPlacement, isDrivenPlacement } from '../../plan/types.js';
 import { materialClaimsVolume, volumeRegionIdsOf, type ContainmentRegime } from '../../plan/containment.js';
 import { emptyContribution, type FeatureContribution, type PlannedTexture } from './types.js';
 import type { ShaderBlock } from '../ShaderIR.js';
@@ -17,6 +23,7 @@ import { emitIndex } from '../color.js';
 import { modelTransmission, modelIndexRow } from '../../../components/materials/index.js';
 import {
     PRIMITIVES,
+    orderedPrimitiveTypes,
     primitive,
     structName,
     emitCtor,
@@ -24,6 +31,7 @@ import {
     emitAnalyticTest,
     emitSignedDistance,
     emitSdfIntersect,
+    marchPoint,
     emitSdfNormal,
 } from '../../../components/geometry/index.js';
 import {
@@ -89,6 +97,10 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
         ...plan.objects.map((o) => o.placement).filter((p): p is DrivenPlacement => p !== undefined && isDrivenPlacement(p)),
         ...plan.meshes.map((m) => m.placement).filter(isDrivenPlacement),
     ];
+    const curvedRecords = [
+        ...plan.objects.map(o => o.intrinsicPose?.live),
+        ...plan.meshes.map(m => isChartPlacement(m.placement) ? m.placement.frame.live : undefined),
+    ].filter((p): p is DrivenPlacement => p !== undefined);
     // A patterned + rotated constant analytic shape keeps a similarity placement (P1b) and
     // calls the SAME placement_* helpers as a driven object — but bakes constant vec4s, so it
     // needs the ABI block WITHOUT being authored-driven (no uniforms). Broaden the placement
@@ -98,15 +110,18 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     const parameters: FeatureContribution['parameters'] = {};
     // placement.glsl (the rigid-frame ABI) is needed by driven placement AND by every instance
     // batch (the loop conjugates the ray with placement_rigid/dir/normal/scale).
-    if (plan.program.intersection.drivenPlacement || hasInstanced || placedAnalytic || tabledSdfPresent) {
+    if (drivenRecords.length || hasInstanced || placedAnalytic || tabledSdfPresent) {
         blocks.push({ origin: 'glsl/core/placement.glsl', source: placementGLSL });
-        for (const rec of drivenRecords) {
-            uniforms.push(...rec.uniforms);
-            Object.assign(parameters, rec.parameters);
-        }
+    }
+    if (curvedRecords.length) {
+        blocks.push({ origin: 'glsl/core/intrinsic_basis.glsl', source: intrinsicBasis });
+    }
+    for (const rec of [...drivenRecords, ...curvedRecords]) {
+        uniforms.push(...rec.uniforms);
+        Object.assign(parameters, rec.parameters);
     }
 
-    // Primitive math for exactly the primitives PRESENT (registry order): each is one
+    // Primitive math for exactly the primitives PRESENT: each is one
     // wholesale file carrying BOTH backends' functions for that primitive (§2.12 —
     // <type>_sdf also serves the analytic backend's containment classification).
     // The STRUCTS are generated from the descriptor rows first (A1: one declaration —
@@ -134,6 +149,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     // TLAS node box (impl-plan-sdf-accel T4), so its bound type is NOT dragged in
     // (fable-sdf-contract B5 trimmed the previous everyone-closure). The fixpoint
     // stands: a two-step bound chain must not be a link error discovered on the GPU.
+    const ambient = plan.program.measurement.ambient;
     const intervalSeeds = new Set<string>([
         ...plan.objects.filter((o) => o.intersect === 'march' && !(tableMode && o.tabled === true)).map((o) => o.type),
         ...plan.instanceBatches.flatMap((b) =>
@@ -142,13 +158,14 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     for (let grew = true; grew;) {
         grew = false;
         for (const type of [...intervalSeeds]) {
+            if (ambient !== 'euclidean' && PRIMITIVES[type]?.intrinsicSdfOnly) continue;
             const mb = PRIMITIVES[type]?.marchBound;
             if (mb === undefined || mb === 'self' || mb === 'unbounded') continue;
             if (!presentTypes.has(mb.type)) { presentTypes.add(mb.type); grew = true; }
             if (!intervalSeeds.has(mb.type)) { intervalSeeds.add(mb.type); grew = true; }
         }
     }
-    const present = Object.values(PRIMITIVES).filter((d) => presentTypes.has(d.type));
+    const present = orderedPrimitiveTypes(presentTypes).map(primitive);
     // Marching tolerances BEFORE the generated march block: march_epsilon()/
     // NORMAL_EPSILON are consumed ONLY by the generated intersects/normals now, so
     // the file rides exactly when something marches (exact linkage — an occupant
@@ -163,16 +180,21 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
                 ...present.map((d) => structFromRows(structName(d), [...d.params, ...(d.derivedFields ?? [])]))].join('\n'),
         });
     }
-    for (const d of present) {
-        blocks.push({ origin: `components/geometry/${d.type}/${d.type}.glsl`, source: d.glsl });
+    const pointType = pointTypeFor(ambient);
+    if (plan.objects.some(o => o.intrinsicPose) || (ambient !== 'euclidean' && plan.meshes.length)) {
+        blocks.push({ origin: `components/ambient/${ambient}/placement.glsl`, source: AMBIENT_SPACES[ambient].placement! });
     }
-    // Generated marching boilerplate (fable-sdf-contract §4): the loop + the 4-tap
-    // gradient, emitted per MARCHED type from its one authored field. AFTER the
-    // occupant files (they define `<type>_sdf`), in registry order.
-    // EXPERIMENTAL (glass-lab banding, Aug 11): a SCENE-LOCAL field that authors its
-    // own `<type>_sdf_normal` (a value/gradient field knows ∇f exactly — the 4-tap
-    // off-surface picks up ∇|∇f| contamination) keeps it; generation is the fallback.
-    // Registry occupants stay generated-only (the contract test pins it).
+    if (plan.program.materials.materialsReadUv) {
+        blocks.push({ origin: 'components/geometry/charts.glsl', source: charts });
+    }
+    for (const d of present) {
+        const file = ambient === 'euclidean' ? d.type : ambient;
+        const source = ambient === 'euclidean' ? d.glsl : d.intrinsic?.[ambient];
+        if (!source) throw new Error(`Missing ${ambient} implementation of '${d.type}'`);
+        blocks.push({ origin: `components/geometry/${d.type}/${file}.glsl`, source });
+    }
+    // Intrinsic fields use geodesic taps in the tangent frame at p.
+    // A local Euclidean field can also supply its own exact gradient.
     const authoredNormal = (d: ReturnType<typeof primitive>): boolean =>
         d.local === true && new RegExp(`vec3\\s+${d.type}_sdf_normal\\b`).test(d.glsl);
     if (marchedTypes.size > 0) {
@@ -180,7 +202,10 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
             origin: 'generated:sdf-march',
             source: ['// Generated marching intersects + gradient normals (fable-sdf-contract §4)',
                 ...present.filter((d) => marchedTypes.has(d.type))
-                    .flatMap((d) => authoredNormal(d) ? [emitSdfIntersect(d)] : [emitSdfIntersect(d), emitSdfNormal(d)])].join('\n'),
+                    .flatMap((d) => [
+                        emitSdfIntersect(d, ambient),
+                        ...((ambient === 'euclidean' ? !authoredNormal(d) : d.intrinsicSdfOnly) ? [emitSdfNormal(d, ambient)] : []),
+                    ])].join('\n'),
         });
     }
 
@@ -192,26 +217,8 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
         blocks.push({ origin: 'generated:named-shapes', source: namedShapes });
     }
 
-    // Hit.eps for floating-point-accurate hits (analytic roots and triangle tests): fp-scale, in
-    // every program. Emitted only when some arm produces such a hit (exact linkage).
-    const hasFpFill = plan.objects.some((o) => o.intersect === 'closed-form')
-        || plan.instanceBatches.some((b) => (b.prototype.backend === 'primitive' && b.prototype.intersect !== 'march') || b.prototype.backend === 'mesh')
-        || plan.meshes.length > 0
-        || (table !== undefined && table.kinds.length > 0);
-    if (hasFpFill) {
-        blocks.push({
-            origin: 'generated:spawn-eps',
-            source: [
-                '// Spawn margin of a floating-point-accurate hit — an analytic root or a triangle test:',
-                '// its position error is a few ulps of its coordinates, so the margin is fp-relative.',
-                'float spawn_eps_fp(Point p) { return fp_uncertainty(p); }',
-            ].join('\n'),
-        });
-    }
-
-    // Real uv charts (fable-imagery P1) emit only when some scene material reads uv — else
-    // every hit-fill keeps the cheap planar placeholder (no wasted chart trig).
-    const chartUv = plan.program.materials.materialsReadUv;
+    // A textured wall does not make an unrelated lamp or mesh a UV reader.
+    const chartUv = (o: { materialId: number }) => plan.program.materials.uvMaterialIds?.includes(o.materialId) ?? false;
 
     // The occlusion query chain is a seam decision (impl-plan-exact-linkage): the opaque
     // shadow fast path is its only caller. The generated walkers (analytic_intersect_any,
@@ -224,7 +231,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     // only (driven / unbounded / frame-retained); tabled objects are reached through
     // the scene-TLAS leaf switch instead.
     const { containment, sceneRegionAt } = plan.program.intersection;
-    const volumeRegions = volumeRegionIdsOf(plan.objects, plan.meshes, plan.instanceBatches, plan.materials);
+    const volumeRegions = volumeRegionIdsOf(plan.objects, plan.meshes, plan.instanceBatches, plan.boundaryMaterials);
     const residual = tableMode ? plan.objects.filter((o) => o.tabled !== true) : plan.objects;
     const tabledSdf: SdfLeafArm[] = tableMode && table !== undefined && plan.sceneTable !== undefined
         ? plan.sceneTable.sdfRecords.map((s, i) => ({
@@ -242,13 +249,13 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
         ? tabledSdf.filter((s) => volumeRegions.has(s.region))
         : [];
     if (marchedResidualVolume.length > 0 || tabledSdfVolume.length > 0) {
-        blocks.push({ origin: 'generated:sdf-fields', source: generateSdfFields(marchedResidualVolume, tabledSdfVolume, ids) });
+        blocks.push({ origin: 'generated:sdf-fields', source: generateSdfFields(marchedResidualVolume, tabledSdfVolume, ids, pointType) });
     }
     if (residual.length > 0) {
         const emitterRegions = new Set<number>(
             plan.lights.map((l) => l.regionId).filter((r): r is number => r !== undefined),
         );
-        blocks.push({ origin: 'generated:primitive-dispatch', source: generatePrimitiveDispatch(residual, anyQuery, ids, chartUv, emitterRegions) });
+        blocks.push({ origin: 'generated:primitive-dispatch', source: generatePrimitiveDispatch(residual, anyQuery, ids, chartUv, emitterRegions, ambient) });
     }
 
     // The rail's addressing (glsl/core/data_texture.glsl: data_texel1d at DATA_TEX_WIDTH)
@@ -279,7 +286,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
 
     // Rail v2 channel declarations: declare only the channels this program actually reads.
     // u_data_normals is emitted iff some mesh/mesh-prototype uses smooth normals;
-    // u_data_uvs is emitted iff some scene material reads Hit.uv.
+    // u_data_uvs is needed only for a mesh whose own hits can be charted.
     if (needMeshLeaf) {
         textures.push(
             { name: 'u_data_vertices', source: 'extern:data_vertices' },
@@ -290,7 +297,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
         if (needMeshNormals) {
             textures.push({ name: 'u_data_normals', source: 'extern:data_normals' });
         }
-        if (chartUv) {
+        if (plan.meshes.some(chartUv) || plan.instanceBatches.some(b => b.prototype.backend === 'mesh' && chartUv(b))) {
             textures.push({ name: 'u_data_uvs', source: 'extern:data_uvs' });
         }
     }
@@ -308,6 +315,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
         ? plan.meshes.filter((m) => !table!.tabledMeshOrdinals.includes(m.ordinal))
         : plan.meshes;
     if (hasMesh) {
+        if (ambient !== 'euclidean') blocks.push({ origin: `components/intersection/mesh/${ambient}.glsl`, source: chartMeshSource(ambient) });
         blocks.push({ origin: 'generated:mesh-dispatch', source: generateMeshDispatch(plan.meshes, anyQuery, plan.program.intersection.meshTraversal, ids, residualMeshes, chartUv) });
     }
 
@@ -333,22 +341,27 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     // to baked, exactly as 'table' dispatch itself does).
     const regionData = plan.program.materials.regionLookup === 'data' && tableMode
         && plan.sceneTable !== undefined && plan.sceneTable.regionMaterialsBase >= 0;
-    blocks.push({
+    const { illustration } = plan.program;
+    const needsMaterial = !illustration || illustration.glass !== null || illustration.surfaceIds.length > 0;
+    if (needsMaterial) blocks.push({
         origin: 'generated:material-of',
         source: regionData
             ? generateMaterialOfData(plan.sceneTable!.regionMaterialsBase, plan.ambientMedium)
-            : generateMaterialOf(plan.objects, plan.meshes, plan.instanceBatches, plan.ambientMedium),
+            : generateMaterialOf(plan),
     });
 
     // region → IOR table (§2.3 generated-tables family) — only when a transmissive model
     // reads it (capability-driven, R1a; both readers — dielectric_sample and the walk's
     // eta_scale site — pass the hit point since the GRIN-interface unification).
-    if (plan.materials.some((m) => modelTransmission(m.model))) {
+    const needsIndex = illustration ? !!illustration.glass?.maxCrossings : plan.boundaryMaterials.some(m => modelTransmission(m.model));
+    if (needsIndex) {
+        const ids = illustration?.glass && new Set(illustration.glass.materialIds);
+        const indexed = ids ? plan.boundaryMaterials.filter(m => ids.has(m.id)) : plan.boundaryMaterials;
         blocks.push({
             origin: 'generated:ior-of',
             source: regionData
-                ? generateIorOfData(plan.meshes, plan.instanceBatches, plan.materials, plan.program.measurement.color)
-                : generateIorOf(plan.objects, plan.meshes, plan.instanceBatches, plan.materials, plan.program.measurement.color),
+                ? generateIorOfData(plan.meshes, plan.instanceBatches, indexed, plan.program.measurement.color)
+                : generateIorOf(plan.objects, plan.meshes, plan.instanceBatches, plan.boundaryMaterials, plan.program.measurement.color, pointType),
         });
     }
 
@@ -367,8 +380,8 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
         blocks.push({
             origin: 'generated:scene-region-at',
             source: generateSceneRegionAt(
-                plan.objects, plan.meshes, plan.instanceBatches, plan.materials,
-                plan.program.intersection.instanceAccel, ids, containment, volumeRegions, table,
+                plan.objects, plan.meshes, plan.instanceBatches, plan.boundaryMaterials,
+                plan.program.intersection.instanceAccel, ids, containment, volumeRegions, pointType, table,
             ),
         });
     }
@@ -400,14 +413,14 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     // T4 seams: the geometry/region contract surface (§2.3 tables + the trace-loop queries).
     const provides = [
         { name: 'scene_intersect', signature: 'bool scene_intersect(Ray ray, out Hit hit)' },
-        ...(sceneRegionAt ? [{ name: 'scene_region_at', signature: 'int scene_region_at(vec3 p)' }] : []),
-        { name: 'material_of', signature: 'int material_of(int region)' },
+        ...(sceneRegionAt ? [{ name: 'scene_region_at', signature: `int scene_region_at(${pointType} p)` }] : []),
+        ...(needsMaterial ? [{ name: 'material_of', signature: 'int material_of(int region)' }] : []),
     ];
     if (anyQuery) {
         provides.push({ name: 'scene_intersect_any', signature: 'bool scene_intersect_any(Ray ray, float maxDist)' });
     }
-    if (plan.materials.some((m) => modelTransmission(m.model))) {
-        provides.push({ name: 'ior_of', signature: 'float ior_of(int region, vec3 p, Wavelengths wl)' });
+    if (needsIndex) {
+        provides.push({ name: 'ior_of', signature: `float ior_of(int region, ${pointType} p, Wavelengths wl)` });
     }
 
     if (dispersion !== null && dispersion.regions.length > 0)
@@ -424,7 +437,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
         provides.push({ name: 'data_texel1d', signature: 'ivec2 data_texel1d(uint i)' });
         requires.push('data_texel1d');
     }
-    if (plan.program.intersection.drivenPlacement || hasInstanced || placedAnalytic || tabledSdfPresent) {
+    if (drivenRecords.length || hasInstanced || placedAnalytic || tabledSdfPresent) {
         // Only the helpers the EMITTED code calls (dir/normal are analytic-arm
         // vocabulary; a driven-SDF-only program leaves them as unlisted wholesale
         // residue of the core file, like sdf_intersect_any inside raymarch.glsl).
@@ -474,7 +487,9 @@ function sanitizeIdent(name: string): string {
     // provenance paths like 'ball/#0' map char-by-char to 'ball__0' and killed the
     // flatten-tree witness at ANGLE compile (July 17 sweep). Dedup below still
     // disambiguates collapsed collisions.
-    let s = name.replace(/[^A-Za-z0-9_]/g, '_').replace(/_+/g, '_');
+    // Also trim the ends where the prefix and deduplication suffix add
+    // their own separators. An unnamed group can yield a path like #0/#0.
+    let s = name.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'object';
     if (/^[0-9]/.test(s)) s = 'o_' + s;
     return s;
 }
@@ -490,7 +505,7 @@ function hoistedShapeName(obj: PlannedPrimitiveObject, ids: Map<number, string>)
     const retained = obj.intersect === 'march'
         ? obj.placement !== undefined && isDrivenPlacement(obj.placement)
         : obj.placement !== undefined;
-    if (retained) return null;
+    if (retained || obj.intrinsicPose?.liveScale) return null;
     return `shape_${ids.get(obj.index)!}`;
 }
 
@@ -514,7 +529,7 @@ function generateNamedShapes(objects: PlannedPrimitiveObject[], ids: Map<number,
  *  BAKED record base texel. Slot order = plan.sceneTable.sdfRecords order. */
 interface SdfLeafArm { region: number; type: string; rbase: number }
 
-function generateSdfFields(objects: PlannedPrimitiveObject[], tabled: SdfLeafArm[], ids: Map<number, string>): string {
+function generateSdfFields(objects: PlannedPrimitiveObject[], tabled: SdfLeafArm[], ids: Map<number, string>, pointType: string): string {
     const lines: string[] = [];
     lines.push('// Generated per-object signed fields (containment targets — impl-plan-sdf-as-shape T5)');
 
@@ -530,7 +545,8 @@ function generateSdfFields(objects: PlannedPrimitiveObject[], tabled: SdfLeafArm
     if (tabledTypes.length > 0) lines.push('');
 
     for (const obj of objects) {
-        lines.push(`float sdf_${ids.get(obj.index)!}(vec3 p) {`);
+        lines.push(`float sdf_${ids.get(obj.index)!}(${pointType} p) {`);
+        if (obj.intrinsicPose) lines.push(`    p = intrinsic_local(p, ${frameArgs(obj.intrinsicPose)});`);
         if (obj.placement !== undefined && isDrivenPlacement(obj.placement)) {
             // Driven (§6.1): query in the RIGID frame; the similarity-closed primitive
             // params absorb s in-shader — distances stay exact WORLD values, so the
@@ -547,7 +563,7 @@ function generateSdfFields(objects: PlannedPrimitiveObject[], tabled: SdfLeafArm
             // epsilon discipline (march_epsilon/EPS_INTERFACE/ray_spawn) valid unchanged
             // (fable-transforms §5.2). s > 0 by Validator pin.
             const scalePrefix = g === undefined || isIdentityScale(g.scale) ? '' : `${formatFloat(g.scale)} * `;
-            lines.push(`    return ${scalePrefix}${generateSDFCall(obj, ids)};`);
+            lines.push(`    return ${scalePrefix}${generateSDFCall(obj, ids, obj.intrinsicPose && frameExpressions(obj.intrinsicPose).scale)};`);
         }
         lines.push(`}`);
         lines.push('');
@@ -556,13 +572,13 @@ function generateSdfFields(objects: PlannedPrimitiveObject[], tabled: SdfLeafArm
     return lines.join('\n');
 }
 
-/** One marched object's arm — the analytic arm's twin, differing only in the intersect
- *  call and the bound restriction (impl-plan-sdf-as-shape §1). `bound` is null for the
+/** Marching and placed curved analytic objects share the local ray and hit fill.
+ *  The interval restriction applies only to marches. `bound` is null for the
  *  nearest-hit dispatch (the running nearest, hit.t, is the far limit) or the occlusion
  *  distance expression for the any-query, whose acceptance is strictly before it. */
-function sdfObjectArm(obj: PlannedPrimitiveObject, ids: Map<number, string>, chartUv: boolean, bound: string | null, resetDeferred = false): string[] {
+function marchedOrIntrinsicArm(obj: PlannedPrimitiveObject, ids: Map<number, string>, chartUv: boolean, bound: string | null, resetDeferred: boolean, ambient: string): string[] {
     const d = primitive(obj.type);
-    const pl = emitSdfPlacement(obj.placement);
+    const pl = obj.intrinsicPose ? emitIntrinsicPlacement(obj.intrinsicPose) : emitSdfPlacement(obj.placement);
     const far = bound ?? 'hit.t';
     const lines: string[] = ['    {'];
     for (const s of pl.setup) lines.push(`        ${s}`);
@@ -572,23 +588,26 @@ function sdfObjectArm(obj: PlannedPrimitiveObject, ids: Map<number, string>, cha
     // residual constructs inline (post-fold, that is the driven tier only).
     let ref = pl.scale === undefined ? hoistedShapeName(obj, ids) : null;
     if (ref === null) {
-        lines.push(`        ${structName(d)} shape = ${emitCtor(d, obj.parameters, pl.scale)};`);
+        lines.push(`        ${structName(d)} shape = ${emitCtor(d, obj.parameters, pl.scale, ambient)};`);
         ref = 'shape';
     }
-    const lp = `${rayRef}.origin + t * ${rayRef}.direction`;
+    const lp = ambient === 'euclidean' || pl.local ? marchPoint(rayRef, 't', ambient) : 'hit.p';
+    const marched = obj.intersect === 'march';
 
     /** The march + hit fill, given the interval expressions. */
     const body = (t0: string, t1: string): string[] => {
-        const call = `${d.type}_sdf_intersect(${rayRef}, ${ref}, ${t0}, ${t1}, t)`;
+        const call = marched
+            ? `${d.type}_sdf_intersect(${rayRef}, ${ref}, ${t0}, ${t1}, t)`
+            : `${d.type}_intersect(${rayRef}, ${ref}, t)`;
         if (bound !== null) return [`if (${call} && t < ${far}) return true;`];
         return [
             `if (${call} && t < hit.t) {`,
             ...(resetDeferred ? ['    best_idx = -1;'] : []),
             ...primitiveHitFill('    ', {
-                nWorld: pl.nWorld(`${d.type}_sdf_normal(${lp}, ${ref})`),
+                nWorld: pl.nWorld(`${d.type}${marched ? '_sdf' : ''}_normal(${lp}, ${ref})`),
                 region: obj.index,
-                uv: uvFill(d, lp, ref, chartUv),
-                eps: 'MARCH_CLEARANCE',
+                coordinates: coordinateFill(d, lp, ref, chartUv),
+                eps: marched ? 'MARCH_CLEARANCE' : 'spawn_eps_fp(hit.p)',
             }),
             `}`,
         ];
@@ -597,12 +616,15 @@ function sdfObjectArm(obj: PlannedPrimitiveObject, ids: Map<number, string>, cha
     // The bound restriction: the ray interval of the DECLARED analytic bound, clamped
     // by the running nearest / the light distance. An 'unbounded' shape (plane) skips
     // the test and marches the open interval — always visited, by its own declaration.
-    const mb = d.marchBound;
+    const intrinsicField = ambient !== 'euclidean' && d.intrinsicSdfOnly;
+    const mb = !marched || intrinsicField ? 'unbounded' : d.marchBound;
     if (mb === undefined || mb === 'unbounded') {
-        for (const l of body('0.0', far)) lines.push(`        ${l}`);
+        // One great circle exhausts S³. In H³ keep cosh(t) and squared norms finite.
+        const stop = intrinsicField ? `min(${far}, ${ambient === 'spherical' ? 'TWO_PI' : '32.0'})` : far;
+        for (const l of body('0.0', stop)) lines.push(`        ${l}`);
     } else {
         const bt = mb === 'self' ? d.type : mb.type;
-        const bref = mb === 'self' ? ref : emitCtor(primitive(mb.type), mb.values(obj.parameters), pl.scale);
+        const bref = mb === 'self' ? ref : emitCtor(primitive(mb.type), mb.values(obj.parameters), pl.scale, ambient);
         lines.push(`        float b0, b1;`);
         lines.push(`        if (${bt}_interval(${rayRef}, ${bref}, b0, b1)) {`);
         for (const l of body('b0', `min(b1, ${far})`)) lines.push(`            ${l}`);
@@ -610,6 +632,23 @@ function sdfObjectArm(obj: PlannedPrimitiveObject, ids: Map<number, string>, cha
     }
     lines.push('    }');
     return lines;
+}
+
+function frameArgs(frame: PlannedFrame): string {
+    const { center, basis } = frameExpressions(frame);
+    return `${center}, ${basis}`;
+}
+
+// Ray conjugation happens once outside any march loop. t is unchanged.
+// A normal is a tangent at the hit, so its world map uses that point.
+function emitIntrinsicPlacement(frame: PlannedFrame): ReturnType<typeof emitSdfPlacement> {
+    const args = frameArgs(frame);
+    return {
+        setup: [], local: true, scale: frameExpressions(frame).scale,
+        ro: `intrinsic_local(ray.origin, ${args})`,
+        rd: `intrinsic_local_direction(ray.origin, ray.direction, ${args})`,
+        nWorld: n => `intrinsic_world_normal(hit.p, ${n}, ${args})`,
+    };
 }
 
 /** World→local RAY for one marched object's placement (impl-plan-sdf-as-shape T3) —
@@ -684,20 +723,16 @@ function generateSDFCall(obj: PlannedPrimitiveObject, ids: Map<number, string>, 
     if (constName !== null) {
         return `${obj.type}_sdf(p, ${constName})`;
     }
-    return emitSdfCall(primitive(obj.type), obj.parameters, { point: 'p', scale: scaleExpr });
+    return emitSdfCall(primitive(obj.type), obj.parameters, { point: 'p', scale: scaleExpr, ambient: obj.intrinsicPose?.ambient });
 }
 
-/** Hit.uv fill for an analytic hit-fill site (fable-imagery P1). The primitive's real chart
- *  when it declares `uvChart` AND some scene material reads uv (`chartUv` = the scene-level
- *  materialsReadUv gate — no chart trig when nothing consumes it); the planar-placeholder
- *  (world xz) fallback otherwise. `chartPoint` is the point in the primitive's OWN frame —
- *  world `hit.p` for the folded constant arm, the rigid-frame local point for the placed
- *  arm (driven or a patterned shape's retained constant placement, P1b) so the chart tracks
- *  the placement's rotation. */
-function uvFill(d: ReturnType<typeof primitive>, chartPoint: string, shapeRef: string, chartUv: boolean): string {
-    return d.uvChart && chartUv
+// All primitive arms have the chart point in the rigid local frame.
+// Struct narrowing removes unused coordinates and their computations.
+function coordinateFill(d: ReturnType<typeof primitive>, chartPoint: string, shapeRef: string, chartUv: boolean): string {
+    const uv = d.uvChart && chartUv
         ? `hit.uv = ${d.type}_uv(${chartPoint}, ${shapeRef});`
         : `hit.uv = vec2(hit.p.x * UV_PLANAR_SCALE, hit.p.z * UV_PLANAR_SCALE);`;
+    return `hit.localP = ambient_log(${chartPoint}); ${uv}`;
 }
 
 /** THE primitive-object hit-fill (hygiene batch, audit D4: SEVEN independently-written
@@ -716,7 +751,7 @@ function primitiveHitFill(indent: string, o: {
     nWorld: string;
     region: string | number;
     element?: string;   // default '0' — instanced arms pass the leaf-order index
-    uv: string;
+    coordinates: string;
     /** Hit.eps — the arm's positional-uncertainty claim (impl-plan-epsilon-discipline):
      *  `spawn_eps_fp(hit.p)` for closed-form roots, `MARCH_CLEARANCE` for marched
      *  commits. Required so no arm can silently fall back to a wrong tier. */
@@ -730,7 +765,7 @@ function primitiveHitFill(indent: string, o: {
         'hit.ng = hit.frame.n;   // a primitive\'s normal is its true surface normal',
         `hit.region_owner = ${o.region};`,
         `hit.element = ${o.element ?? '0'};`,
-        o.uv,
+        o.coordinates,
     ].map((l) => indent + l);
 }
 
@@ -840,17 +875,28 @@ function constantShapeExpr(obj: PlannedPrimitiveObject, ids: Map<number, string>
     return hoistedShapeName(obj, ids) ?? emitCtor(primitive(obj.type), obj.parameters);
 }
 
-/** Constant outward normal of a constant-placed primitive that needs no UV chart call. */
-function constantDeferredNormal(obj: PlannedPrimitiveObject, chartUv: boolean): number[] | null {
-    const d = primitive(obj.type);
-    if (d.uvChart && chartUv) return null;
+// These shortcuts assume straight rays in chart coordinates and a fixed tangent
+// frame. Without those facts dispatch calls the primitive's own intersect/normal.
+interface AnalyticFacts {
+    plane: ReturnType<typeof axisAlignedPlane>;
+    quad: AxisAlignedQuadInfo | null;
+    constantNormal: number[] | null;
+    box: boolean;
+}
+
+function analyticFacts(obj: PlannedPrimitiveObject, ambient: string, chartUv: boolean): AnalyticFacts {
+    const facts: AnalyticFacts = { plane: null, quad: null, constantNormal: null, box: false };
+    if (ambient !== 'euclidean' || obj.intersect !== 'closed-form' || obj.placement) return facts;
+    facts.plane = axisAlignedPlane(obj);
+    facts.quad = axisAlignedQuad(obj);
+    facts.box = obj.type === 'box';
+    if (chartUv && primitive(obj.type).uvChart) return facts;
     if (obj.type === 'plane' || obj.type === 'halfspace' || obj.type === 'disk') {
-        const n = obj.parameters.normal as number[] | undefined;
-        if (Array.isArray(n) && n.length === 3) return n;
+        facts.constantNormal = obj.parameters.normal as number[];
+    } else if (facts.quad) {
+        facts.constantNormal = facts.quad.normal;
     }
-    const aq = axisAlignedQuad(obj);
-    if (aq !== null) return aq.normal;
-    return null;
+    return facts;
 }
 
 /** One CLOSED-FORM object's arm. Constant-placed objects in nearest-hit mode defer normal/
@@ -861,9 +907,10 @@ function analyticObjectArm(
     ids: Map<number, string>,
     chartUv: boolean,
     bound: string | null,
-    useDeferred = false,
-    useInvDir = true,
-    trackBestN = false,
+    facts: AnalyticFacts,
+    useDeferred: boolean,
+    useInvDir: boolean,
+    trackBestN: boolean,
 ): string[] {
     const d = primitive(obj.type);
     const sn = structName(d);
@@ -884,7 +931,7 @@ function analyticObjectArm(
         lines.push(...primitiveHitFill('            ', {
             nWorld: `placement_normal(${q}, ${d.type}_normal(lray.origin + t * lray.direction, shape))`,
             region: obj.index,
-            uv: uvFill(d, 'lray.origin + t * lray.direction', 'shape', chartUv),
+            coordinates: coordinateFill(d, 'lray.origin + t * lray.direction', 'shape', chartUv),
             eps: 'spawn_eps_fp(hit.p)',
         }));
         lines.push(`        }`);
@@ -892,8 +939,7 @@ function analyticObjectArm(
         return lines;
     }
 
-    const ap = axisAlignedPlane(obj);
-    const aq = axisAlignedQuad(obj);
+    const { plane: ap, quad: aq } = facts;
     if (bound !== null) {
         if (ap !== null) {
             lines.push(`    if (abs(ray.direction.${ap.axis}) >= 1e-8) { t = ${axisPlaneTExpr(ap, useInvDir)}; if (t > 0.0 && t < ${bound}) return true; }`);
@@ -906,7 +952,7 @@ function analyticObjectArm(
             lines.push(`            if (qu >= ${formatFloat(aq.uMin)} && qu <= ${formatFloat(aq.uMax)} && qv >= ${formatFloat(aq.vMin)} && qv <= ${formatFloat(aq.vMax)}) return true;`);
             lines.push(`        }`);
             lines.push(`    }`);
-        } else if (obj.type === 'box') {
+        } else if (facts.box) {
             lines.push(`    if (box_intersect_inv(ray, inv_dir, ${constantShapeExpr(obj, ids)}, t) && t < ${bound}) return true;`);
         } else {
             lines.push(`    if (${analyticTest(obj, 'ray', ids)} && t < ${bound}) return true;`);
@@ -917,7 +963,7 @@ function analyticObjectArm(
     if (useDeferred) {
         // Nearest-hit (hybrid deferred shading): constant-normal shapes record best_n inline so
         // the post-loop switch only branches for non-constant shapes (box/sphere/cylinder/SDF).
-        const cn = trackBestN ? constantDeferredNormal(obj, chartUv) : null;
+        const cn = trackBestN ? facts.constantNormal : null;
         const setBestN = cn !== null ? ` best_n = ${formatVec3(cn)};` : '';
         if (ap !== null) {
             lines.push(`    if (abs(ray.direction.${ap.axis}) >= 1e-8) { t = ${axisPlaneTExpr(ap, useInvDir)}; if (t > 0.0 && t < hit.t) { hit.t = t; best_idx = ${obj.index};${setBestN} } }`);
@@ -930,7 +976,7 @@ function analyticObjectArm(
             lines.push(`            if (qu >= ${formatFloat(aq.uMin)} && qu <= ${formatFloat(aq.uMax)} && qv >= ${formatFloat(aq.vMin)} && qv <= ${formatFloat(aq.vMax)}) { hit.t = t; best_idx = ${obj.index};${setBestN} }`);
             lines.push(`        }`);
             lines.push(`    }`);
-        } else if (obj.type === 'box') {
+        } else if (facts.box) {
             lines.push(`    if (box_intersect_inv(ray, inv_dir, ${constantShapeExpr(obj, ids)}, t) && t < hit.t) { hit.t = t; best_idx = ${obj.index}; }`);
         } else {
             lines.push(`    if (${d.type}_intersect(ray, ${constantShapeExpr(obj, ids)}, t) && t < hit.t) { hit.t = t; best_idx = ${obj.index};${setBestN} }`);
@@ -947,7 +993,7 @@ function analyticObjectArm(
         lines.push(...primitiveHitFill('            ', {
             nWorld: formatVec3(obj.parameters.normal as number[]),
             region: obj.index,
-            uv: uvFill(d, 'hit.p', constantShapeExpr(obj, ids), chartUv),
+            coordinates: coordinateFill(d, 'hit.p', constantShapeExpr(obj, ids), chartUv),
             eps: 'spawn_eps_fp(hit.p)',
         }));
         lines.push(`        }`);
@@ -964,7 +1010,7 @@ function analyticObjectArm(
         lines.push(...primitiveHitFill('                ', {
             nWorld: formatVec3(aq.normal),
             region: obj.index,
-            uv: uvFill(d, 'hit.p', constantShapeExpr(obj, ids), chartUv),
+            coordinates: coordinateFill(d, 'hit.p', constantShapeExpr(obj, ids), chartUv),
             eps: 'spawn_eps_fp(hit.p)',
         }));
         lines.push(`            }`);
@@ -978,14 +1024,14 @@ function analyticObjectArm(
     if (constName === null) {
         lines.push(`        ${sn} shape = ${emitCtor(d, obj.parameters)};`);
     }
-    const testCall = obj.type === 'box'
+    const testCall = facts.box
         ? `box_intersect_inv(ray, inv_dir, ${shapeRef}, t)`
         : `${d.type}_intersect(ray, ${shapeRef}, t)`;
     lines.push(`        if (${testCall} && t < hit.t) {`);
     lines.push(...primitiveHitFill('            ', {
         nWorld: `${d.type}_normal(hit.p, ${shapeRef})`,
         region: obj.index,
-        uv: uvFill(d, 'hit.p', shapeRef, chartUv),
+        coordinates: coordinateFill(d, 'hit.p', shapeRef, chartUv),
         eps: 'spawn_eps_fp(hit.p)',
     }));
     lines.push(`        }`);
@@ -997,18 +1043,12 @@ function analyticObjectArm(
  *  Building ambient_frame INSIDE each arm lets the GPU compiler constant-fold the entire
  *  ONB (zero ALU ops) for every constant-normal plane, halfspace, quad, and disk while
  *  still running only ONCE per ray (for the winning hit). */
-function deferredShadeLines(obj: PlannedPrimitiveObject, ids: Map<number, string>, chartUv: boolean, indent: string): string[] {
+function deferredShadeLines(obj: PlannedPrimitiveObject, ids: Map<number, string>, chartUv: boolean, indent: string, facts: AnalyticFacts): string[] {
     const d = primitive(obj.type);
     const lines: string[] = [];
     const needUvCall = Boolean(d.uvChart && chartUv);
-    if ((obj.type === 'plane' || obj.type === 'halfspace') && !needUvCall) {
-        lines.push(`${indent}hit.frame = ambient_frame(hit.p, ${formatVec3(obj.parameters.normal as number[])});`);
-        lines.push(`${indent}hit.ng = hit.frame.n;`);
-        return lines;
-    }
-    const aq = axisAlignedQuad(obj);
-    if (aq !== null && !needUvCall) {
-        lines.push(`${indent}hit.frame = ambient_frame(hit.p, ${formatVec3(aq.normal)});`);
+    if (facts.constantNormal) {
+        lines.push(`${indent}hit.frame = ambient_frame(hit.p, ${formatVec3(facts.constantNormal)});`);
         lines.push(`${indent}hit.ng = hit.frame.n;`);
         return lines;
     }
@@ -1047,20 +1087,21 @@ function generatePrimitiveDispatch(
     objects: PlannedPrimitiveObject[],
     anyQuery: boolean,
     ids: Map<number, string>,
-    chartUv: boolean,
+    readsUv: (o: { materialId: number }) => boolean,
     emitterRegions: Set<number>,
+    ambient: string,
 ): string {
-    const deferredObjs = objects.filter((o) => o.intersect === 'closed-form' && o.placement === undefined);
+    const deferredObjs = objects.filter((o) => o.intersect === 'closed-form' && !o.placement && !o.intrinsicPose);
     // Measured threshold (docs/optimal-glsl-compiler-plan.md): for 1-3 primitives, direct
     // hit-fill avoids an extra best_idx register + post-loop branch; at 4+ primitives
     // (e.g. Cornell room), deferring normal/frame/eps/uv to the winner wins cleanly.
     const hasDeferred = deferredObjs.length >= 4;
-    const constNormalDeferred = hasDeferred ? deferredObjs.filter((o) => constantDeferredNormal(o, chartUv) !== null) : [];
-    const complexDeferred = hasDeferred ? deferredObjs.filter((o) => constantDeferredNormal(o, chartUv) === null) : [];
-    const trackBestN = constNormalDeferred.length >= 2;
-    const axisPlaneCount = deferredObjs.filter((o) => axisAlignedPlane(o) !== null).length;
-    const needsInvDir = deferredObjs.some((o) => o.type === 'box' || axisAlignedQuad(o) !== null)
-        || axisPlaneCount >= 2;
+    const facts = new Map(objects.map(o => [o, analyticFacts(o, ambient, readsUv(o))]));
+    const info = (o: PlannedPrimitiveObject) => facts.get(o)!;
+    const complexDeferred = deferredObjs.filter(o => !info(o).constantNormal);
+    const trackBestN = hasDeferred && deferredObjs.length - complexDeferred.length >= 2;
+    const needsInvDir = deferredObjs.some(o => info(o).box || info(o).quad)
+        || deferredObjs.filter(o => info(o).plane).length >= 2;
 
     // Emit object arms while grouping axis-aligned planes by axis (x/y/z) so parallel room
     // walls share a single `abs(ray.direction.<axis>) >= 1e-8` branch.
@@ -1069,20 +1110,19 @@ function generatePrimitiveDispatch(
         const emitted = new Set<number>();
         for (const obj of list) {
             if (emitted.has(obj.index)) continue;
-            const ap = obj.intersect === 'closed-form' ? axisAlignedPlane(obj) : null;
+            const ap = info(obj).plane;
             if (ap !== null && (bound !== null || deferred)) {
-                const sameAxis = list.filter((o) => !emitted.has(o.index) && o.intersect === 'closed-form'
-                    && axisAlignedPlane(o)?.axis === ap.axis);
+                const sameAxis = list.filter((o) => !emitted.has(o.index) && info(o).plane?.axis === ap.axis);
                 if (sameAxis.length >= 2) {
                     out.push(`    if (abs(ray.direction.${ap.axis}) >= 1e-8) {`);
                     for (const pObj of sameAxis) {
                         emitted.add(pObj.index);
-                        const pInfo = axisAlignedPlane(pObj)!;
+                        const pInfo = info(pObj).plane!;
                         out.push(`        t = ${axisPlaneTExpr(pInfo, needsInvDir)};`);
                         if (bound !== null) {
                             out.push(`        if (t > 0.0 && t < ${bound}) return true;`);
                         } else {
-                            const cn = trackBestN ? constantDeferredNormal(pObj, chartUv) : null;
+                            const cn = trackBestN ? info(pObj).constantNormal : null;
                             const setBestN = cn !== null ? ` best_n = ${formatVec3(cn)};` : '';
                             out.push(`        if (t > 0.0 && t < hit.t) { hit.t = t; best_idx = ${pObj.index};${setBestN} }`);
                         }
@@ -1092,9 +1132,9 @@ function generatePrimitiveDispatch(
                 }
             }
             emitted.add(obj.index);
-            out.push(...(obj.intersect === 'march'
-                ? sdfObjectArm(obj, ids, chartUv, bound, deferred)
-                : analyticObjectArm(obj, ids, chartUv, bound, deferred, needsInvDir, trackBestN)));
+            out.push(...(obj.intersect === 'march' || obj.intrinsicPose
+                ? marchedOrIntrinsicArm(obj, ids, readsUv(obj), bound, deferred, ambient)
+                : analyticObjectArm(obj, ids, readsUv(obj), bound, info(obj), deferred, needsInvDir, trackBestN)));
         }
         return out;
     };
@@ -1114,6 +1154,7 @@ function generatePrimitiveDispatch(
         lines.push('        hit.eps = spawn_eps_fp(hit.p);');
         lines.push('        hit.region_owner = best_idx;');
         lines.push('        hit.element = 0;');
+        lines.push('        hit.localP = ambient_log(hit.p);');
         lines.push('        hit.uv = vec2(hit.p.x * UV_PLANAR_SCALE, hit.p.z * UV_PLANAR_SCALE);');
         if (trackBestN) {
             if (complexDeferred.length === 0) {
@@ -1123,7 +1164,7 @@ function generatePrimitiveDispatch(
                 complexDeferred.forEach((obj, i) => {
                     const kw = i === 0 ? 'if' : 'else if';
                     lines.push(`        ${kw} (best_idx == ${obj.index}) {`);
-                    lines.push(...deferredShadeLines(obj, ids, chartUv, '            '));
+                    lines.push(...deferredShadeLines(obj, ids, readsUv(obj), '            ', info(obj)));
                     lines.push('        }');
                 });
                 lines.push('        else {');
@@ -1132,13 +1173,13 @@ function generatePrimitiveDispatch(
                 lines.push('        }');
             }
         } else if (deferredObjs.length === 1) {
-            lines.push(...deferredShadeLines(deferredObjs[0], ids, chartUv, '        '));
+            lines.push(...deferredShadeLines(deferredObjs[0], ids, readsUv(deferredObjs[0]), '        ', info(deferredObjs[0])));
         } else {
             deferredObjs.forEach((obj, i) => {
                 const kw = i === 0 ? 'if' : (i === deferredObjs.length - 1 ? 'else' : 'else if');
                 const head = kw === 'else' ? '        else {' : `        ${kw} (best_idx == ${obj.index}) {`;
                 lines.push(head);
-                lines.push(...deferredShadeLines(obj, ids, chartUv, '            '));
+                lines.push(...deferredShadeLines(obj, ids, readsUv(obj), '            ', info(obj)));
                 lines.push('        }');
             });
         }
@@ -1228,11 +1269,15 @@ function emitMeshPlacement(pl: PlannedPlacement): { setup: string[]; ro: string;
     return { setup: [], ro: `${formatMat3(M)} * ${centered}`, rd: `${formatMat3(M)} * ray.direction`, nWorld };
 }
 
-function generateMeshDispatch(meshes: PlannedMesh[], anyQuery: boolean, meshTraversal: string, ids: Map<number, string>, aggregateOver: PlannedMesh[], chartUv: boolean): string {
+function generateMeshDispatch(meshes: PlannedMesh[], anyQuery: boolean, meshTraversal: string, ids: Map<number, string>, aggregateOver: PlannedMesh[], readsUv: (o: { materialId: number }) => boolean): string {
     const lines: string[] = [`// Generated mesh dispatch (ray-into-local; ${meshTraversal} engine)`];
     const engine = MESH_TRAVERSALS[meshTraversal];
 
     for (const m of meshes) {
+        if (isChartPlacement(m.placement)) {
+            lines.push(emitChartMesh(m, m.placement, engine, ids.get(m.index)!, readsUv(m), false));
+            continue;
+        }
         const pl = emitMeshPlacement(m.placement);
         const rdExpr = m.smooth && pl.rd !== 'ray.direction' ? 'mrd' : pl.rd;
         const nearest = engine.nearestCall(m.slot, { smooth: m.smooth, triCount: m.triCount, ro: pl.ro, rd: rdExpr });
@@ -1254,7 +1299,9 @@ function generateMeshDispatch(meshes: PlannedMesh[], anyQuery: boolean, meshTrav
         }
         lines.push(`        hit.region_owner = ${m.index};`);
         lines.push(`        hit.element = 0;   // per-triangle refs are a future tenant`);
-        lines.push(chartUv
+        const size = isDrivenPlacement(m.placement) ? 's' : formatFloat(m.placement.scale);
+        lines.push(`        hit.localP = ((${pl.ro}) + hit.t * (${rdExpr})) * ${size};`);
+        lines.push(readsUv(m)
             ? `        hit.uv = mesh_interp_uv(u_data_uvs, ${m.slot.vbase}u, bestTri, bestBary);`
             : `        hit.uv = vec2(hit.p.x * UV_PLANAR_SCALE, hit.p.z * UV_PLANAR_SCALE);`);
         lines.push(`        return true;`);
@@ -1277,6 +1324,10 @@ function generateMeshDispatch(meshes: PlannedMesh[], anyQuery: boolean, meshTrav
     if (anyQuery) {
         lines.push('');
         for (const m of meshes) {
+            if (isChartPlacement(m.placement)) {
+                lines.push(emitChartMesh(m, m.placement, engine, ids.get(m.index)!, readsUv(m), true));
+                continue;
+            }
             const pl = emitMeshPlacement(m.placement);
             // maxDist is a WORLD distance; local t == world t (rd unnormalized), so compare directly.
             const any = engine.anyCall(m.slot, { triCount: m.triCount, ro: pl.ro, rd: pl.rd });
@@ -1346,7 +1397,7 @@ function instanceLeafItem(b: PlannedInstanceBatch, forAny: boolean, chartUv: boo
                 nWorld: `${b.prototype.shapeType}_normal(hit.p, shape)`,
                 region: b.index,
                 element: 'i',   // the leaf-order placement index (attribute rows read it)
-                uv: uvFill(d, 'hit.p', 'shape', chartUv),
+                coordinates: coordinateFill(d, 'hit.p', 'shape', chartUv),
                 eps: 'spawn_eps_fp(hit.p)',
             }),
             '}'];
@@ -1379,6 +1430,7 @@ function instanceLeafItem(b: PlannedInstanceBatch, forAny: boolean, chartUv: boo
                 ]
                 : ['    hit.frame = ambient_frame(hit.p, hit.ng);']),
             `    hit.region_owner = ${b.index};`,
+            '    hit.localP = (ro + hit.t * rd) * s;',
             chartUv
                 ? `    hit.uv = mesh_interp_uv(u_data_uvs, ${g.vbase}u, bestTri, bestBary);`
                 : '    hit.uv = vec2(hit.p.x * UV_PLANAR_SCALE, hit.p.z * UV_PLANAR_SCALE);',
@@ -1415,13 +1467,13 @@ function instanceLeafItem(b: PlannedInstanceBatch, forAny: boolean, chartUv: boo
             nWorld: `placement_normal(q, ${normal})`,
             region: b.index,
             element: 'i',   // the leaf-order placement index (attribute rows read it)
-            uv: uvFill(d, 'lray.origin + t * lray.direction', 'shape', chartUv),
+            coordinates: coordinateFill(d, 'lray.origin + t * lray.direction', 'shape', chartUv),
             eps: marched ? 'MARCH_CLEARANCE' : 'spawn_eps_fp(hit.p)',
         }),
         '}'];
 }
 
-function generateInstanceDispatch(batches: PlannedInstanceBatch[], anyQuery: boolean, instanceAccel: string, ids: Map<number, string>, emitAggregator: boolean, chartUv: boolean): string {
+function generateInstanceDispatch(batches: PlannedInstanceBatch[], anyQuery: boolean, instanceAccel: string, ids: Map<number, string>, emitAggregator: boolean, readsUv: (o: { materialId: number }) => boolean): string {
     const lines: string[] = [`// Generated instance dispatch (${instanceAccel} — impl-plan-tlas)`];
     // The walk skeleton comes from the registry occupant (components/intersection
     // INSTANCE_ACCELS: tlas = stack-DFS over the batch's node texture, linear = the
@@ -1433,7 +1485,7 @@ function generateInstanceDispatch(batches: PlannedInstanceBatch[], anyQuery: boo
     for (const b of batches) {
         lines.push(`bool instance_${ids.get(b.index)!}(Ray ray, inout Hit hit) {`);
         lines.push('    bool found = false;');
-        lines.push(...accel.walk(b.slot, b.instanceCount, 'hit.t', instanceLeafItem(b, false, chartUv, pbOf(b))));
+        lines.push(...accel.walk(b.slot, b.instanceCount, 'hit.t', instanceLeafItem(b, false, readsUv(b), pbOf(b))));
         lines.push('    return found;');
         lines.push('}');
         lines.push('');
@@ -1452,7 +1504,7 @@ function generateInstanceDispatch(batches: PlannedInstanceBatch[], anyQuery: boo
         lines.push('');
         for (const b of batches) {
             lines.push(`bool instance_any_${ids.get(b.index)!}(Ray ray, float maxDist) {`);
-            lines.push(...accel.walk(b.slot, b.instanceCount, 'maxDist', instanceLeafItem(b, true, chartUv, pbOf(b))));
+            lines.push(...accel.walk(b.slot, b.instanceCount, 'maxDist', instanceLeafItem(b, true, readsUv(b), pbOf(b))));
             lines.push('    return false;');
             lines.push('}');
         }
@@ -1483,19 +1535,20 @@ function generateSceneRegionAt(
     ids: Map<number, string>,
     containment: ContainmentRegime,
     volumeRegions: Set<number>,
+    pointType: string,
     table?: PlannedSceneTable,
 ): string {
     if (containment === 'none') {
         return [
             '// Generated point classification — no bounded volume regions (uniform ambient)',
-            'int scene_region_at(vec3 p) {',
+            `int scene_region_at(${pointType} p) {`,
             '    return -1;',
             '}',
         ].join('\n');
     }
 
     const lines: string[] = ['// Generated point classification (§2.7 innermost-wins, volume regions only)'];
-    lines.push('int scene_region_at(vec3 p) {');
+    lines.push(`int scene_region_at(${pointType} p) {`);
     lines.push('    int region = -1;');
     lines.push('    float best = -1.0e20;   // best = least-negative inside distance so far');
     lines.push('    float d;');
@@ -1509,7 +1562,10 @@ function generateSceneRegionAt(
             lines.push(`    if (d < 0.0 && d > best) { best = d; region = ${obj.index}; }`);
             continue;
         }
-        if (obj.placement !== undefined) {
+        if (obj.intrinsicPose) {
+            const point = `intrinsic_local(p, ${frameArgs(obj.intrinsicPose)})`;
+            lines.push(`    d = ${emitSignedDistance(primitive(obj.type), obj.parameters, { point, scale: frameExpressions(obj.intrinsicPose).scale, ambient: obj.intrinsicPose.ambient })};`);
+        } else if (obj.placement !== undefined) {
             // Placed (§6.1) — driven OR a patterned-shape's retained constant placement (P1b):
             // classify in the rigid frame with s-scaled params — d stays an exact WORLD signed
             // distance, so innermost-wins compares correctly across constant and placed objects.
@@ -1572,6 +1628,7 @@ function generateSceneRegionAt(
     // CLOSED volume meshes (fable-mesh-containment §1, amended)
     for (const m of meshes) {
         if (!volumeRegions.has(m.index)) continue;
+        if (isChartPlacement(m.placement)) throw new Error('Closed mesh containment requires Euclidean placement');
         const box = m.localBox!;
         const sl = m.slot;
         const bases = `${sl.vbase}u, ${sl.tbase}u, ${sl.nbase}u`;
@@ -1727,7 +1784,7 @@ function sdfLeafArm(k: { type: string; code: number }, chartUv: boolean, bound: 
         lines.push(...primitiveHitFill('                ', {
             nWorld: `placement_normal(rq, ${k.type}_sdf_normal(${lp}, shape))`,
             region: 'int(hdr.y)',
-            uv: uvFill(d, lp, 'shape', chartUv),
+            coordinates: coordinateFill(d, lp, 'shape', chartUv),
             eps: 'MARCH_CLEARANCE',
         }));
         lines.push('            }');
@@ -1740,7 +1797,9 @@ function generateSceneTable(table: PlannedSceneTable, plan: RenderPlan, ids: Map
     const lines: string[] = ['// Generated scene table (fable-object-tables)'];
     const S = table.slot;
     const STRIDE = ANALYTIC_RECORD_TEXELS;
-    const chartUv = plan.program.materials.materialsReadUv;
+    // Records of a given type share a leaf arm. Specialize at that granularity.
+    const chartTypes = new Set(plan.objects.filter(o => o.tabled && plan.program.materials.uvMaterialIds?.includes(o.materialId))
+        .map(o => o.type));
 
     // Record readers for the present tabled kinds — generated from the SAME rows as the
     // structs/ctors (records.ts), so pack and read cannot drift. ONE reader per TYPE
@@ -1799,7 +1858,7 @@ function generateSceneTable(table: PlannedSceneTable, plan: RenderPlan, ids: Map
             body.push(...primitiveHitFill('                ', {
                 nWorld: `${k.type}_normal(hit.p, shape)`,
                 region: 'int(hdr.y)',
-                uv: uvFill(d, 'hit.p', 'shape', plan.program.materials.materialsReadUv),
+                coordinates: coordinateFill(d, 'hit.p', 'shape', chartTypes.has(k.type)),
                 eps: 'spawn_eps_fp(hit.p)',
             }));
             body.push('            }');
@@ -1819,7 +1878,7 @@ function generateSceneTable(table: PlannedSceneTable, plan: RenderPlan, ids: Map
             '        vec4 hdr = texelFetch(u_data_records, data_texel1d(rbase), 0);',
             '        float t;',
         ];
-        for (const k of table.sdfKinds) body.push(...sdfLeafArm(k, chartUv, null));
+        for (const k of table.sdfKinds) body.push(...sdfLeafArm(k, chartTypes.has(k.type), null));
         nearestArms.push({ cond: `lk == ${LEAF_SDF}`, body });
     }
     if (plan.instanceBatches.length > 0) {
@@ -1876,7 +1935,7 @@ function generateSceneTable(table: PlannedSceneTable, plan: RenderPlan, ids: Map
                 '        vec4 hdr = texelFetch(u_data_records, data_texel1d(rbase), 0);',
                 '        float t;',
             ];
-            for (const k of table.sdfKinds) body.push(...sdfLeafArm(k, chartUv, 'maxDist'));
+            for (const k of table.sdfKinds) body.push(...sdfLeafArm(k, chartTypes.has(k.type), 'maxDist'));
             anyArms.push({ cond: `lk == ${LEAF_SDF}`, body });
         }
         if (plan.instanceBatches.length > 0) {
@@ -1909,15 +1968,20 @@ function generateSceneTable(table: PlannedSceneTable, plan: RenderPlan, ids: Map
 // region → material table (both backends)
 // ============================================================================
 
-function generateMaterialOf(objects: PlannedPrimitiveObject[], meshes: PlannedMesh[], instances: PlannedInstanceBatch[], ambientMedium: number): string {
-    const lines: string[] = ['// Generated region -> material table (§2.3), across every geometry class'];
-    lines.push('int material_of(int region) {');
-    const all: Array<{ index: number; materialId: number }> = [...objects, ...meshes, ...instances];
-    for (const obj of all.sort((a, b) => a.index - b.index)) {
+function generateMaterialOf(plan: RenderPlan): string {
+    const owners = regionMaterials(plan);
+    const lookup = bakedRegionLookup(owners, plan.ambientMedium);
+    // The normal identity inliner removes this helper and its calls.
+    if (lookup.kind === 'identity') return 'int material_of(int region) { return region; }';
+
+    const lines = ['// Generated region -> material table (§2.3)', 'int material_of(int region) {'];
+    if (lookup.guardExterior) {
+        lines.push(`    if (region < 0 || region >= ${owners.length}) return ${plan.ambientMedium};`);
+    }
+    for (const obj of lookup.rows) {
         lines.push(`    if (region == ${obj.index}) return ${obj.materialId};`);
     }
-    // Default arm covers region -1: the ambientMedium's material id, or -1 = vacuum (§2.4).
-    lines.push(`    return ${ambientMedium};`);
+    lines.push(`    return ${lookup.fallback};`);
     lines.push('}');
     return lines.join('\n');
 }
@@ -1999,10 +2063,10 @@ function generateIorOfData(meshes: PlannedMesh[], batches: PlannedInstanceBatch[
 // p (fold away). Non-dielectric materials are 1.0 (vacuum-like — pinned in the Planner),
 // ior_of(-1, p) = 1.0 (ambient; ambientMedium is a media-era concern, §2.4). Value<T>-driven ior
 // reads its uniform (declared via the materials {param} scan — same for formula params).
-function generateIorOf(objects: PlannedPrimitiveObject[], meshes: PlannedMesh[], batches: PlannedInstanceBatch[], materials: PlannedMaterial[], color: 'rgb' | 'spectral'): string {
+function generateIorOf(objects: PlannedPrimitiveObject[], meshes: PlannedMesh[], batches: PlannedInstanceBatch[], materials: PlannedMaterial[], color: 'rgb' | 'spectral', pointType: string): string {
     const byId = new Map(materials.map((m) => [m.id, m]));
     const lines: string[] = ['// Generated region -> IOR table (§2.3 family; p = the GRIN-interface point argument)'];
-    lines.push('float ior_of(int region, vec3 p, Wavelengths wl) {');
+    lines.push(`float ior_of(int region, ${pointType} p, Wavelengths wl) {`);
     // CLOSED meshes have a real interior (fable-mesh-containment) and earn rows like any
     // solid; open meshes stay off the table (thin — the Validator's warning covers them).
     // Instanced batches CLAIMING an interior (impl-plan-instanced-containment) earn rows by
@@ -2096,7 +2160,7 @@ function generateSceneIntersect(
     lines.push('    if (found) {');
     if (containment === 'none') {
         lines.push('        // No volume interiors in this scene: every exterior/back-side region is ambient (-1).');
-        lines.push('        if (ambient_dot(ray.direction, hit.ng, hit.p) < 0.0) {');
+        lines.push('        if (ambient_dot(ray_tangent_at(ray, hit.p), hit.ng, hit.p) < 0.0) {');
         lines.push('            hit.region_from = -1;');
         lines.push('            hit.region_to   = hit.region_owner;');
         lines.push('        } else {');
@@ -2107,7 +2171,7 @@ function generateSceneIntersect(
         lines.push('        }');
     } else if (containment === 'disjoint') {
         lines.push('        // Disjoint volumes: outside is always ambient (-1); face orientation decides entry vs exit.');
-        lines.push('        if (ambient_dot(ray.direction, hit.ng, hit.p) < 0.0) {');
+        lines.push('        if (ambient_dot(ray_tangent_at(ray, hit.p), hit.ng, hit.p) < 0.0) {');
         lines.push('            hit.region_from = -1;                   // entering from ambient');
         lines.push('            hit.region_to   = hit.region_owner;');
         lines.push('        } else {');
@@ -2123,7 +2187,7 @@ function generateSceneIntersect(
         lines.push('        // Which side the ray is on, and where the probe lands, are GEOMETRIC facts: both use');
         lines.push('        // the geometric normal ng, never an interpolated or perturbed shading normal.');
         lines.push('        int outside = scene_region_at(ambient_geodesic(hit.p, hit.ng, EPS_INTERFACE));');
-        lines.push('        if (ambient_dot(ray.direction, hit.ng, hit.p) < 0.0) {');
+        lines.push('        if (ambient_dot(ray_tangent_at(ray, hit.p), hit.ng, hit.p) < 0.0) {');
         lines.push('            hit.region_from = outside;              // entering the owner');
         lines.push('            hit.region_to   = hit.region_owner;');
         lines.push('        } else {');

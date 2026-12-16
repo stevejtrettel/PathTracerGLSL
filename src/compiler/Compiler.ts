@@ -1,11 +1,13 @@
 // compiler/Compiler.ts
 
 import type { ICompiler, SceneDescription, RenderStrategy, CompiledRenderer, CompiledScene } from './types.js';
+import { migrateFieldCenters } from './legacyCenters.js';
 import { analyze } from './analyze/Analyzer.js';
 import { validate } from './analyze/Validator.js';
 import { planRenderers } from './plan/Planner.js';
 import { generate } from './generate/Generator.js';
 import { sceneDataPlanOf } from './sceneData.js';
+import { externalTextureIds } from './resources.js';
 import { DiagnosticBag } from '../errors/core/DiagnosticBag.js';
 import { validateCompiledRenderer } from '../errors/compiler/validation.js';
 
@@ -24,8 +26,9 @@ export class Compiler implements ICompiler {
      * against that layout.
      */
     compileScene(scene: SceneDescription, strategies: RenderStrategy[]): CompiledScene {
-        const features = analyze(scene);
         const warnings = new Set<string>();
+        scene = migrateFieldCenters(scene, warnings);
+        const features = analyze(scene);
         const keepWarnings = (bag: DiagnosticBag) => { for (const d of bag.getWarnings()) warnings.add(d.message); };
 
         if (strategies.length === 0) {
@@ -68,6 +71,7 @@ export class Compiler implements ICompiler {
             return renderer;
         });
 
-        return { renderers, dataReads: reads, sceneData: sceneDataPlanOf(scene, placed), warnings: [...warnings] };
+        const sceneData = sceneDataPlanOf(scene, placed, externalTextureIds(renderers));
+        return { renderers, dataReads: reads, sceneData, warnings: [...warnings] };
     }
 }

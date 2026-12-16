@@ -4,6 +4,393 @@ What was built, fixed, and measured, newest first. This is the project's history
 code works now, read [CLAUDE.md](CLAUDE.md), the docs it points to, and the code itself. When
 you finish a batch of work, add a dated entry here — not to CLAUDE.md.
 
+## 2026-12-16 — One connection per point or spot light sample
+
+[Point and spot sources](src/components/lights/README.md#point-and-spot-sources)
+now work in E³, H³ and S³. The ambient space supplies the possible aims.
+The light samples one first arrival, with mass 1 in E³ and H³ or ½ in
+S³. The existing surface and volume estimators account for this mass in
+`LightSample.pdf`. Neither needs a second shadow ray. Later revolutions
+are excluded. Hard shadows in illustration mode use the shortest path
+and preserve the fourth coordinate of a spherical light position.
+
+The [Cornell rooms](demos/cornellComparison.ts) now include a point light
+over amber glass and a spotlight in fog. The [eight WebGL checks](tests/witnesses/README.md#point-and-spot-connections)
+passed with NEE and MIS. The mixed lamp test measured (0.9983, 0.9947, 0)
+against (1, 1, 0). With a filter on the long arc, the fog test measured
+(0.3583, 0.2683, 0.2233) against (0.3569, 0.2677, 0.2231).
+
+All 6,424 tests, type checking and the production build passed. All 392
+existing synchronous scenes compiled identically. The comparison added
+nine scenes and skipped the seven asynchronous ones.
+
+## 2026-12-15 — Two-point aiming in E³, H³ and S³
+
+The [ambient contract](src/components/ambient/README.md#aiming-between-two-points)
+now returns an `Aim` containing an initial direction, travel length and
+area per steradian. S³ can derive the other first arrival from the
+short arc. At a singular connection the direction and spreading are zero.
+The existing E³ and H³ point lights and E³ spot lights consume the result
+locally. Light selection, visibility and the path state are unchanged.
+S³ point and spot lights still need a policy for scoring multiple arrivals.
+
+The [GPU measurements](tests/witnesses/README.md#two-point-aiming)
+verified forward and reverse directions, endpoints, lengths, spreading
+and singular cases. The two S³ lengths were 1.8947 and 4.3885, both with
+J = 0.8987. All 21 distinct selected WebGL checks and 6,311 tests passed,
+including 1,626 shader compilation checks. TypeScript and the build passed.
+Of 389 existing synchronous scenes, 296 compiled identically. Every changed
+shader used a point or spot sampler. Seven async scenes were outside the digest.
+
+## 2026-12-15 — Fog and soft beams in H³, E³ and S³
+
+Open the shared Cornell box with a [disk in fog](http://localhost:3000/compare.html?scene=fog)
+or a [soft beam in fog](http://localhost:3000/compare.html?scene=beam).
+The [room](demos/cornellComparison.ts) keeps the same camera, mirror,
+absorbing glass and air. The beam has radius 0.095 and half-angle 0.29 radians.
+
+* H³ and S³ now support null boundaries and homogeneous interior scattering
+  and emission. The [shadow walk](docs/trace-loop-contract.md#finite-light-paths)
+  resumes toward the original target. S³ selects the remaining arc at each
+  crossing. Paths without null boundaries carry no extra target.
+* Disk lights and soft beams share one [aperture sampler](src/components/lights/aperture/aperture.ts)
+  per space. A soft beam gates radiance by the normal at the emitting
+  point. Its density stays geometric. A plain disk drops the cone calculation.
+* S³ uses the unit quaternion scale for analytic hit offsets. A measurement
+  at the pole exposed a secondary ray hitting the receiver again. Unnamed
+  layout groups also revealed a reserved double underscore in generated
+  shape identifiers. The compiler now trims separators before adding prefixes.
+* The [new WebGL fixtures](tests/witnesses/README.md#media-and-soft-beams)
+  check crossing budgets, single scattering, volume emission and the
+  beam cutoff against independent predictions. The predicted S³ beam
+  response was 0.1961. Across both arcs and all three estimators the
+  measurements ranged from 0.1958 to 0.1968.
+
+All 127 selected WebGL checks passed across 40 scenes. In the translated
+single-scatter test, the measured red channel with MIS was 0.0616 in H³,
+0.0689 in E³ and 0.0769 in S³. Independent integration gave 0.0613,
+0.0686 and 0.0769 respectively.
+
+All 6,279 tests passed, including 1,619 shader compilation checks.
+TypeScript and the production build passed. The compiler digest found
+312 of 370 existing synchronous scenes
+unchanged. All changed shaders used S³ or disk apertures. The suite
+gained 13 witness scenes and six demos. The digest skips seven async scenes.
+
+## 2026-12-15 — Absorbing glass in H³, E³ and S³
+
+The [amber Cornell box](demos/cornellComparison.ts) adds a uniform
+`medium.sigma_a` to the glass in the disk-lit room. Open
+[`compare.html?scene=tinted`](http://localhost:3000/compare.html?scene=tinted)
+to compare all three geometries with the same camera, lamp and materials.
+The compiler accepts spatially uniform absorption inside curved dielectrics.
+The path tracer uses the existing region transitions and intrinsic lengths.
+
+The [numerical tests](tests/witnesses/README.md#absorption-in-three-geometries)
+exposed two errors. The shadow backoff shortened the distance used for
+absorption. It now limits the blocker search alone. On SwiftShader, a
+negative zero in the S³ chord angle could skip the exit from the centre
+of a ball. The spherical angle helper handles the coordinate axes exactly.
+The [audit](docs/claude-geometry-light-audit.md#absorption-checks) records
+the measurements and the [contract](docs/trace-loop-contract.md#absorbing-glass)
+describes how absorption interacts with reflection and refraction.
+
+All 34 absorption checks and 28 selected WebGL regression checks passed,
+along with TypeScript, the production build and 5,969 Vitest tests.
+Of 356 existing synchronous scenes, 267 compiled identically. The other
+89 changed only shader text and source maps. Seven async scenes were
+outside that comparison.
+
+## 2026-12-15 — Shared geodesic segments and light geometry
+
+Direct lighting now uses one [finite path contract](docs/trace-loop-contract.md#finite-light-paths)
+in all three spaces. The ambient implementations aim the ray and supply
+its length. Only the null-crossing implementation keeps a fixed endpoint.
+The compiler inlines straight-line constructors for opaque visibility.
+Sphere and disk geometry own their surface integrals and apparent
+geometry. E³ and H³ share a point sampler. Each area light keeps its
+choice of distribution and its MIS density.
+
+The [audit](docs/claude-geometry-light-audit.md#verification-after-the-segment-refactor)
+records a light-tree rounding issue caught and fixed during the move.
+The 356 synchronous scene comparisons changed only shader text and source
+maps. TypeScript, the production build, 5,764 Vitest tests and 92 selected
+WebGL checks passed. Tinted glass in curved spaces has generator tests
+only. Public scene support is unchanged.
+
+## 2026-12-15 — Geometry contract at medium events
+
+The [transport audit](docs/claude-geometry-light-audit.md#where-the-geometry-lives)
+traces the disk sampler and records the open shadow interface question.
+Scattering events and null crossings now query the incoming tangent at the
+event point. A compiler test substitutes a position-dependent tangent to
+catch accidental use of the initial direction. The compiler still rejects
+curved media. No light or shape interfaces changed.
+
+All 356 synchronous scene digests matched. TypeScript, 5,751 Vitest tests
+and 33 selected WebGL checks passed.
+
+## 2026-12-15 — Spherical disk lights
+
+Added [one-sided S³ disk lights](src/components/ambient/README.md#spherical-disk-lights)
+and the third panel of the [shared Cornell scene](compare.html?scene=disk).
+The sampler selects directions in an enclosing cone or the full sky and
+checks the first crossing with the same routine as intersection. The
+existing oriented shadow segment handles travel beyond π. A blocker at the
+antipode exposed a spurious near-zero hit on a scattering lamp. The query
+now accounts for floating-point residuals on the supporting plane.
+
+All 27 new disk checks and 18 selected regression checks passed in WebGL,
+along with typechecking, 5,746 Vitest tests and the production build.
+The digest matched 345 of 346 pre-existing synchronous scenes. Only
+`solids-s3` changed, through the shared spherical disk intersection.
+
+## 2026-12-15 — Hyperbolic disk lights
+
+Added [one-sided H³ disk lighting](src/components/ambient/README.md#hyperbolic-disk-lights)
+for explicit lamps and constant-placement emissive disks. The sampler and
+MIS density share the intrinsic area conversion. The planner carries a
+placed normal at its own centre. Sphere and disk selection power now use
+the ambient transverse scale. Added a [Cornell comparison](compare.html?scene=disk)
+for E³ and H³ and six numerical fixtures.
+
+All 18 new WebGL checks and 15 selected regression checks passed, along
+with typechecking, 5,595 Vitest tests and the production build. The compiler
+digest matched 337 of 338 pre-existing synchronous scenes. In `solids-h3`,
+extracting the disk plane equation into a shared function added 74 source
+characters per fragment shader. Substituting the original expression back
+restored both shader hashes.
+
+## 2026-12-15 — Geometry and light transport audit
+
+Reviewed [light sampling and visibility](docs/claude-geometry-light-audit.md)
+in all three spaces. Documented the MIS tangent-frame issue for future
+curved area samplers and a proposed H³ disk test. Validated 13 generated
+fragment shaders, 21 compiler tests and 33 WebGL checks across 12 scenes.
+No renderer or interface changes.
+
+## 2026-12-15 — Shared surface coordinates and material gallery
+
+[Surface formulas](docs/claude-surface-coordinates.md) now read local
+intrinsic `p`, world log `worldP` and shape `uv`. Added charts for the
+remaining thirteen shared primitives. Preserved rigid frames for direct
+shader readers, separated chart demand from sampled lamp geometry and
+diagnosed missing mesh UVs. Added the tiled Cornell and material comparisons
+and a [separate image and normal map proposal](docs/claude-image-textures.md).
+Verified with 75 linear WebGL checks, 11 filtered witness checks, the full
+Vitest suite and a production build. The compiler digest matched 303 of
+332 prior synchronous scenes. Six new comparison scenes were added.
+
+## 2026-12-15 — Material and texture audit
+
+[Reviewed shared materials and texture coordinates](docs/claude-material-texture-audit.md)
+in E³, H³ and S³. Reproduced lost static rotations in UV-only illustration
+shaders and a geometry-dependent light sampling restriction. Documented
+shader checks and WebGL probes. Runtime behavior is unchanged.
+
+## 2026-12-15 — Scene geometry at construction time
+
+[SceneGeometry](docs/impl-plan-geometric-constructions.md#building-a-scene-today)
+binds point construction, rigid frame placement and group flattening to the
+same space. Both geometric demos use it. The triangle now transports
+normals to exact segment endpoints, fixing the S³ failure when editing leg
+lengths. All 332 synchronous compiled scene digests stayed identical.
+
+## 2026-12-15 — Geometric authoring review
+
+The [review of both construction examples](docs/impl-plan-geometric-constructions.md#authoring-review-after-both-experiments--2026-12-15)
+records the S³ endpoint rounding issue, a tested correction and the
+distinction between placing a point and orienting a group. Review only.
+
+## 2026-12-15 — Intrinsic placement for the seven-triangle patch
+
+[Seven triangles at a vertex](lab.html?scene=h3-seven) places neighbours
+in local frames during scene construction. The original Lorentz calculation
+now lives in a regression test covering all 29 beads. The new
+`framePosition` helper accepts and returns ordinary scene coordinates.
+
+## 2026-12-15 — Shared geodesic right triangle
+
+[Compare the triangles](compare.html?scene=triangle) in H³, E³ and S³.
+One scene constructs three rods and their frames on the CPU. The gold
+edge label gives the intrinsic distance between its endpoints. A small
+coral marker shows which side of the rod faces outwards.
+
+## 2026-12-15 — CPU geodesic constructions
+
+Implemented distance, exponential and logarithmic maps, arc-length sampling,
+parallel transport and oriented frames for E³, H³ and S³. The shared CPU
+Lorentz boost now handles cancellation during long inward steps. Added
+[mathematical tests](tests/components/geodesic.test.ts) and the
+[internal contract](src/components/ambient/README.md#cpu-geometry-for-constructing-still-scenes).
+No scene schema or shader changes.
+
+## 2026-12-15 — Still scene construction proposal
+
+Added a [design review plan](docs/impl-plan-geometric-constructions.md) for building a geodesic triangle with constant placements in three spaces. Documentation only.
+
+## 2026-12-15 — Intrinsic composition and live placement
+
+Constant groups compose using the selected space in `flattenGroups`.
+Primitives and thin meshes accept live pose and size parameters in H³ and S³.
+The [gallery](compare.html?scene=meshes) updates uniforms without rebuilding
+its mesh for pose or size changes. **Mesh scale now multiplies intrinsic
+bounding radius** in every space. Previous curved mesh recipes specified
+chart size. See the [conversion](docs/impl-plan-intrinsic-placement.md).
+
+## 2026-12-15 — Static placement for shared primitives
+
+All 15 shared shapes and thin planes accept static transforms in E³, H³ and S³.
+Nine marched-only shapes now use canonical fields with a compatibility
+conversion for old centres. Both [comparison scenes](demos/intrinsicShapes.ts)
+use the new authoring convention. [Tilted slab witnesses](tests/witnesses/scenes/primitivePose.ts)
+measure the hit distance and normal after scale, rotation and translation.
+
+## 2026-12-15 — Intrinsic mesh placement
+
+The [mesh gallery](compare.html?scene=meshes) supports static translation
+and rotation independent of chart size. The planner computes the frame at
+the anchor by radial parallel transport, correcting the roll on displaced
+S³ meshes. Nearest and shadow queries use the same frame. Isolated H³
+meshes now handle the far clip without overflowing tanh. The two
+[GPU witnesses](tests/witnesses/scenes/meshPose.ts) check distance,
+incidence and transported normals on a tilted triangle. See the
+[placement plan](docs/impl-plan-intrinsic-placement.md).
+
+## 2026-12-15 — Shared mesh gallery
+
+[Compare one mesh in three spaces](compare.html?scene=meshes) with linked
+orbit, camera distance, field of view and chart radius. Load a local OBJ or
+choose the teapot, cactus or Stanford Bunny. The [scene](demos/meshGallery.ts)
+shares a fitted mesh and uses the existing renderers. The bunny is a conversion
+of `bun_zipper_res2.ply` from the [Stanford Computer Graphics Laboratory](https://graphics.stanford.edu/data/3Dscanrep/).
+Stanford permits free redistribution and requires permission for commercial use.
+
+## 2026-12-15 — Intrinsic primitives and mesh insertion
+
+Added [15 shared primitives](src/components/ambient/README.md#shared-primitives),
+static projective triangle meshes and two scenes to the three-space comparison.
+Curved mesh queries reuse the local triangle traversal and return arc lengths.
+The new fields generate normals by sampling along tangent-frame geodesics.
+
+## 2026-12-15 — Shared Cornell box
+
+[Compare three live views](compare.html) of [one room](demos/cornellComparison.ts).
+The geometry selector changes only the ambient space and labels. Camera controls,
+sample counts and renderer selection are synchronized. Floor clearance varies
+with curvature. The S³ camera now transports its reference up axis radially
+from the pole on the CPU to avoid a roll when the eye moves down the z axis.
+
+## 2026-12-15 — Oriented shadow segments and spherical area lights
+
+The [S³ room](demos/sphericalScene.ts) now supports MIS (4) and NEE (5)
+alongside BSDF sampling (1). The [sphere light](src/components/lights/sphere/spherical.glsl)
+samples both caps in solid angle and shares the primitive's oriented roots.
+A [shadow segment](src/components/ambient/spherical/segment.glsl) keeps the
+selected arc after the normal offset. E³ and H³ retain their endpoint queries.
+The six [lamp tests](tests/witnesses/scenes/spherical.ts) compare all three
+estimators on short, long, blocked, full-sky, antipodal rim and self-emission cases.
+
+Scene positions use exponential coordinates across E³, H³ and S³. Static
+points convert on the CPU during planning. The camera converts on pose updates.
+The H³ fixtures now use those coordinates, with explicit conversions for
+hyperboloid constructions. See [scene coordinates](src/components/ambient/README.md#scene-coordinates).
+
+## 2026-12-15 — Spherical geometry
+
+The [S³ scenes](demos/sphericalScene.ts) show the same lights on both arcs of
+a great circle and a room enclosed by great 2-spheres. The compiler lifts
+three authoring coordinates to a unit quaternion at plan time or on camera
+updates. Tangents remain three-dimensional. The [ambient contract](src/components/ambient/README.md)
+distinguishes following a ray through the antipode from aiming along a short arc.
+Sphere intersections support exact roots and bounded marches. Spherical
+path tracing uses emissive hits and BSDF sampling. Direct lighting is deferred.
+
+The [numerical scenes](tests/witnesses/scenes/spherical.ts) verify short and long
+arcs, an equatorial camera, octant holonomy, antipodal incidence and glass.
+All ten WebGL checks and 4,776 automated tests passed.
+
+## 2026-12-15 — Ambient geometry audit
+
+All shadow segments call `ambient_distance`. The compiler folds this to
+`length(target - origin)` for Euclidean path tracing. The sphere lamp and the
+primitive share the H³ chord calculation. Analytic emissive spheres use the same
+sampler lookup as explicit lights, including the usual material opt-out.
+The H³ plane root now uses the transverse component of the boosted Lorentz
+normal, retaining finite roots when tanh(t) rounds to one.
+
+The [geometry guide](src/components/ambient/README.md) maps the current
+contracts and records the point representation and endpoint assumptions
+to revisit for S³. The new `h3-far` GPU checks cover a plane hit and
+illumination by an emissive sphere at distance ten. All twelve H³ checks
+passed. The three Cornell estimators agreed within 0.15% in each channel's
+mean at 96×96 and 128 spp. Compared with the pre-audit digest, every
+Euclidean path-tracing shader was byte-identical. Four illustration programs
+across `illustration-rays` and `hopf-ink` changed the spelling of distance.
+Seven external datasets were outside this comparison.
+
+## 2026-12-15 — Hyperbolic Cornell box
+
+Added [a room in H³](demos/hyperbolicCornellScene.ts) with analytic geodesic
+planes, a spherical lamp, silver and glass. Point and sphere light descriptors
+supply intrinsic samplers for NEE and MIS. Opaque visibility uses geodesic
+length. The compiler computes Euclidean intersection shortcuts once per object
+and shares those decisions across closest-hit, shadow and shading code.
+Two calibrated GPU scenes check the lighting against known Lambertian values.
+
+## 2026-12-15 — Intrinsic hyperbolic spheres
+
+The [H³ demo](demos/hyperbolicScene.ts) puts 29 equal spheres on two rings
+of the {3,7} tessellation. The same pinhole view supports ink with finite
+visibility and reflection probes, path tracing under an emissive sphere
+and a constant sky, and a normal plot. The [ambient geometry guide](src/components/ambient/README.md)
+gives the chart, equations, a minimal example and the limits of this first implementation.
+
+The compiler selects intrinsic sphere mathematics for exact and marched
+intersections. Camera aiming, signed distances, ray tangents, normal orientation,
+glass and spawned directions now agree on the tangent space where they act.
+Euclidean and hyperbolic directions share orthonormal frame construction.
+Standalone illustration functions can declare locals with the core geometry types.
+The validator rejects unsupported geometry, transforms, light sampling and media.
+
+The [numerical witnesses](tests/witnesses/scenes/hyperbolic.ts) check distance,
+holonomy, a unit sky and two glass paths. SwiftShader exposed sampled directions
+with length errors up to 0.00019. Renormalizing escaped H³ directions removed
+false self-intersections. Against Thurston WebGPU's double-precision H³ code
+at `62cf619`, 512 GPU transport comparisons had component errors below 2.1×10⁻⁷.
+All 4,096 sphere queries agreed on hit or miss, with maximum distance error
+below 2.6×10⁻⁵ over 2,210 hits.
+
+Type checking, production build, 4,655 tests, 16 selected numerical checks and
+1,116 WebGL2 program links passed. All 549 existing synchronous renderers kept
+byte-identical shaders. Source maps now credit `ambient/orthonormal.glsl` for
+shared frame code. Seven external instance datasets were outside the comparison.
+
+## 2026-12-15 — Component composition
+
+`oneShot` accepts local GLSL sources for primary and reflected shading. Press **5**
+in [the Hopf scene](demos/illustrationScene.ts) to try [duotone](demos/duotone.glsl).
+Feature declarations must agree before the compiler can share a GLSL name.
+
+Custom SDF types now follow scene use order after built-ins. A second registration
+cannot silently change an earlier field's bound. Reuse the original callbacks or
+use [module disposal](src/components/geometry/README.md#defining-a-field-in-a-scene-module)
+for hot reload. The [composition review](docs/compiler-review.md#component-composition)
+records the import-order regression and GPU comparisons.
+
+## 2026-12-14 — Resource reachability
+
+The compiler links managed uniforms and samplers through the lowered GLSL and keeps
+the parameter dependencies of surviving CPU calculations. `DataReads.meshLights`
+records whether any renderer needs the mesh emitter sampling data. The app packs
+only the requested normal and UV channels, builds sky sampling tables from the linked
+inputs and releases unused scene textures after a successful switch.
+
+The [compiler review](docs/compiler-review.md#resource-reachability) records the
+before-and-after measurements. Across 548 renderers, 36 declarations disappeared
+with all other shader lines unchanged. The spectral context-loss witness now checks
+both the curves-only path and the full RGB lift.
+
 ## 2026-12-11 — Photorealistic Showcase batch 4 + spatial GLSL roughness fix (`demos/showcase/`)
 
 Added five new showcase studies exercising exact conformal Hopf SDFs, Light-BVH instanced

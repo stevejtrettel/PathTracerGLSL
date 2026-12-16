@@ -313,6 +313,7 @@ function sectionForOrigin(origin: string, item: TopLevel): string | null {
         || origin.includes('medium-transmittance')
         || origin === 'generated:ior-at'
     ) return 'Media';
+    if (origin.includes('shading/') || origin.endsWith('-probe') || origin.includes('/oneShot/') || origin === 'generated:one-shot') return 'Illustration';
     if (
         origin.includes('transport/shadow/')
         || origin.startsWith('generated:shadow-')
@@ -343,7 +344,8 @@ export function printBlocks(program: GlslProgram, doc?: ShaderDocContext): Shade
 
     for (const item of program.items) {
         const rawText = printTopLevel(item);
-        const sec = sectionForOrigin(item.origin, item);
+        const section = sectionForOrigin(item.origin, item);
+        const sec = doc?.shading && section === 'RNG & Math' ? 'Math' : section;
         const note = commentForTopLevel(item, seenFamilies, doc);
         const text = note ? `${note}\n${rawText}` : rawText;
 

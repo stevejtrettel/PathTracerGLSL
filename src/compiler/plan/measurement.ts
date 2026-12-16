@@ -22,6 +22,7 @@ export function resolveMeasurement(scene: SceneDescription, strategy: RenderStra
         // domain); non-registry types are Validator-rejected upstream.
         ambient: scene.ambientSpace?.type ?? 'euclidean',
         response: m.response ?? 'radiance',
+        ...(m.illustration ? { illustration: m.illustration } : {}),
         maxBounces: m.maxBounces,
         maxNullCrossings: m.maxNullCrossings ?? DEFAULT_MAX_NULL_CROSSINGS,
         scattering: m.scattering ?? 'full',

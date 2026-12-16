@@ -29,11 +29,15 @@ export class TextureRegistry {
 
     /** Register a texture under a stable name, deleting any texture it replaces. */
     register(name: string, texture: WebGLTexture): void {
-        const oldTexture = this.textures.get(name);
-        if (oldTexture) {
-            this.gl.deleteTexture(oldTexture);
-        }
+        this.unregister(name);
         this.textures.set(name, texture);
+    }
+
+    unregister(name: string): void {
+        const texture = this.textures.get(name);
+        if (!texture) return;
+        this.gl.deleteTexture(texture);
+        this.textures.delete(name);
     }
 
     /** Look up a texture by name (undefined if not registered). */

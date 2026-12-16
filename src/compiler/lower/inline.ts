@@ -2,7 +2,7 @@
 // Trivial wrapper inlining, builder collapse, fused shadow-ray length,
 // thin transport-seam inlining, and call-graph tree-shaking from main().
 
-import type { Expr, FnDefNode, GlslProgram, Stmt } from './ast.js';
+import type { CallExpr, Expr, FnDefNode, GlslProgram, Stmt } from './ast.js';
 import {
     blockHasVarDecl,
     boolLiteral,
@@ -12,7 +12,7 @@ import {
     collectCallsInStmt,
     collectIdentsInTopLevel,
     computePureFunctions,
-    exprEquals,
+    sameSyntax,
     isPureExpr,
     isSimpleAtom,
     negateCond,
@@ -26,6 +26,14 @@ const INLINEABLE_WRAPPERS = new Set([
     'ambient_geodesic',
     'ambient_parallel_transport',
     'ambient_direction_to',
+    'ambient_distance',
+    'ambient_spread_vector',
+    'ambient_transverse_scale',
+    'ambient_distance_from_spread',
+    'ambient_spawn_direction',
+    'ambient_ray_tangent',
+    'ray_tangent_at',
+    'ray_from_offset',
     'spectrum_exp',
     'make_ray',
     'spawn_eps_fp',
@@ -56,6 +64,8 @@ const INLINEABLE_WRAPPERS = new Set([
     'environment_radiance',
     'color_to_pixel',
     'sphere_normal',
+    'disk_area_from_chart_radius',
+    'disk_incidence_cosine',
     'path_state_init',
     'medium_sample',
     'medium_survival',
@@ -403,147 +413,144 @@ function substStmt(s: Stmt, subs: Map<string, Expr>): Stmt {
 }
 
 
+// Keep the component's exact cutoff. Only expressions independent of
+// the shadow helper's local scope can move into the caller.
+function isBackoff(e: Expr): boolean {
+    if (e.kind === 'paren') return isBackoff(e.expr);
+    if (e.kind === 'binary' && ['+', '-', '*', '/'].includes(e.op)) return isBackoff(e.left) && isBackoff(e.right);
+    return (e.kind === 'ident' && e.name === 'SHADOW_BACKOFF') || (e.kind === 'literal' && e.litKind === 'float');
+}
+
+function ident(name: string): Expr { return { kind: 'ident', name }; }
+
+function matchShadow(fn: FnDefNode) {
+    if (fn.params.length !== 1 || fn.params[0].qualifiers.length || fn.params[0].arraySize) return;
+    const segment = fn.params[0].name;
+    if (!segment || fn.params[0].type !== 'GeodesicSegment') return;
+    const ray: Expr = { kind: 'member', object: ident(segment), property: 'ray' };
+    const length: Expr = { kind: 'member', object: ident(segment), property: 'distance' };
+    const [decl, first, last] = fn.body;
+    if (decl?.kind !== 'var_stmt' || decl.type !== 'float' || decl.qualifiers.length
+        || decl.declarators.length !== 1) return;
+    const { name: dist, init } = decl.declarators[0];
+    if (init?.kind !== 'binary' || init.op !== '-' || !isBackoff(init.right) || !sameSyntax(init.left, length)) return;
+    const occlusion = (e: Expr): e is CallExpr => e.kind === 'call'
+        && (e.callee === 'scene_intersect_any' || e.callee === 'primitive_intersect_any')
+        && sameSyntax(e.args, [ray, ident(dist)]);
+
+    if (fn.body.length === 2 && first.kind === 'return' && first.value?.kind === 'ternary'
+        && occlusion(first.value.cond) && sameSyntax(first.value.then, ident('SPECTRUM_ZERO'))
+        && sameSyntax(first.value.else, ident('SPECTRUM_ONE'))) {
+        return { bound: init, blocked: first.value.cond };
+    }
+
+    if (fn.body.length === 3 && first.kind === 'if' && !first.else && occlusion(first.cond)
+        && sameSyntax(first.then, { kind: 'return', value: ident('SPECTRUM_ZERO') })
+        && last.kind === 'return' && last.value?.kind === 'call' && last.value.callee === 'medium_transmittance'
+        && last.value.args.every(a => a.kind === 'literal' || sameSyntax(a, ray) || sameSyntax(a, length))) {
+        return { bound: init, blocked: first.cond, attenuation: last.value };
+    }
+}
+
+// Converting a zero/one transmittance into an early return also consumes
+// the caller's black test. A custom threshold or a side effect must survive.
+function isStandardBlackTest(fn: FnDefNode): boolean {
+    if (fn.params.length !== 1 || !fn.params[0].name || fn.params[0].qualifiers.length) return false;
+    return sameSyntax(fn.body, [{
+        kind: 'return',
+        value: { kind: 'call', callee: 'all', args: [{
+            kind: 'call', callee: 'lessThanEqual', args: [ident(fn.params[0].name), ident('SPECTRUM_ZERO')],
+        }] },
+    }]);
+}
+
+// Inline a straight-line segment constructor and substitute its two
+// returned locals into the visibility test. All geometry comes from the
+// constructor, including the aim and the computation of arc length.
+function fuseShadowSegment(light: FnDefNode, shadow: FnDefNode, build: FnDefNode): boolean {
+    const match = matchShadow(shadow);
+    const ret = build.body.at(-1);
+    if (!match || build.returnType !== 'GeodesicSegment' || ret?.kind !== 'return'
+        || ret.value?.kind !== 'call' || ret.value.callee !== 'GeodesicSegment' || ret.value.args.length !== 2
+        || build.params.some(p => !p.name || p.qualifiers.length || p.arraySize)) return false;
+    const { body } = light;
+    const names = new Set<string>();
+    for (const p of light.params) if (p.name) names.add(p.name);
+    collectIdentsInTopLevel(light, names);
+    for (const stmt of body) {
+        if (stmt.kind === 'var_stmt') for (const d of stmt.declarators) names.add(d.name);
+    }
+    const prefix = build.body.slice(0, -1);
+    const locals = new Set<string>();
+    for (const st of prefix) {
+        if (st.kind === 'var_stmt') {
+            for (const d of st.declarators) {
+                if (names.has(d.name)) return false;
+                locals.add(d.name);
+            }
+        } else if (st.kind !== 'expr_stmt' || st.expr?.kind !== 'assign'
+            || st.expr.left.kind !== 'member' || st.expr.left.object.kind !== 'ident'
+            || !locals.has(st.expr.left.object.name)) return false;
+    }
+    const [ray, length] = ret.value.args;
+    if (ray.kind !== 'ident' || length.kind !== 'ident' || !locals.has(ray.name) || !locals.has(length.name)) return false;
+    const bound: Expr = { ...match.bound, left: length };
+    for (let i = 0; i + 2 < body.length; i++) {
+        const aim = body[i], vis = body[i + 1], check = body[i + 2];
+        if (aim.kind !== 'var_stmt' || aim.declarators.length !== 1 || aim.qualifiers.length) continue;
+        const entry = aim.declarators[0];
+        const call = entry.init;
+        if (call?.kind !== 'call' || call.callee !== build.name || call.args.length !== build.params.length
+            || !call.args.every(isSimpleAtom)) continue;
+        if (vis.kind !== 'var_stmt' || vis.declarators.length !== 1 || vis.qualifiers.length) continue;
+        const { name, init } = vis.declarators[0];
+        if (init?.kind !== 'call' || init.callee !== shadow.name || !sameSyntax(init.args, [ident(entry.name)])) continue;
+        if (check.kind !== 'if' || check.else || check.then.kind !== 'return' || check.then.value !== null
+            || !sameSyntax(check.cond, { kind: 'call', callee: 'spectrum_is_black', args: [ident(name)] })) continue;
+        const later = new Set<string>();
+        collectIdentsInTopLevel({ ...light, body: body.slice(i + 3) }, later);
+        if (later.has(entry.name)) return false;
+
+        const subs = new Map(build.params.map((p, j) => [p.name!, call.args[j]]));
+        const segment = prefix.map(st => substStmt(cloneStmt(st), subs));
+        const blocked: Stmt = { kind: 'if', cond: {
+            ...match.blocked, args: [ray, bound],
+        }, then: check.then };
+
+        if (match.attenuation) {
+            const args = match.attenuation.args.map(a => a.kind !== 'member' ? a : a.property === 'ray' ? ray : length);
+            segment.push(blocked, { ...vis, declarators: [{ name, init: { ...match.attenuation, args } }] });
+            body.splice(i, 2, ...segment);
+        } else {
+            // The unblocked branch has unit spectral visibility. Let typed
+            // identity folding decide which products can lose that factor.
+            const score = body[i + 3];
+            if (i + 4 !== body.length || score.kind !== 'expr_stmt' || score.expr?.kind !== 'assign'
+                || score.expr.op !== '+=' || score.expr.left.kind !== 'member' || score.expr.left.property !== 'radiance') continue;
+            const unit = new Map([[name, ident('SPECTRUM_ONE')]]);
+            body.splice(i, 4, ...segment, blocked, substStmt(score, unit));
+        }
+        return true;
+    }
+    return false;
+}
+
 export function inlineTransportSeams(program: GlslProgram): boolean {
     const fns = new Map<string, FnDefNode>();
+    const overloaded = new Set<string>();
     for (const item of program.items) {
-        if (item.kind === 'fn_def') fns.set(item.name, item);
+        if (item.kind !== 'fn_def') continue;
+        if (fns.has(item.name)) overloaded.add(item.name);
+        fns.set(item.name, item);
     }
-    let changed = false;
+    for (const name of overloaded) fns.delete(name);
+    const light = fns.get('light_sample_direct');
+    const shadow = fns.get('shadow_transmittance');
+    const black = fns.get('spectrum_is_black');
+    const build = fns.get('ambient_shadow_segment');
+    let changed = light && shadow && build && black && isStandardBlackTest(black) ? fuseShadowSegment(light, shadow, build) : false;
 
-    // 1. Fuse shadow-ray aim normalize() + length() in light_sample_direct when shadow_transmittance
-    //    is the opaque or uniform-ambient 2-param form (saves 1 sqrt + 1 inversesqrt per NEE ray).
-    const lsd = fns.get('light_sample_direct');
-    const stFn = fns.get('shadow_transmittance');
-    if (lsd && stFn && stFn.params.length === 2) {
-        const isOpaqueShadow = stFn.body.length === 2
-            && stFn.body[0].kind === 'var_stmt'
-            && stFn.body[1].kind === 'return'
-            && stFn.body[1].value?.kind === 'ternary'
-            && stFn.body[1].value.cond.kind === 'call'
-            && (stFn.body[1].value.cond.callee === 'scene_intersect_any' || stFn.body[1].value.cond.callee === 'primitive_intersect_any')
-            && stFn.body[1].value.then.kind === 'ident' && stFn.body[1].value.then.name === 'SPECTRUM_ZERO'
-            && stFn.body[1].value.else.kind === 'ident' && stFn.body[1].value.else.name === 'SPECTRUM_ONE';
-
-        const isAmbientShadow = stFn.body.length === 4
-            && stFn.body[0].kind === 'var_stmt'
-            && stFn.body[1].kind === 'if'
-            && stFn.body[2].kind === 'if'
-            && stFn.body[3].kind === 'return'
-            && stFn.body[3].value?.kind === 'call'
-            && stFn.body[3].value.callee === 'medium_transmittance';
-
-        if (isOpaqueShadow || isAmbientShadow) {
-            const anyCallee = isOpaqueShadow
-                ? ((stFn.body[1] as Stmt & { kind: 'return' }).value as Expr & { kind: 'ternary' }).cond as Expr & { kind: 'call' }
-                : ((stFn.body[2] as Stmt & { kind: 'if' }).cond as Expr & { kind: 'call' });
-            const anyName = anyCallee.callee;
-            const body = lsd.body;
-            for (let i = 0; i + 1 < body.length; i++) {
-                const sAim = body[i];
-                const sVis = body[i + 1];
-                // Match: shadow_ray.direction = normalize(light_p - shadow_ray.origin);
-                if (sAim.kind !== 'expr_stmt' || sAim.expr?.kind !== 'assign' || sAim.expr.op !== '='
-                    || sAim.expr.left.kind !== 'member' || sAim.expr.left.object.kind !== 'ident'
-                    || sAim.expr.left.property !== 'direction'
-                    || sAim.expr.right.kind !== 'call' || sAim.expr.right.callee !== 'normalize'
-                    || sAim.expr.right.args.length !== 1 || sAim.expr.right.args[0].kind !== 'binary'
-                    || sAim.expr.right.args[0].op !== '-') continue;
-                const rayVar = sAim.expr.left.object.name;
-                const lightP = sAim.expr.right.args[0].left;
-                const rayOrigin = sAim.expr.right.args[0].right;
-                if (rayOrigin.kind !== 'member' || rayOrigin.object.kind !== 'ident'
-                    || rayOrigin.object.name !== rayVar || rayOrigin.property !== 'origin') continue;
-                // Match: Spectrum vis = shadow_transmittance(shadow_ray, light_p);
-                if (sVis.kind !== 'var_stmt' || sVis.declarators.length !== 1) continue;
-                const visDecl = sVis.declarators[0];
-                if (!visDecl.init || visDecl.init.kind !== 'call' || visDecl.init.callee !== 'shadow_transmittance'
-                    || visDecl.init.args.length !== 2) continue;
-                if (visDecl.init.args[0].kind !== 'ident' || visDecl.init.args[0].name !== rayVar) continue;
-                if (!exprEquals(visDecl.init.args[1], lightP)) continue;
-
-                const sdStmt: Stmt = {
-                    kind: 'var_stmt', qualifiers: [], type: 'vec3',
-                    declarators: [{ name: 'sd', init: cloneExpr(sAim.expr.right.args[0]) }],
-                };
-                const sdistStmt: Stmt = {
-                    kind: 'var_stmt', qualifiers: [], type: 'float',
-                    declarators: [{ name: 'sdist', init: { kind: 'call', callee: 'length', args: [{ kind: 'ident', name: 'sd' }] } }],
-                };
-                const dirStmt: Stmt = {
-                    kind: 'expr_stmt',
-                    expr: {
-                        kind: 'assign', op: '=',
-                        left: { kind: 'member', object: { kind: 'ident', name: rayVar }, property: 'direction' },
-                        right: { kind: 'binary', op: '/', left: { kind: 'ident', name: 'sd' }, right: { kind: 'ident', name: 'sdist' } },
-                    },
-                };
-                const maxDistExpr: Expr = {
-                    kind: 'binary', op: '-',
-                    left: { kind: 'ident', name: 'sdist' },
-                    right: { kind: 'ident', name: 'SHADOW_BACKOFF' },
-                };
-
-                if (isOpaqueShadow) {
-                    // Check if next statement is `if (spectrum_is_black(vis)) return;` and remaining uses of `vis` are `* vis`.
-                    const sChk = body[i + 2];
-                    if (sChk?.kind === 'if' && sChk.else === undefined && sChk.then.kind === 'return'
-                        && sChk.cond.kind === 'call' && sChk.cond.callee === 'spectrum_is_black'
-                        && sChk.cond.args.length === 1 && sChk.cond.args[0].kind === 'ident'
-                        && sChk.cond.args[0].name === visDecl.name) {
-                        const occStmt: Stmt = {
-                            kind: 'if',
-                            cond: { kind: 'call', callee: anyName, args: [{ kind: 'ident', name: rayVar }, maxDistExpr] },
-                            then: { kind: 'return', value: null },
-                        };
-                        body.splice(i, 3, sdStmt, sdistStmt, dirStmt, occStmt);
-                        // Replace `* vis` with `* 1.0` in remaining statements so foldConstants cleans it up.
-                        const subs = new Map<string, Expr>([[visDecl.name, { kind: 'literal', litKind: 'float', raw: '1.0' }]]);
-                        for (let k = i + 4; k < body.length; k++) body[k] = substStmt(body[k], subs);
-                        changed = true;
-                        break;
-                    }
-                } else if (isAmbientShadow) {
-                    const medCall = cloneExpr((stFn.body[3] as Stmt & { kind: 'return' }).value!) as Expr & { kind: 'call' };
-                    // Replace shadow_ray & dist params in medium_transmittance call.
-                    const medSubs = new Map<string, Expr>([
-                        [stFn.params[0].name!, { kind: 'ident', name: rayVar }],
-                        [(stFn.body[0] as Stmt & { kind: 'var_stmt' }).declarators[0].name, { kind: 'ident', name: 'mdist' }],
-                    ]);
-                    const mdistStmt: Stmt = {
-                        kind: 'var_stmt', qualifiers: [], type: 'float',
-                        declarators: [{ name: 'mdist', init: maxDistExpr }],
-                    };
-                    const visInitStmt: Stmt = {
-                        kind: 'var_stmt', qualifiers: [], type: 'Spectrum',
-                        declarators: [{ name: visDecl.name, init: { kind: 'ident', name: 'SPECTRUM_ONE' } }],
-                    };
-                    const ambIfStmt: Stmt = {
-                        kind: 'if',
-                        cond: { kind: 'binary', op: '>', left: { kind: 'ident', name: 'mdist' }, right: { kind: 'literal', litKind: 'float', raw: '0.0' } },
-                        then: {
-                            kind: 'block',
-                            stmts: [
-                                {
-                                    kind: 'if',
-                                    cond: { kind: 'call', callee: anyName, args: [{ kind: 'ident', name: rayVar }, { kind: 'ident', name: 'mdist' }] },
-                                    then: { kind: 'return', value: null },
-                                },
-                                {
-                                    kind: 'expr_stmt',
-                                    expr: { kind: 'assign', op: '=', left: { kind: 'ident', name: visDecl.name }, right: substExpr(medCall, medSubs) },
-                                },
-                            ],
-                        },
-                    };
-                    body.splice(i, 2, sdStmt, sdistStmt, dirStmt, mdistStmt, visInitStmt, ambIfStmt);
-                    changed = true;
-                    break;
-                }
-            }
-        }
-    }
-
-    // 2. Inline thin transport-walk seam helpers (kernel_record, kernel_score_miss,
+    // Inline thin transport-walk seam helpers (kernel_record, kernel_score_miss,
     //    path_state_init, kernel_score_emitter_hit, kernel_sample_continuation).
     const simpleVoidInline = new Set(['kernel_record', 'kernel_score_miss']);
     const inlineVoidCalls = (stmts: Stmt[]): Stmt[] => {
@@ -686,7 +693,9 @@ export function inlineTransportSeams(program: GlslProgram): boolean {
 // Pass 3: Call-Graph Reachability Tree-Shaking + Minimal Forward Declarations
 // ============================================================================
 
-export function treeShake(program: GlslProgram): boolean {
+/** Only uniforms whose bindings the caller can remove participate in pruning.
+ * Keep the rest of the shader interface, including framebuffer inputs, as roots. */
+export function treeShake(program: GlslProgram, managedUniforms?: ReadonlySet<string>): boolean {
     const items = program.items;
     const bySymbol = new Map<string, number[]>();
     const addSym = (name: string, idx: number) => {
@@ -711,8 +720,10 @@ export function treeShake(program: GlslProgram): boolean {
         } else if (it.kind === 'struct') {
             addSym(it.name, i);
         } else if (it.kind === 'var') {
+            const pinnedUniform = it.qualifiers.includes('uniform')
+                && it.declarators.some(d => !managedUniforms?.has(d.name));
             const isInterface = it.layout !== undefined
-                || it.qualifiers.includes('uniform')
+                || pinnedUniform
                 || it.qualifiers.includes('in')
                 || it.qualifiers.includes('out');
             if (isInterface) mark(i);

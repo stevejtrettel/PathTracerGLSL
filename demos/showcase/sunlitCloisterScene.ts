@@ -7,7 +7,9 @@
 // bronze-and-stone basin while cool sky bounces softly into the vaulted shadows.
 
 import type { SceneDescription, RenderStrategy, BlackbodyValue } from '../../src/compiler/types.js';
-import { defineSDF } from '../../src/components/geometry/custom.js';
+import { sdfModule } from '../../src/components/geometry/custom.js';
+
+const defineSDF = sdfModule(import.meta.hot);
 
 const blackbody = (kelvin: number, scale: number): BlackbodyValue => ({ blackbody: { kelvin, scale } });
 
@@ -261,14 +263,14 @@ const LIMESTONE_ALBEDO_GLSL = `mix(
     vec3(0.30, 0.27, 0.23),
     clamp(
         0.50
-        + 0.19 * sin(dot(p.zy, vec2(1.43, 0.91)) + 0.8 * sin(dot(p.xy, vec2(-1.17, 1.63))))
-        + 0.13 * sin(dot(p.xz, vec2(-3.1, 2.7)) + 0.7 * cos(dot(p.yz, vec2(3.9, -2.8))))
-        + 0.08 * sin(dot(p.zy, vec2(9.4, -7.3)))
-        - 0.10 * smoothstep(2.2, 4.3, p.y)
-        + 0.06 * (fract(sin(dot(floor(vec2(p.z * 1.4 + 0.5 * floor(p.y * 2.6), p.y * 2.6)), vec2(127.1, 311.7))) * 43758.5453) - 0.5),
+        + 0.19 * sin(dot(worldP.zy, vec2(1.43, 0.91)) + 0.8 * sin(dot(worldP.xy, vec2(-1.17, 1.63))))
+        + 0.13 * sin(dot(worldP.xz, vec2(-3.1, 2.7)) + 0.7 * cos(dot(worldP.yz, vec2(3.9, -2.8))))
+        + 0.08 * sin(dot(worldP.zy, vec2(9.4, -7.3)))
+        - 0.10 * smoothstep(2.2, 4.3, worldP.y)
+        + 0.06 * (fract(sin(dot(floor(vec2(worldP.z * 1.4 + 0.5 * floor(worldP.y * 2.6), worldP.y * 2.6)), vec2(127.1, 311.7))) * 43758.5453) - 0.5),
         0.0, 1.0
     )
-) * mix(0.80, 1.0, smoothstep(0.0, 0.030, min(fract(p.y * 2.6), 1.0 - fract(p.y * 2.6))))`;
+) * mix(0.80, 1.0, smoothstep(0.0, 0.030, min(fract(worldP.y * 2.6), 1.0 - fract(worldP.y * 2.6))))`;
 
 // Worn dark-gray stone flagstones with organic mineral variation and weathered seams.
 const FLAGSTONE_ALBEDO_GLSL = `mix(
@@ -278,15 +280,15 @@ const FLAGSTONE_ALBEDO_GLSL = `mix(
         vec3(0.20, 0.185, 0.165),
         clamp(
             0.48
-            + 0.24 * (fract(sin(dot(floor(vec2(p.x * 1.15, p.z * 0.85 + 0.45 * floor(p.x * 1.15))), vec2(127.1, 311.7))) * 43758.5453) - 0.5)
-            + 0.20 * sin(dot(p.xz, vec2(1.61, 1.13)) + 0.85 * sin(dot(p.xz, vec2(-1.37, 2.09))))
-            + 0.12 * sin(dot(p.xz, vec2(-4.3, 3.1)) + 0.65 * cos(dot(p.xz, vec2(5.1, -4.7)))),
+            + 0.24 * (fract(sin(dot(floor(vec2(worldP.x * 1.15, worldP.z * 0.85 + 0.45 * floor(worldP.x * 1.15))), vec2(127.1, 311.7))) * 43758.5453) - 0.5)
+            + 0.20 * sin(dot(worldP.xz, vec2(1.61, 1.13)) + 0.85 * sin(dot(worldP.xz, vec2(-1.37, 2.09))))
+            + 0.12 * sin(dot(worldP.xz, vec2(-4.3, 3.1)) + 0.65 * cos(dot(worldP.xz, vec2(5.1, -4.7)))),
             0.0, 1.0
         )
     ),
     smoothstep(0.008, 0.036, min(
-        min(fract(p.x * 1.15), 1.0 - fract(p.x * 1.15)),
-        min(fract(p.z * 0.85 + 0.45 * floor(p.x * 1.15)), 1.0 - fract(p.z * 0.85 + 0.45 * floor(p.x * 1.15)))
+        min(fract(worldP.x * 1.15), 1.0 - fract(worldP.x * 1.15)),
+        min(fract(worldP.z * 0.85 + 0.45 * floor(worldP.x * 1.15)), 1.0 - fract(worldP.z * 0.85 + 0.45 * floor(worldP.x * 1.15)))
     ))
 )`;
 

@@ -188,13 +188,22 @@ function tokenizeBlock(source: string, origin: string, out: Token[]): void {
     }
 }
 
+// Inspect expression inputs with the same lexer as the shader. A comment,
+// a longer name or a member access does not reference the input variable.
+export function readsIdentifier(source: string, name: string): boolean {
+    const tokens: Token[] = [];
+    tokenizeBlock(source, 'expression', tokens);
+    return tokens.some((t, i) => t.kind === 'ident' && t.value === name && tokens[i - 1]?.value !== '.');
+}
+
 class Parser {
     private pos = 0;
     private readonly types = new Set<string>(BUILTIN_TYPES);
     private readonly tokens: Token[];
 
-    constructor(tokens: Token[]) {
+    constructor(tokens: Token[], visibleTypes: readonly string[]) {
         this.tokens = tokens;
+        for (const name of visibleTypes) this.types.add(name);
     }
 
     private peek(offset = 0): Token {
@@ -684,17 +693,17 @@ class Parser {
 }
 
 /** Parse assembled ShaderBlock[] into a single GlslProgram preserving per-node origin. */
-export function parseBlocks(blocks: ReadonlyArray<ShaderBlock>): GlslProgram {
+export function parseBlocks(blocks: ReadonlyArray<ShaderBlock>, visibleTypes: readonly string[] = []): GlslProgram {
     const tokens: Token[] = [];
     for (const b of blocks) {
         tokenizeBlock(b.source, b.origin, tokens);
     }
     const lastOrigin = blocks.length > 0 ? blocks[blocks.length - 1].origin : '';
     tokens.push({ kind: 'eof', value: '', origin: lastOrigin, line: 0 });
-    return new Parser(tokens).parseProgram();
+    return new Parser(tokens, visibleTypes).parseProgram();
 }
 
-/** Convenience helper to parse a single GLSL string (for unit tests). */
-export function parseGlsl(source: string, origin = 'input'): GlslProgram {
-    return parseBlocks([{ origin, source }]);
+/** Standalone source may refer to types declared in an enclosing program. */
+export function parseGlsl(source: string, origin = 'input', visibleTypes: readonly string[] = []): GlslProgram {
+    return parseBlocks([{ origin, source }], visibleTypes);
 }

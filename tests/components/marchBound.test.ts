@@ -43,6 +43,11 @@ const SAMPLES: Record<string, PrimitiveValues> = {
     sphere: { center: [0.4, -0.2, 0.7], radius: 0.9 },
     halfspace: { normal: [0, 1, 0], offset: 0 },
     box: { center: [-0.3, 0.5, 0.2], halfSize: [0.8, 0.35, 1.1] },
+    shell: { radius: 0.7, halfWidth: 0.15 },
+    roundedBox: { halfSize: [0.6, 0.4, 0.5], radius: 0.1 },
+    prism: { inradius: 0.7, halfHeight: 0.65, sides: 5 },
+    pyramid: { inradius: 0.7, halfHeight: 0.65, sides: 4 },
+    capsule: { radius: 0.55, halfHeight: 0.9 },
     cylinder: { center: [0.25, -0.4, -0.6], radius: 0.55, halfHeight: 0.9 },
     // The cross-type bounds (impl-plan-sdf-as-shape §2.2) — the cases this gate was
     // written for.

@@ -77,13 +77,21 @@ bool sphere_interval(Ray ray, Sphere sp, out float t0, out float t1) {
 // are GENERATED from sphere_sdf when a program marches this shape — fable-sdf-contract
 // §4 (emitSdfIntersect/emitSdfNormal in geometry/index.ts carry the rules).
 
-// Surface parameterization — the (θ,φ) equirectangular chart from the outward direction.
-// u = longitude ∈ [0,1), v = latitude (v=0 at the +y pole). AXIS-ALIGNED (fable-imagery P1
-// §7.2 v1): the analytic fold dissolves a sphere's rotation (a sphere IS rotation-invariant),
-// so this chart has no authored orientation to inherit — a chart-frame carry is the deferred fix.
 vec2 sphere_uv(vec3 p, Sphere sp) {
-    vec3 d = normalize(p - sp.center);
-    float u = atan(d.z, d.x) / TWO_PI + 0.5;
-    float v = acos(clamp(d.y, -1.0, 1.0)) / PI;
-    return vec2(u, v);
+    return chart_sphere(normalize(p - sp.center));
+}
+
+// 1 − cosθmax for the cone subtending the sphere from a point at squared distance dc2.
+float sphere_cap_width(float r, float dc2) {
+    float sin2_max = r * r / dc2;
+    return sin2_max / (1.0 + sqrt(max(0.0, 1.0 - sin2_max)));
+}
+
+// Near root for a direction known to lie in the apparent cone.
+// Clamp the transverse discriminant at the rim to tolerate rounding.
+float sphere_cone_entry(vec3 to_c, float dc2, float r, Direction wi) {
+    float proj = dot(to_c, wi);
+    vec3 perp = to_c - proj * wi;
+    float disc = max(0.0, r * r - dot(perp, perp));
+    return (dc2 - r * r) / (proj + sqrt(disc));
 }

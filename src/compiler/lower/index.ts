@@ -67,7 +67,11 @@ export function runPhase4Passes(program: GlslProgram): void {
 /** Lower assembled pathtracer ShaderBlock[] via AST optimization passes
  *  (constant folding, wrapper/seam inlining, lazy Euclidean frames, struct & param
  *  narrowing, 1-field unboxing, loop-invariant hoisting, and tree-shaking). */
-export function lowerShaderBlocks(blocks: ReadonlyArray<ShaderBlock>, doc?: ShaderDocContext): ShaderBlock[] {
+export function lowerShaderBlocks(
+    blocks: ReadonlyArray<ShaderBlock>,
+    managedUniforms: ReadonlySet<string>,
+    doc?: ShaderDocContext,
+): { blocks: ShaderBlock[]; uniforms: ReadonlySet<string> } {
     const program = parseBlocks(blocks);
     for (let iter = 0; iter < 12; iter++) {
         let changed = false;
@@ -82,8 +86,15 @@ export function lowerShaderBlocks(blocks: ReadonlyArray<ShaderBlock>, doc?: Shad
         if (unboxSingleFieldStructs(program)) changed = true;
         if (inlineTransportSeams(program)) changed = true;
         if (hoistLoopInvariantPureCalls(program)) changed = true;
-        if (treeShake(program)) changed = true;
+        if (treeShake(program, managedUniforms)) changed = true;
         if (!changed) break;
     }
-    return printBlocks(program, doc);
+    // Record the surviving declarations before printing. A sampler is a
+    // uniform too, and the two must follow exactly the same reachability rule.
+    const uniforms = new Set<string>();
+    for (const item of program.items) {
+        if (item.kind !== 'var' || !item.qualifiers.includes('uniform')) continue;
+        for (const d of item.declarators) uniforms.add(d.name);
+    }
+    return { blocks: printBlocks(program, doc), uniforms };
 }

@@ -2,11 +2,12 @@
 // and Planner containment regimes (none / disjoint / nested).
 
 import { describe, it, expect } from 'vitest';
+import { packInstanceBatch } from '../../src/components/intersection/instancing/instancing.js';
 import { Compiler } from '../../src/compiler/Compiler.js';
 import { analyze } from '../../src/compiler/analyze/Analyzer.js';
 import { planRenderers } from '../../src/compiler/plan/Planner.js';
 import { DiagnosticBag } from '../../src/errors/core/DiagnosticBag.js';
-import type { SceneDescription, RenderStrategy } from '../../src/compiler/types.js';
+import type { SceneDescription, RenderStrategy, Transform, Vec3 } from '../../src/compiler/types.js';
 import { cornellGlass, etaScene } from '../witnesses/scenes/dielectricWitness.js';
 import { submergedScene } from '../../demos/dielectricScenes.js';
 import { analyticMinimal } from '../witnesses/scenes/analyticMinimal.js';
@@ -79,6 +80,32 @@ describe('first-class emitter material model', () => {
         lights: [{ kind: 'quad', corner: [-0.5, 2, -0.5], edge1: [1, 0, 0], edge2: [0, 0, 1], emission: 10 }],
     };
 
+    it('excludes the exterior even when it borrows the medium of an emitting surface', () => {
+        const scene: SceneDescription = {
+            id: 'shared-ambient',
+            ambientSpace: { type: 'euclidean' },
+            ambientMedium: 'lamp',
+            materials: {
+                lamp: { model: 'emitter', emission: 1, sampleAsLight: false, medium: { sigma_a: 0.01 } },
+                dull: { model: 'lambert' },
+            },
+            objects: [
+                { type: 'sphere', material: 'lamp', parameters: { center: [0, 0, 0], radius: 1 } },
+                { type: 'sphere', material: 'dull', parameters: { center: [4, 0, 0], radius: 1 } },
+            ],
+            lights: [],
+        };
+        expect(fragOf(scene, ptStrategy)).toContain('if (hit.region_to == 0)');
+        // Once two regions share the emitter, keep the material test and its
+        // explicit exterior exclusion. The ambient id still aliases the lamp.
+        const shared: SceneDescription = {
+            ...scene, objects: [...scene.objects,
+                { type: 'sphere', material: 'lamp', parameters: { center: [-4, 0, 0], radius: 1 } },
+            ],
+        };
+        expect(fragOf(shared, ptStrategy)).toMatch(/hit\.region_to >= 0 && \(?mat_emit == 0/);
+    });
+
     it('desugars area lights to emitter, emits material_terminates, and keeps Lambert eval/sample/pdf branchless', () => {
         const plan = planOf(cornellQuad, misStrategy);
         expect(plan.program.materials.terminatesOnHit).toBe(true);
@@ -140,7 +167,7 @@ describe('containment regimes (none / disjoint / nested)', () => {
         const fragMis = fragOf(fog, misStrategy);
         expect(fragMis).not.toContain('int scene_region_at(');
         expect(fragMis).not.toContain('bool is_null_interface(');
-        expect(fragMis).toContain('primitive_intersect_any(shadow_ray,');
+        expect(fragMis).toContain('primitive_intersect_any(segment.ray, dist)');
     });
 
     it('disjoint: floating glass sphere (cornell-glass) and single dielectric halfspace (eta) omit scene_region_at', () => {
@@ -188,5 +215,53 @@ describe('containment regimes (none / disjoint / nested)', () => {
         expect(raBody).toContain('sdf_object_1');
         expect(raBody).not.toContain('halfspace');
         expect(raBody).not.toContain('object_2');
+    });
+});
+
+describe('off-centre sphere instances', () => {
+    function scene(placement: Transform, center: Vec3, surfaceOnly = false): SceneDescription {
+        return {
+            id: 'rotated-batch',
+            ambientSpace: { type: 'euclidean' },
+            objects: [
+                { type: 'sphere', parameters: { center: [-2, 0, 0], radius: 1 }, material: 'outer' },
+                {
+                    kind: 'instanced',
+                    prototype: { type: 'sphere', parameters: { center, radius: 0.3 }, material: 'inner' },
+                    placements: [placement],
+                },
+            ],
+            materials: {
+                outer: surfaceOnly ? { model: 'none', medium: { sigma_s: 0.1 } } : { model: 'dielectric', ior: 1.33 },
+                inner: surfaceOnly ? { model: 'lambert' } : { model: 'dielectric', ior: 1.5 },
+            },
+            lights: [],
+        };
+    }
+
+    it('uses the same exterior for identical packed glass spheres inside water', () => {
+        const direct = scene({}, [-2, 0, 0]);
+        const rotated = scene({ rotation: [0, 1, 0, 0] }, [2, 0, 0]);
+        for (const s of [direct, rotated]) {
+            const compiled = new Compiler().compileScene(s, [ptStrategy]);
+            const b = compiled.sceneData.batches[0];
+            if (!('box' in b.localBox) || !b.paramsRecord) throw new Error('Expected a folded sphere record');
+            const packed = packInstanceBatch(b.localBox.box, b.placements, undefined, b.paramsRecord);
+            expect(packed.placements).toEqual(new Float32Array([-2, 0, 0, 0.3]));
+            expect(planOf(s, ptStrategy).program.intersection.containment).toBe('nested');
+            expect(compiled.renderers[0].shaders.get('pt-rotated-batch-main')!.fragment)
+                .toContain('hit.region_from = outside;');
+        }
+    });
+
+    it('checks surface-only instances against bounded media after rotation, scaling and translation', () => {
+        const s = scene({ rotation: { axis: [0, 1, 0], angle: Math.PI }, scale: 2, position: [2, 0, 0] }, [2, 0, 0], true);
+        expect(planOf(s, ptStrategy).program.intersection.containment).toBe('nested');
+    });
+
+    it('keeps the disjoint fast path when the rotation moves glass out of the water', () => {
+        const s = scene({ rotation: [0, 1, 0, 0] }, [-2, 0, 0]);
+        expect(planOf(s, ptStrategy).program.intersection.containment).toBe('disjoint');
+        expect(fragOf(s, ptStrategy)).not.toContain('scene_region_at(');
     });
 });

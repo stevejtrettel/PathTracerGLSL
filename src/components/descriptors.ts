@@ -220,6 +220,10 @@ export interface LightKindDescriptor {
     kind: string;
     /** ?raw source per the struct contract above. */
     glsl: string;
+    intrinsic?: Readonly<Record<string, string>>;
+    /** Optional shared geometric sampling code, selected by ambient space.
+     *  The lighting feature emits each source once before its consumers. */
+    samplerLibrary?: Readonly<Record<string, readonly { origin: string; source: string }[]>>;
     /** Delta kinds: not hittable, LIGHT_DELTA, no region, no <kind>_light_pdf. */
     delta: boolean;
     /** ISOTROPIC delta-query fact (equiangular placement): which rows carry the
@@ -273,7 +277,7 @@ export interface LightKindDescriptor {
      *  registry values; the Planner records it per backing material into
      *  ProgramDescription.materials.emissionCones — registry-driven, no kind branch.
      *  Constant by the v1 pin (light geometry rows are never driven). */
-    emissionCone?(values: Record<string, number | number[] | unknown>): { direction: [number, number, number]; cosDivergence: number };
+    emissionCone?(values: Record<string, number | number[] | unknown>): { cosDivergence: number };
     /** Emitted power for CDF selection (pbrt PowerLightSampler formulas) over the
      *  resolved values — a CPU selection heuristic, returns a number. `ctx` is the
      *  Planner-stamped scene context (impl-plan-directional-beam P6): stamped on EVERY
@@ -297,6 +301,7 @@ export interface LightKindDescriptor {
  *  computed once at plan time, never parameter-driven (the driven-CDF recompute
  *  closures capture the stamped value). */
 export interface LightPowerContext {
+    ambient?: string;
     /** Bounding-sphere radius of the scene's boundable geometry (pbrt worldRadius).
      *  Heuristic by license — variance-only. */
     worldRadius: number;
@@ -364,6 +369,8 @@ export interface PrimitiveParamSpec {
  *  expression in the frame the call runs in, and the driven scale expression
  *  (absent for constant placement — literals are pre-folded then). */
 export interface PrimitiveEmitCtx {
+    /** When scaling a curved recipe, point rows are still exponential coordinates. */
+    ambient?: string;
     point: string;
     scale?: string;
 }
@@ -394,6 +401,11 @@ export interface PrimitiveDescriptor {
      *  in two of them is a link error — shared vocabulary would need a shared file, and
      *  there is deliberately none until scene-level composition is designed. */
     glsl: string;
+    /** Intrinsic implementations use the same rows and backend signatures.
+     * A marched variant supplies a metric normal or opts into geodesic taps. */
+    intrinsic?: Readonly<Record<string, string>>;
+    /** Curved variants provide a field only. March in arc length without Euclidean bounds. */
+    intrinsicSdfOnly?: boolean;
     /** Declared occupant surface — declare-and-verify, both directions (the contract
      *  test checks symbols exist iff declared). sdf also serves analytic containment
      *  (scene_region_at) — the sdf slot's three clauses bind approximate SDFs too. */
@@ -409,11 +421,8 @@ export interface PrimitiveDescriptor {
      *  (classifyPlacement) and the instance params-tier record. Independent of
      *  `provides` — closure is about parameter storage, never intersection method. */
     similarityClosed: boolean;
-    /** Declares a real per-primitive UV chart (fable-imagery P1): the occupant provides
-     *  `vec2 <type>_uv(vec3 p, <Type>)`, and hit-fill sites call it instead of the planar
-     *  placeholder WHEN some scene material reads uv (the scene-level program.materials.
-     *  materialsReadUv gate — no chart trig when nothing consumes it). Contract-test-checked
-     *  (symbol exists iff declared). Absent/false = planar-placeholder uv only. */
+    /** Each supported space supplies vec2 <type>_uv(Point p, <Type> shape).
+     * A requested chart runs in the shape's own frame at the local hit. */
     uvChart?: boolean;
     /** Declared derived struct fields (A1) — the generated struct's tail; values
      *  computed by derivedCtorFields in the same order. */

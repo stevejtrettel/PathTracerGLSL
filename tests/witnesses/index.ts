@@ -1,3 +1,9 @@
+import { absorbingBall, absorbingLight } from './scenes/absorption.js';
+import { aimWitness } from './scenes/aim.js';
+import { hyperbolicSpot, sphericalPointFog, sphericalSources } from './scenes/pointConnections.js';
+import { backscatter, glowingBall, nullCrossings } from './scenes/intrinsicMedia.js';
+import { intrinsicBeam } from './scenes/intrinsicBeam.js';
+import { sphericalDisk, sphericalLamp, sphericalArcs, sphericalGlass, sphericalPole } from './scenes/spherical.js';
 import { spectralDispersionSuite } from './scenes/spectralDispersion.js';
 import { spectralBlackbodySuite } from './scenes/spectralBlackbody.js';
 import { blackbodyRoutesSuite } from './scenes/blackbodyRoutes.js';
@@ -18,6 +24,10 @@ import { spectralGaussianSuite } from './scenes/spectralGaussian.js';
 // See ./README.md for the gate policy (χ² vs rmse) and how to add a witness.
 
 import { spectralGrinSuite } from './scenes/spectralGrin.js';
+import { illustrationWitness } from './scenes/illustration.js';
+import { primitivePose } from './scenes/primitivePose.js';
+import { meshPose } from './scenes/meshPose.js';
+import { hyperbolicDisk, hyperbolicFar, hyperbolicGlass, hyperbolicLight, hyperbolicWitness } from './scenes/hyperbolic.js';
 import { spectralEmissionSuite } from './scenes/spectralEmission.js';
 import { spectralExpressionsSuite } from './scenes/spectralExpressions.js';
 import { spectralLiveSuite } from './scenes/spectralLive.js';
@@ -58,7 +68,7 @@ import { accelTriple, accelTripleNeeStrategy, accelTripleMisStrategy, accelTripl
 import { solidsAnalytic, solidsSdf, solidsStrategy, cubeCloud, cubeCloudRef, cubeCloudStrategy } from './scenes/solidsWitness.js';
 import { sdfTableTwin, sdfInstanceTwin, sdfInstanceTwinRef, sdfInstanceStrategy, sdfUnrolledStrategy, sdfTableStrategy, perfSdf0, perfSdf8, perfSdf32, perfSdf128, perfSdfCluster8, perfSdfCluster32, perfSdfCluster128, perfSdfBlob } from './scenes/sdfTableWitness.js';
 import { fieldGlass, fieldGlassNeeStrategy, fieldGlassMisStrategy, fieldGlassPtStrategy } from './scenes/customFieldWitness.js';
-import { etaScene, etaStrategy, cornellGlass, analyticGlass, glassStrategy } from './scenes/dielectricWitness.js';
+import { etaScene, etaStrategy, nestedEtaScene, nestedEtaStrategy, cornellGlass, analyticGlass, glassStrategy } from './scenes/dielectricWitness.js';
 import { exprConst, exprConstRef, exprTwinStrategy } from './scenes/exprMaterialWitness.js';
 import { meshSlabAlbedoScene, meshScaleTwin, meshScaleTwinRef, meshScaleStrategy, MESH_TWIN_SCALE, MESH_TWIN_POSE } from './scenes/meshMarginWitness.js';
 import { nullBudgetViewScene, nullViewStrategies, NULL_VIEW_POSE, NULL_VIEW_THROUGH, nullBudgetScene, nullBudgetStrategies, NULL_BUDGET_POSE, SLABS } from './scenes/nullBudgetWitness.js';
@@ -148,6 +158,72 @@ const posed = (position: Vec3, target: Vec3, ...strategies: RenderStrategy[]) =>
     strategies.map((s) => withPose(s, position, target));
 
 export const witnessSuite: Record<string, SceneSuiteEntry> = {
+    'illustration-rays': illustrationWitness,
+    'aim-h3': aimWitness('hyperbolic'),
+    'aim-e3': aimWitness('euclidean'),
+    'aim-s3': aimWitness('spherical'),
+    'spot-aim-h3': hyperbolicSpot(),
+    'point-arcs-s3': sphericalSources(),
+    'point-fog-s3': sphericalPointFog(),
+    'null-crossings-h3': nullCrossings('hyperbolic'),
+    'null-crossings-e3': nullCrossings('euclidean'),
+    'null-crossings-s3': nullCrossings('spherical'),
+    'glow-ball-h3': glowingBall('hyperbolic'),
+    'glow-ball-e3': glowingBall('euclidean'),
+    'glow-ball-s3': glowingBall('spherical'),
+    'backscatter-h3': backscatter('hyperbolic'),
+    'backscatter-e3': backscatter('euclidean'),
+    'backscatter-s3': backscatter('spherical'),
+    'aperture-h3': intrinsicBeam('hyperbolic'),
+    'aperture-e3': intrinsicBeam('euclidean'),
+    'aperture-s3': intrinsicBeam('spherical'),
+    'aperture-long': intrinsicBeam('spherical', true),
+    'absorb-matched-h3': absorbingBall('hyperbolic'),
+    'absorb-matched-e3': absorbingBall('euclidean'),
+    'absorb-matched-s3': absorbingBall('spherical'),
+    'absorb-glass-h3': absorbingBall('hyperbolic', true),
+    'absorb-glass-e3': absorbingBall('euclidean', true),
+    'absorb-glass-s3': absorbingBall('spherical', true),
+    'absorb-light-h3': absorbingLight('hyperbolic'),
+    'absorb-light-e3': absorbingLight('euclidean'),
+    'absorb-light-s3': absorbingLight('spherical'),
+    'absorb-light-ambient': absorbingLight('ambient'),
+    'absorb-light-null': absorbingLight('null'),
+    's3-lamp-short': sphericalLamp('short'),
+    's3-lamp-long': sphericalLamp('long'),
+    's3-lamp-blocked': sphericalLamp('blocked'),
+    's3-lamp-antipode': sphericalLamp('antipode'),
+    's3-lamp-rim': sphericalLamp('rim'),
+    's3-lamp-self': sphericalLamp('self'),
+    's3-disk-short': sphericalDisk('short'),
+    's3-disk-long': sphericalDisk('long'),
+    's3-disk-blocked': sphericalDisk('blocked'),
+    's3-disk-back': sphericalDisk('back'),
+    's3-disk-wide': sphericalDisk('wide'),
+    's3-disk-tilted': sphericalDisk('tilted'),
+    's3-disk-antipode': sphericalDisk('antipode'),
+    's3-disk-self': sphericalDisk('self'),
+    's3-disk-self-blocked': sphericalDisk('self-blocked'),
+    's3-arcs': sphericalArcs('analytic'),
+    's3-marched': sphericalArcs('sdf'),
+    's3-pole': sphericalPole,
+    's3-glass': sphericalGlass,
+    'h3-slab-pose': primitivePose('hyperbolic'),
+    's3-slab-pose': primitivePose('spherical'),
+    'h3-mesh-pose': meshPose('hyperbolic'),
+    's3-mesh-pose': meshPose('spherical'),
+    'h3-exact': hyperbolicWitness('analytic'),
+    'h3-marched': hyperbolicWitness('sdf'),
+    'h3-glass': hyperbolicGlass,
+    'h3-far': hyperbolicFar,
+    'h3-point': hyperbolicLight('point'),
+    'h3-sphere': hyperbolicLight('sphere'),
+    'h3-disk-front': hyperbolicDisk('front'),
+    'h3-disk-back': hyperbolicDisk('back'),
+    'h3-disk-blocked': hyperbolicDisk('blocked'),
+    'h3-disk-pair': hyperbolicDisk('pair'),
+    'h3-disk-tilted': hyperbolicDisk('tilted'),
+    'h3-disk-small': hyperbolicDisk('small'),
     ...spectralFoundationSuite,
     ...spectralPackedSuite,
     ...spectralLiveSuite,
@@ -281,6 +357,31 @@ export const witnessSuite: Record<string, SceneSuiteEntry> = {
                 // (small bright emitters, chance-hit noise floor — the mesh-light-twin story).
                 // Δmean is the bias guard; the rmse trips only on gross structural divergence.
                 { kind: 'equality', strategies: [0, 2], meanTol: 0.03, rmse: 0.6, label: 'pt anchor (path-found emitters) tripwire' },
+            ],
+        },
+    },
+    'emitter-side': {
+        scene: {
+            id: 'emitter-side',
+            name: 'One-sided emitter',
+            ambientSpace: { type: 'euclidean' },
+            objects: [{ type: 'sphere', parameters: { center: [0, 0, 0], radius: 1 }, material: 'lamp' }],
+            materials: { lamp: { model: 'emitter', emission: 1, sampleAsLight: false } },
+            lights: [],
+            environment: { type: 'none' },
+        },
+        strategies: [
+            withPose({ ...furnaceStrategy, id: 'inside' }, [0, 0, 0], [0, 0, -1]),
+            withPose({ ...furnaceStrategy, id: 'outside' }, [0, 0, 1.2], [0, 0, 0]),
+        ],
+        exercises: 'A unit emitter fills the frame from either side. Only its front face emits into the camera.',
+        expected: 'Black from inside and unit radiance from outside, even when every material emits.',
+        witness: {
+            size: [32, 32],
+            spp: 2,
+            checks: [
+                { kind: 'mean', value: 0, tol: 1e-6, label: 'Exit into vacuum' },
+                { kind: 'mean', value: 1, tol: 1e-6, strategy: 1, label: 'Entry into emitter' },
             ],
         },
     },
@@ -987,6 +1088,17 @@ export const witnessSuite: Record<string, SceneSuiteEntry> = {
                 region: { x: 0.47, y: 0.47, w: 0.06, h: 0.06 },
                 label: 'F-ETA η² 0.5540',
             }],
+        },
+    },
+    'eta-nested': {
+        scene: nestedEtaScene,
+        strategies: posed([0, 0, 3], [0, 0, 0], nestedEtaStrategy),
+        exercises: 'A rotated, off-centre glass prototype sits inside water. Both interfaces transmit before the ray reaches a unit emitter.',
+        expected: 'Mean linear radiance 0.43396. Treating the second interface as air to glass gives about 0.236.',
+        witness: {
+            size: [48, 48],
+            spp: 32,
+            checks: [{ kind: 'mean', value: 0.43396, tol: 0.005, label: 'Air → water → instanced glass' }],
         },
     },
     // Fixture partner: the SDF half of the analytic-glass twin (and the dielectric

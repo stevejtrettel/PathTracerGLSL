@@ -90,8 +90,8 @@ export function isPureExpr(e: Expr, pureFns: Set<string>, structNames: Set<strin
     }
 }
 
-// Stateless RNG draws whose result may be safely elided when completely unused
-// (advancing PRNG state by one step has no statistical effect on unbiased Monte Carlo).
+// The PCG sampler permits unused draws to disappear. This preserves the sampling
+// distribution but advances the stream differently. These calls are never pure.
 const DROPPABLE_RNG_FNS = new Set(['random', 'random2']);
 
 export function isDroppableUnusedExpr(e: Expr, pureFns: Set<string>, structNames: Set<string>): boolean {
@@ -101,103 +101,95 @@ export function isDroppableUnusedExpr(e: Expr, pureFns: Set<string>, structNames
     return false;
 }
 
-export function collectWrittenIdentsInExpr(e: Expr, out: Set<string>): void {
-    switch (e.kind) {
-        case 'assign': {
-            let root = e.left;
-            while (root.kind === 'member' || root.kind === 'index' || root.kind === 'paren') {
-                root = root.kind === 'paren' ? root.expr : root.object;
+export function collectWrittenIdentsInStmt(
+    stmt: Stmt, out: Set<string>, fnOutParams: Map<string, Set<number>>, declarations?: Map<string, number>,
+): void {
+    const collectLhs = (e: Expr): void => {
+        if (e.kind === 'ident') out.add(e.name);
+        else if (e.kind === 'member' || e.kind === 'index') collectLhs(e.object);
+        else if (e.kind === 'paren') collectLhs(e.expr);
+    };
+    const walkExpr = (e: Expr): void => {
+        switch (e.kind) {
+            case 'ident': case 'literal': return;
+            case 'paren': walkExpr(e.expr); return;
+            case 'unary':
+                if (e.op === '++' || e.op === '--') collectLhs(e.operand);
+                walkExpr(e.operand);
+                return;
+            case 'binary': walkExpr(e.left); walkExpr(e.right); return;
+            case 'assign':
+                collectLhs(e.left);
+                walkExpr(e.left);
+                walkExpr(e.right);
+                return;
+            case 'ternary': walkExpr(e.cond); walkExpr(e.then); walkExpr(e.else); return;
+            case 'member': walkExpr(e.object); return;
+            case 'index': walkExpr(e.object); walkExpr(e.index); return;
+            case 'seq': e.exprs.forEach(walkExpr); return;
+            case 'call': {
+                const outs = fnOutParams.get(e.callee);
+                e.args.forEach((a, i) => {
+                    if (outs?.has(i)) collectLhs(a);
+                    walkExpr(a);
+                });
+                return;
             }
-            if (root.kind === 'ident') out.add(root.name);
-            collectWrittenIdentsInExpr(e.left, out);
-            collectWrittenIdentsInExpr(e.right, out);
-            break;
         }
-        case 'unary':
-            if (e.op === '++' || e.op === '--') {
-                let root = e.operand;
-                while (root.kind === 'member' || root.kind === 'index' || root.kind === 'paren') {
-                    root = root.kind === 'paren' ? root.expr : root.object;
+    };
+    const walkStmt = (s: Stmt): void => {
+        switch (s.kind) {
+            case 'block': s.stmts.forEach(walkStmt); return;
+            case 'var_stmt':
+                for (const d of s.declarators) {
+                    if (declarations) declarations.set(d.name, (declarations.get(d.name) ?? 0) + 1);
+                    if (d.init) walkExpr(d.init);
                 }
-                if (root.kind === 'ident') out.add(root.name);
-            }
-            collectWrittenIdentsInExpr(e.operand, out);
-            break;
-        case 'binary':
-            collectWrittenIdentsInExpr(e.left, out);
-            collectWrittenIdentsInExpr(e.right, out);
-            break;
-        case 'ternary':
-            collectWrittenIdentsInExpr(e.cond, out);
-            collectWrittenIdentsInExpr(e.then, out);
-            collectWrittenIdentsInExpr(e.else, out);
-            break;
-        case 'call':
-            for (const a of e.args) collectWrittenIdentsInExpr(a, out);
-            break;
-        case 'member':
-            collectWrittenIdentsInExpr(e.object, out);
-            break;
-        case 'index':
-            collectWrittenIdentsInExpr(e.object, out);
-            collectWrittenIdentsInExpr(e.index, out);
-            break;
-        case 'paren':
-            collectWrittenIdentsInExpr(e.expr, out);
-            break;
-        case 'seq':
-            for (const x of e.exprs) collectWrittenIdentsInExpr(x, out);
-            break;
-        case 'ident':
-        case 'literal':
-            break;
-    }
+                return;
+            case 'expr_stmt': if (s.expr) walkExpr(s.expr); return;
+            case 'if': walkExpr(s.cond); walkStmt(s.then); if (s.else) walkStmt(s.else); return;
+            case 'for':
+                if (s.init) {
+                    if (s.init.kind === 'var_stmt') walkStmt(s.init);
+                    else walkExpr(s.init);
+                }
+                if (s.cond) walkExpr(s.cond);
+                if (s.update) walkExpr(s.update);
+                walkStmt(s.body);
+                return;
+            case 'while': case 'do_while': walkExpr(s.cond); walkStmt(s.body); return;
+            case 'switch':
+                walkExpr(s.expr);
+                for (const c of s.cases) {
+                    if (c.test) walkExpr(c.test);
+                    c.stmts.forEach(walkStmt);
+                }
+                return;
+            case 'return': if (s.value) walkExpr(s.value); return;
+            case 'break': case 'continue': case 'discard': return;
+        }
+    };
+    walkStmt(stmt);
 }
 
-export function collectWrittenIdentsInStmt(s: Stmt, out: Set<string>): void {
-    switch (s.kind) {
-        case 'block': for (const x of s.stmts) collectWrittenIdentsInStmt(x, out); break;
-        case 'var_stmt': for (const d of s.declarators) if (d.init) collectWrittenIdentsInExpr(d.init, out); break;
-        case 'expr_stmt': if (s.expr) collectWrittenIdentsInExpr(s.expr, out); break;
-        case 'if':
-            collectWrittenIdentsInExpr(s.cond, out);
-            collectWrittenIdentsInStmt(s.then, out);
-            if (s.else) collectWrittenIdentsInStmt(s.else, out);
-            break;
-        case 'for':
-            if (s.init) {
-                if (s.init.kind === 'var_stmt') collectWrittenIdentsInStmt(s.init, out);
-                else collectWrittenIdentsInExpr(s.init, out);
-            }
-            if (s.cond) collectWrittenIdentsInExpr(s.cond, out);
-            if (s.update) collectWrittenIdentsInExpr(s.update, out);
-            collectWrittenIdentsInStmt(s.body, out);
-            break;
-        case 'while':
-        case 'do_while':
-            collectWrittenIdentsInExpr(s.cond, out);
-            collectWrittenIdentsInStmt(s.body, out);
-            break;
-        case 'switch':
-            collectWrittenIdentsInExpr(s.expr, out);
-            for (const c of s.cases) for (const st of c.stmts) collectWrittenIdentsInStmt(st, out);
-            break;
-        case 'return': if (s.value) collectWrittenIdentsInExpr(s.value, out); break;
-        case 'break': case 'continue': case 'discard': break;
-    }
+// A Set collects names. The shading linker also reads arities and field accesses
+// (a chart may be needed because of hit.uv even without a material lookup).
+interface CallSink {
+    add(name: string, arity: number): void;
+    member?(name: string): void;
 }
 
-export function collectCallsInExpr(e: Expr, out: Set<string>): void {
+export function collectCallsInExpr(e: Expr, out: CallSink): void {
     switch (e.kind) {
         case 'call':
-            out.add(e.callee);
+            out.add(e.callee, e.args.length);
             for (const a of e.args) collectCallsInExpr(a, out);
             break;
         case 'unary': collectCallsInExpr(e.operand, out); break;
         case 'binary': collectCallsInExpr(e.left, out); collectCallsInExpr(e.right, out); break;
         case 'assign': collectCallsInExpr(e.left, out); collectCallsInExpr(e.right, out); break;
         case 'ternary': collectCallsInExpr(e.cond, out); collectCallsInExpr(e.then, out); collectCallsInExpr(e.else, out); break;
-        case 'member': collectCallsInExpr(e.object, out); break;
+        case 'member': out.member?.(e.property); collectCallsInExpr(e.object, out); break;
         case 'index': collectCallsInExpr(e.object, out); collectCallsInExpr(e.index, out); break;
         case 'paren': collectCallsInExpr(e.expr, out); break;
         case 'seq': for (const x of e.exprs) collectCallsInExpr(x, out); break;
@@ -205,7 +197,7 @@ export function collectCallsInExpr(e: Expr, out: Set<string>): void {
     }
 }
 
-export function collectCallsInStmt(s: Stmt, out: Set<string>): void {
+export function collectCallsInStmt(s: Stmt, out: CallSink): void {
     switch (s.kind) {
         case 'block': for (const x of s.stmts) collectCallsInStmt(x, out); break;
         case 'var_stmt': for (const d of s.declarators) if (d.init) collectCallsInExpr(d.init, out); break;
@@ -237,11 +229,23 @@ export function collectCallsInStmt(s: Stmt, out: Set<string>): void {
     }
 }
 
-/** Fixpoint purity analysis: a user function is pure iff it has no out/inout params,
- *  writes no mutable globals, and calls only pure builtins / structs / pure user functions. */
-export function computePureFunctions(program: GlslProgram): { pureFns: Set<string>; structNames: Set<string> } {
+function containsDiscard(s: Stmt): boolean {
+    switch (s.kind) {
+        case 'discard': return true;
+        case 'block': return s.stmts.some(containsDiscard);
+        case 'if': return containsDiscard(s.then) || (s.else !== undefined && containsDiscard(s.else));
+        case 'for': case 'while': case 'do_while': return containsDiscard(s.body);
+        case 'switch': return s.cases.some((c) => c.stmts.some(containsDiscard));
+        default: return false;
+    }
+}
+
+/** A side-effect-free call may still depend on mutable state. Loop motion
+ *  checks those dependencies separately against the loop's write set. */
+export function computePureFunctions(program: GlslProgram) {
+    const fnOutParams = collectFnOutParams(program);
     const structNames = new Set<string>();
-    const mutableGlobals = new Set<string>();
+    const mutableGlobals = new Set<string>(['gl_FragDepth']);
     const fns: FnDefNode[] = [];
     for (const item of program.items) {
         if (item.kind === 'struct') structNames.add(item.name);
@@ -253,19 +257,25 @@ export function computePureFunctions(program: GlslProgram): { pureFns: Set<strin
     }
 
     const fnCalls = new Map<string, Set<string>>();
-    const candidate = new Set<string>();
+    // Calls are resolved by name here. Every overload must be safe to drop, and
+    // the call graph must include dependencies from every overload's body.
+    const candidate = new Set(fns.map((fn) => fn.name));
+    candidate.delete('main');
     for (const fn of fns) {
-        if (fn.name === 'main') continue;
-        if (fn.params.some((p) => p.qualifiers.includes('out') || p.qualifiers.includes('inout'))) continue;
-        const written = new Set<string>();
-        for (const s of fn.body) collectWrittenIdentsInStmt(s, written);
-        let touchesGlobal = false;
-        for (const g of mutableGlobals) if (written.has(g)) { touchesGlobal = true; break; }
-        if (touchesGlobal) continue;
-        const calls = new Set<string>();
+        if (!candidate.has(fn.name)) continue;
+        if (fn.body.some(containsDiscard) || fn.params.some((p) => p.qualifiers.includes('out') || p.qualifiers.includes('inout'))) {
+            candidate.delete(fn.name);
+            continue;
+        }
+        const refs = new Set<string>();
+        for (const s of fn.body) collectWrittenIdentsInStmt(s, refs, fnOutParams);
+        if ([...mutableGlobals].some(g => refs.has(g))) {
+            candidate.delete(fn.name);
+            continue;
+        }
+        const calls = fnCalls.get(fn.name) ?? new Set<string>();
         for (const s of fn.body) collectCallsInStmt(s, calls);
         fnCalls.set(fn.name, calls);
-        candidate.add(fn.name);
     }
 
     // Remove candidates that call any non-pure function until fixed point.
@@ -283,9 +293,42 @@ export function computePureFunctions(program: GlslProgram): { pureFns: Set<strin
             }
         }
     }
-    return { pureFns: candidate, structNames };
+    return { pureFns: candidate, structNames, mutableGlobals, fnOutParams };
 }
 
+
+/** Extend a loop's write set (or an initializer's read set) with the globals
+ *  accessed inside its callees. Resolve by name across every overload. Summaries
+ *  are local to one pass because later rewrites can change signatures and bodies. */
+export function globalDependencies(program: GlslProgram, mutable: Set<string>, outs: Map<string, Set<number>>) {
+    const definitions = new Map<string, FnDefNode[]>();
+    for (const fn of program.items) {
+        if (fn.kind !== 'fn_def') continue;
+        const overloads = definitions.get(fn.name) ?? [];
+        overloads.push(fn);
+        definitions.set(fn.name, overloads);
+    }
+    const summaries = new Map<string, { calls: Set<string>; reads: Set<string>; writes: Set<string> }>();
+    return (calls: Set<string>, mode: 'reads' | 'writes', out: Set<string>) => {
+        // Iterating a growing Set visits each reachable function once.
+        for (const name of calls) {
+            const fns = definitions.get(name);
+            if (!fns) continue;
+            let summary = summaries.get(name);
+            if (!summary) {
+                summary = { calls: new Set(), reads: new Set(), writes: new Set() };
+                for (const fn of fns) for (const s of fn.body) {
+                    collectCallsInStmt(s, summary.calls);
+                    collectIdentsInStmt(s, summary.reads);
+                    collectWrittenIdentsInStmt(s, summary.writes, outs);
+                }
+                summaries.set(name, summary);
+            }
+            for (const dep of summary.calls) calls.add(dep);
+            for (const global of mutable) if (summary[mode].has(global)) out.add(global);
+        }
+    };
+}
 
 export function cloneStmt(s: Stmt): Stmt {
     switch (s.kind) {
@@ -385,9 +428,9 @@ export function collectIdentsInStmt(s: Stmt, out: Set<string>): void {
 export function collectIdentsInTopLevel(item: TopLevel, out: Set<string>): void {
     switch (item.kind) {
         case 'directive':
-            if (item.defineBody) {
-                for (const m of item.defineBody.matchAll(/[A-Za-z_]\w*/g)) out.add(m[0]);
-            }
+            // Function-like macros remain opaque directives. Their bodies can
+            // still name a uniform, a helper or another macro.
+            for (const m of (item.defineBody ?? item.raw).matchAll(/[A-Za-z_]\w*/g)) out.add(m[0]);
             break;
         case 'precision':
             break;
@@ -427,10 +470,12 @@ export function collectIdentsInTopLevel(item: TopLevel, out: Set<string>): void 
 
 
 export function collectFnOutParams(program: GlslProgram): Map<string, Set<number>> {
-    const fnOutParams = new Map<string, Set<number>>();
+    // Built-in output parameters have no declarations in the parsed shader.
+    const fnOutParams = new Map<string, Set<number>>([['modf', new Set([1])], ['frexp', new Set([1])]]);
     for (const it of program.items) {
         if (it.kind === 'fn_def' || it.kind === 'fn_proto') {
-            const outs = new Set<number>();
+            // A call may resolve to any overload, so retain every possible output slot.
+            const outs = fnOutParams.get(it.name) ?? new Set<number>();
             it.params.forEach((p, idx) => {
                 if (p.qualifiers.includes('out') || p.qualifiers.includes('inout')) outs.add(idx);
             });
@@ -438,6 +483,21 @@ export function collectFnOutParams(program: GlslProgram): Map<string, Set<number
         }
     }
     return fnOutParams;
+}
+
+/** Exact comparison for parsed AST fragments. Optional fields may be absent
+ *  or undefined after a pass. No algebraic equivalences are assumed. */
+export function sameSyntax(a: unknown, b: unknown): boolean {
+    if (a === b) return true;
+    if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+    if (Array.isArray(a) || Array.isArray(b)) {
+        return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+            && a.every((v, i) => sameSyntax(v, b[i]));
+    }
+    const left = a as Record<string, unknown>;
+    const right = b as Record<string, unknown>;
+    return Object.keys(left).every((key) => sameSyntax(left[key], right[key]))
+        && Object.keys(right).every((key) => key in left || right[key] === undefined);
 }
 
 export function exprEquals(a: Expr, b: Expr): boolean {

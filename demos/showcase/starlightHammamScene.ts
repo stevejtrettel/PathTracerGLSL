@@ -8,7 +8,9 @@
 // through the steamy interior air onto the still water.
 
 import type { SceneDescription, RenderStrategy, BlackbodyValue } from '../../src/compiler/types.js';
-import { defineSDF } from '../../src/components/geometry/custom.js';
+import { sdfModule } from '../../src/components/geometry/custom.js';
+
+const defineSDF = sdfModule(import.meta.hot);
 
 const blackbody = (kelvin: number, scale: number): BlackbodyValue => ({ blackbody: { kelvin, scale } });
 
@@ -226,14 +228,14 @@ float hammamChamber_sdf(vec3 p, HammamChamber hc) {
 });
 
 // Warm Moroccan tadelakt lime-plaster walls & dome + glazed turquoise Zellige mosaic pool bed.
-const HAMMAM_STONE_GLSL = `(p.y < -0.20)
+const HAMMAM_STONE_GLSL = `(worldP.y < -0.20)
 ? mix(
     vec3(0.10, 0.34, 0.38),
     mix(vec3(0.22, 0.62, 0.64), vec3(0.76, 0.64, 0.40),
-        step(0.5, mod(floor(p.x * 4.0) + floor(p.z * 4.0), 2.0))),
+        step(0.5, mod(floor(worldP.x * 4.0) + floor(worldP.z * 4.0), 2.0))),
     smoothstep(0.03, 0.07, min(
-        min(fract(p.x * 4.0), 1.0 - fract(p.x * 4.0)),
-        min(fract(p.z * 4.0), 1.0 - fract(p.z * 4.0))
+        min(fract(worldP.x * 4.0), 1.0 - fract(worldP.x * 4.0)),
+        min(fract(worldP.z * 4.0), 1.0 - fract(worldP.z * 4.0))
     ))
 )
 : mix(
@@ -241,9 +243,9 @@ const HAMMAM_STONE_GLSL = `(p.y < -0.20)
     vec3(0.45, 0.37, 0.28),
     clamp(
         0.50
-        + 0.18 * sin(dot(p.xz, vec2(1.4, 1.1)) + 0.8 * sin(dot(p.xy, vec2(-1.6, 1.9))))
-        + 0.11 * sin(dot(p.yz, vec2(-3.4, 2.8)) + 0.6 * cos(dot(p.xz, vec2(4.1, -3.2))))
-        - 0.09 * smoothstep(2.6, 5.4, p.y),
+        + 0.18 * sin(dot(worldP.xz, vec2(1.4, 1.1)) + 0.8 * sin(dot(worldP.xy, vec2(-1.6, 1.9))))
+        + 0.11 * sin(dot(worldP.yz, vec2(-3.4, 2.8)) + 0.6 * cos(dot(worldP.xz, vec2(4.1, -3.2))))
+        - 0.09 * smoothstep(2.6, 5.4, worldP.y),
         0.0, 1.0
     )
 )`;

@@ -78,6 +78,7 @@ style.textContent = `
     border-left: 3px solid #3f7a4f; background: #16211a; color: #a8c8ae; border-radius: 0 4px 4px 0;
   }
   .row .expected b { color: #cfe8d4; font-weight: 600; }
+  .comparison { display: inline-block; margin-bottom: 12px; color: #9ec0e8; }
   .row .partners { color: #8a939c; font-size: 0.78rem; margin: 0.55rem 0 0; }
   .row .partners a { color: #7ab3e8; text-decoration: none; font-family: ui-monospace, monospace; }
   .row .partners a:hover { text-decoration: underline; }
@@ -122,6 +123,7 @@ for (const sectionSpec of gallerySections) {
     section.innerHTML = `
         <h2 id="${slug(sectionSpec.title)}">${sectionSpec.title} <span class="count">· ${rowCount}</span></h2>
         <div class="blurb">${sectionSpec.blurb}</div>
+        ${sectionSpec.comparison ? `<a class="comparison" href="${sectionSpec.comparison}">Compare Cornell boxes →</a> &nbsp; <a class="comparison" href="compare.html?scene=tiles">Tiled boxes →</a> &nbsp; <a class="comparison" href="compare.html?scene=materials">Material gallery →</a> &nbsp; <a class="comparison" href="compare.html?scene=triangle">Compare triangles →</a> &nbsp; <a class="comparison" href="compare.html?scene=meshes">Open mesh gallery →</a>` : ''}
     `;
 
     for (const { id, partners } of sectionSpec.entries) {

@@ -12,8 +12,10 @@ import { isRadiometric } from '../../components/descriptors.js';
 import { paramToUniform } from '../../components/glsl-format.js';
 import type { DiagnosticBag } from '../../errors/core/DiagnosticBag.js';
 import { MATERIAL_MODELS, EMISSION_KEY } from '../../components/materials/index.js';
-import { LIGHT_KINDS, LIGHT_SELECTIONS, DEFAULT_LIGHT_SELECTION, applyAuthoredDefaults } from '../../components/lights/index.js';
+import { lightSamplerSource, LIGHT_KINDS, LIGHT_SELECTIONS, DEFAULT_LIGHT_SELECTION, applyAuthoredDefaults } from '../../components/lights/index.js';
 import { samplableEmitterObjects, isSamplableEmitterShape, regionLightKind, batchLightEligible, batchNeedsInterior, lightBatchesOf, samplesBatchLights } from '../plan/dataTenants.js';
+import { meshScaleLimit, primitiveScaleLimit } from './intrinsicScale.js';
+import { meshExtent } from '../../components/intersection/mesh/mesh.js';
 import { AMBIENT_SPACES } from '../../components/ambient/index.js';
 import { ACCUMULATORS } from '../../components/accumulator/index.js';
 import { AOVS } from '../../components/aov/index.js';
@@ -53,9 +55,11 @@ export function validate(
     strategy: RenderStrategy,
     bag: DiagnosticBag,
 ): void {
-    if (AMBIENT_SPACES[features.ambientSpace] === undefined) {   // D3: registry-gated (the door)
+    if (!Object.hasOwn(AMBIENT_SPACES, features.ambientSpace)) {
         bag.error('invalid-setting', `Ambient space '${features.ambientSpace}' not yet supported`)
             .add();
+    } else if (features.ambientSpace !== 'euclidean') {
+        validateCurvedSpace(features, scene, strategy, bag);
     }
 
     // Batch instance lights count as lights ONLY under the tree (fable-light-bvh §7):
@@ -151,6 +155,16 @@ export function validate(
                 bag.error('invalid-setting', `Light ${i}: ${msg}`).add();
             }
         }
+        // A synthesized emitter has the same size domain as its backing
+        // primitive. Its authored lengths already include the entire scale.
+        if (shapesOk && d.region && d.intrinsic?.[features.ambientSpace]) {
+            const limit = primitiveScaleLimit(features.ambientSpace, {
+                type: d.region.primitive, parameters: d.region.parameters(authored),
+            });
+            if (limit && limit.below <= 1) {
+                bag.error('invalid-setting', `Light ${i} (${light.kind}) needs ${limit.reason}.`).add();
+            }
+        }
     }
 
     // --- Per-object GEOMETRY validation, ONE truth (validateGeometryObject): backend
@@ -241,7 +255,7 @@ export function validate(
         if (mat.sampleAsLight !== true) continue;
         if (!samplableObjectUses(scene, name)) {
             bag.error('invalid-setting',
-                `Material '${name}': sampleAsLight requires a samplable object using it — an analytic ${Object.keys(PRIMITIVES).filter((t) => regionLightKind(t) !== undefined).join('/')} with constant placement (and, if rotated, a material that does not read uv), or a constant-placement MESH (fable-mesh-lights) — V1-C2: emissive SDF/custom shapes are path-only and still glow`)
+                `Material '${name}': sampleAsLight requires a samplable object using it — an analytic ${Object.keys(PRIMITIVES).filter((t) => regionLightKind(t) !== undefined).join('/')} with constant placement, or a constant-placement MESH (fable-mesh-lights) — V1-C2: emissive SDF/custom shapes are path-only and still glow`)
                 .add();
         }
         if (!hasConstantNonzeroEmission(mat.emission)) {   // C3: the ONE predicate
@@ -500,8 +514,9 @@ export function validate(
     // emission P5: a constant-ε SCATTERING medium routes to the tracking arms too,
     // under the computed measurement only.
     const trackScattering = strategy.measurement.scattering ?? 'full';
-    const sceneNeedsTracking = Object.values(scene.materials).some((m) =>
-        m.medium !== undefined && mediumRoutesToTracking(m.medium, mediumScatters(m.medium, trackScattering)));
+    const media = [...features.materials.media].map(name => ({ name, medium: scene.materials[name].medium! }));
+    const sceneNeedsTracking = media.some(({ medium }) =>
+        mediumRoutesToTracking(medium, mediumScatters(medium, trackScattering)));
 
     // Equiangular medium NEE — v1 scope pins (impl-plan-equiangular §3).
     if (strategy.estimator.mediumLightSampling === 'equiangular') {
@@ -555,15 +570,15 @@ export function validate(
         // STRAIGHT segment, but a scattering deflecting region's segments are BENT — the
         // placed point is not on the path. Reject the combination (the vertex estimator
         // handles bent events correctly via the arm-reported event ray).
-        const deflectingScatterer = Object.entries(scene.materials).find(([, m]) =>
-            m.medium !== undefined && mediumIsDeflecting(m.medium) && mediumMayScatter(m.medium));
+        const deflectingScatterer = media.find(({ medium }) =>
+            mediumIsDeflecting(medium) && mediumScatters(medium, trackScattering));
         if (deflectingScatterer !== undefined) {
             bag.error('incompatible-options',
-                `mediumLightSampling 'equiangular' cannot place samples inside a DEFLECTING medium (material '${deflectingScatterer[0]}' scatters along bent arcs — the straight-segment placement is off the path). Use 'vertex'`)
+                `mediumLightSampling 'equiangular' cannot place samples inside a DEFLECTING medium (material '${deflectingScatterer.name}' scatters along bent arcs — the straight-segment placement is off the path). Use 'vertex'`)
                 .add();
         }
         // The C5 silent-inert rule: the knob must control something.
-        if (strategy.estimator.directLighting === 'none' || !features.media.hasScatteringMedia) {
+        if (strategy.estimator.directLighting === 'none' || trackScattering === 'ignored' || !features.media.hasScatteringMedia) {
             bag.warning('invalid-setting',
                 `mediumLightSampling 'equiangular' controls nothing here (needs directLighting 'nee' AND scattering media) — the knob is inert`)
                 .add();
@@ -861,10 +876,10 @@ export function validate(
         if (wavelengths !== undefined && !color.wavelengthSamplers?.[wavelengths]) {
             bag.error('invalid-setting', `estimator.wavelengths '${wavelengths}' is not supported by color '${colorId}'`).add();
         }
-        for (const reason of colorId === 'spectral' ? spectralLimitations(scene) : []) {
+        for (const reason of colorId === 'spectral' ? spectralLimitations(scene, features.materials, trackScattering) : []) {
             bag.error('invalid-setting', reason).add();
         }
-        for (const warning of colorId === 'rgb' ? rgbPreviewWarnings(scene) : []) {
+        for (const warning of colorId === 'rgb' ? rgbPreviewWarnings(scene, features.materials) : []) {
             bag.warning('invalid-setting', warning).add();
         }
     }
@@ -876,12 +891,31 @@ export function validate(
         ['scattering', strategy.measurement.scattering, ['full', 'ignored']],
         ['shadows', strategy.measurement.shadows, ['opaque-dielectrics']],
         ['color', strategy.measurement.color, ['rgb', 'spectral']],
-        ['response', strategy.measurement.response, ['radiance']],
+        ['response', strategy.measurement.response, ['radiance', 'illustration']],
     ];
     for (const [field, value, legal] of measurementEnums) {
         if (value !== undefined && !legal.includes(value as string)) {
             bag.error('invalid-setting', `measurement.${field} must be one of ${legal.map((v) => `'${v}'`).join(' | ')} (got ${JSON.stringify(value)})`).add();
         }
+    }
+
+    const { measurement, estimator } = strategy;
+    if (measurement.response === 'illustration') {
+        const style = measurement.illustration;
+        if (!style) bag.error('invalid-setting', 'The illustration response requires measurement.illustration.').add();
+        else if (!Array.isArray(style.background) || style.background.length !== 3 || !style.background.every(Number.isFinite)) {
+            bag.error('invalid-setting', 'Illustration background must be a finite RGB triple.').add();
+        }
+        const policy = style?.interfaces?.dielectric;
+        if (policy && (policy.type !== 'refract' || policy.totalInternalReflection !== 'reflect' || !isLoopBudget(policy.maxCrossings))) {
+            bag.error('invalid-setting', `Use refract with totalInternalReflection "reflect" and an integer maxCrossings from 0 to ${maxLoopBudget}.`).add();
+        }
+        if ((measurement.color ?? 'rgb') !== 'rgb' || measurement.aovs?.length || measurement.maxBounces !== 0
+            || estimator.directLighting !== 'none' || estimator.russianRoulette !== null || estimator.accumulation.type !== 'oneshot') {
+            bag.error('invalid-setting', 'Use oneShot() for illustration. It requires RGB, zero path bounces, no AOVs, directLighting none, no roulette and oneshot accumulation.').add();
+        }
+    } else if (measurement.illustration !== undefined) {
+        bag.error('invalid-setting', 'measurement.illustration requires the illustration response.').add();
     }
 
     // First-hit pictures (components/aov): registry names, each at most once. RGB only: a
@@ -1386,6 +1420,73 @@ export function validate(
     }
 }
 
+/** Until each operation has a metric implementation, reject requests that
+ * would put Euclidean bounds, placement or light densities into a curved-space program. */
+function validateCurvedSpace(features: SceneFeatures, scene: SceneDescription, strategy: RenderStrategy, bag: DiagnosticBag): void {
+    const { measurement, estimator } = strategy;
+    const ambient = features.ambientSpace;
+    const spherical = ambient === 'spherical';
+    const reject = (reason: string) => bag.addError('invalid-setting', `Ambient space '${ambient}': ${reason}`);
+    const curvature = scene.ambientSpace.parameters?.curvature;
+    const expected = spherical ? 1 : -1;
+    if (curvature !== undefined && curvature !== expected) reject(`curvature must be ${expected}.`);
+    if (spherical) {
+        if (scene.environment && scene.environment.type !== 'none') reject('a closed great circle has no sky.');
+        const { position, target } = measurement.camera;
+        if (Array.isArray(position) && Array.isArray(target) &&
+            Math.hypot(...AMBIENT_SPACES[ambient].relativePosition(position, target)) < 1e-12) {
+            reject('camera and target must be distinct and non-antipodal.');
+        }
+    }
+    if (measurement.camera.type !== 'pinhole') reject('use a pinhole camera.');
+    if ((measurement.color ?? 'rgb') !== 'rgb') reject('only RGB is supported.');
+    if (estimator.lightSelection === 'bvh') reject('light BVH selection uses Euclidean bounds.');
+    if (estimator.objectDispatch === 'table') reject("table dispatch uses Euclidean boxes. Use 'unrolled'.");
+    if (scene.ambientMedium !== undefined) reject('only interior media are supported.');
+    if (features.media.hasNullInterfaces && estimator.directLighting !== 'none' && !AMBIENT_SPACES[ambient].crossingSegment) {
+        reject('direct lighting across null interfaces needs resumable geodesic segments.');
+    }
+    if (estimator.mediumLightSampling === 'equiangular' && !AMBIENT_SPACES[ambient].equiangular) {
+        reject('equiangular sampling is unsupported. Use vertex sampling.');
+    }
+    for (const name of features.materials.media) {
+        const { model, medium } = scene.materials[name];
+        if (!medium || name === scene.ambientMedium) continue;
+        if (model !== 'none' && !MATERIAL_MODELS[model]?.capabilities.transmission) {
+            reject(`material '${name}' needs a null or dielectric boundary for its medium.`);
+        }
+        if (isHeterogeneousMedium(medium) || isGlslExpression(medium.phase_g) || mediumIsDeflecting(medium)) {
+            reject(`material '${name}' supports only homogeneous media without a gradient index.`);
+        }
+    }
+    if (scene.environment && !['none', 'constant'].includes(scene.environment.type)) reject('use a constant sky or no environment.');
+    if (scene.environment?.type === 'constant' && scene.environment.sampleAsLight) reject('omit sampleAsLight on the sky. Sky radiance is scored on misses.');
+    for (const light of scene.lights) {
+        if (!lightSamplerSource(light.kind, features.ambientSpace)) reject(`no intrinsic sampler for '${light.kind}' lights.`);
+    }
+    scene.objects.forEach((o, i) => {
+        if (isInstancedObject(o)) return reject(`object ${i} uses unsupported ${o.kind} geometry.`);
+        if (isMeshObject(o)) {
+            if (o.closed) reject(`object ${i} needs a thin mesh. Closed mesh containment is Euclidean.`);
+        } else {
+            if (!PRIMITIVES[o.type]?.intrinsic?.[ambient]) reject(`object ${i} has no intrinsic implementation for '${o.type}'.`);
+            if (PRIMITIVES[o.type]?.intrinsicSdfOnly && o.backend === 'analytic') {
+                reject(`object ${i} only supports the sdf backend for '${o.type}'.`);
+            }
+        }
+        const limit = isMeshObject(o) ? meshScaleLimit(ambient, meshExtent(o.positions)) : primitiveScaleLimit(ambient, o);
+        const size = o.transform?.scale;
+        const initial = isValueParam(size) ? size.default ?? 1 : size ?? 1;
+        if (limit && initial >= limit.below) reject(`object ${i} needs ${limit.reason}.`);
+        if (isValueParam(size)) {
+            const floor = size.min !== undefined && size.min > 0 ? size.min : 1e-6;
+            if (initial < floor || (size.max !== undefined && (!Number.isFinite(size.max) || initial > size.max))) {
+                reject(`object ${i} needs a scale default within the positive slider range.`);
+            }
+        }
+    });
+}
+
 /**
  * Per-object geometry validation — ONE truth for top-level objects AND instanced
  * prototypes (audit A3: a prototype is an object description; shallow parallel checks
@@ -1496,7 +1597,9 @@ function validateGeometryObject(obj: PrimitiveObject | MeshObject, label: string
     const schema = desc.params;
     const known = new Map(schema.map((s) => [s.name, s]));
     for (const key of Object.keys(params)) {
-        if (!known.has(key)) {
+        if (key === 'center' && !known.has(key) && !desc.provides.analytic && !desc.local) {
+            bag.error('invalid-transform', `${label} (${type}): use transform.position instead of parameters.center.`).add();
+        } else if (!known.has(key)) {
             bag.warning('invalid-setting',
                 `${label} (${type}): unknown parameter '${key}' is ignored (valid: ${schema.map((s) => s.name).join(', ')})`)
                 .add();

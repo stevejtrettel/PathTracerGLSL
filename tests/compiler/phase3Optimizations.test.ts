@@ -48,7 +48,7 @@ describe('Phase 3 volume specializations (fog-area + pt-mis)', () => {
         expect(plan.program.intersection.sceneRegionAt).toBe(false);
 
         const frag = fragOf(fogArea, fogMisStrategy);
-        expect(frag).toContain('primitive_intersect_any(shadow_ray,');
+        expect(frag).toContain('primitive_intersect_any(segment.ray, dist)');
         expect(frag).toContain('Spectrum(exp(-');
         expect(frag).not.toContain('int scene_region_at(');
         expect(frag).not.toContain('bool is_null_interface(');
@@ -59,7 +59,7 @@ describe('Phase 3 volume specializations (fog-area + pt-mis)', () => {
         const trace = fnBody(frag, 'Radiance transport_trace(Ray ray) {');
         expect(trace).toContain('medium_sample_analytic_gray(');
         expect(frag).not.toContain('medium_sample_analytic(');
-        const st = fnBody(frag, 'Spectrum shadow_transmittance(Ray shadow_ray, Point light_p) {');
+        const st = fnBody(frag, 'Spectrum shadow_transmittance(GeodesicSegment segment) {');
         expect(st).toContain('Spectrum(exp(-');
         expect(frag).not.toContain('medium_transmittance_analytic(');
     });

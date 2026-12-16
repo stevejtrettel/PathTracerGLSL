@@ -10,7 +10,9 @@ import { projectRGB } from '../components/color/values.js';
 import type { SceneDescription, MeshObject, PackedPlacements, SpectrumValue } from './types.js';
 import type { PlacedScene, PlannedPrimitiveObject } from './plan/types.js';
 import { isAttributeValue } from './plan/types.js';
+import { regionMaterials } from './plan/regionMaterials.js';
 import type { DataLayout, MeshSlot, MeshLightSlot, BatchSlot, SceneTableSlot, LightTreeSlot } from '../components/data/ledger.js';
+import { channelExtern } from '../components/data/channels.js';
 import { similarityFromTransform, similarityApplyPoint, rigidInverse, type Similarity } from '../components/geometry/similarity.js';
 import { primitive, primitiveBounds } from '../components/geometry/index.js';
 import { transformAABB, type AABB } from '../components/accel/bvh/bvh.js';
@@ -77,13 +79,25 @@ export interface SceneDataPlan {
 }
 
 /** Build the scene-data plan from the placed scene, which every renderer on the scene shares. */
-export function sceneDataPlanOf(scene: SceneDescription, plan: PlacedScene): SceneDataPlan {
-    const { tenants, layout } = plan.data;
+export function sceneDataPlanOf(scene: SceneDescription, plan: PlacedScene, textures: ReadonlySet<string>): SceneDataPlan {
+    const { tenants } = plan.data;
+    // These channels share vertex indices but have independent storage. Once
+    // every shader is linked, an entire channel can disappear without moving
+    // a single vertex, record or BVH node in any other texture.
+    const totals = { ...plan.data.layout.totals };
+    for (const c of ['normals', 'uvs'] as const) {
+        if (!textures.has(channelExtern(c))) totals[c] = 0;
+    }
+    const layout = { ...plan.data.layout, totals };
     const meshObjects = sceneMeshes(scene.objects);
     const batchObjects = sceneInstanceBatches(scene.objects);
     const byRegion = new Map<number, PlannedPrimitiveObject>(plan.objects.map((o) => [o.index, o]));
     // A mesh emitter or table leaf has a CONSTANT placement (driven ones are excluded from both).
-    const constantPlacement = (ordinal: number): Similarity => plan.meshes.find((m) => m.ordinal === ordinal)!.placement as Similarity;
+    const constantPlacement = (ordinal: number): Similarity => {
+        const { placement } = plan.meshes.find(m => m.ordinal === ordinal)!;
+        if ('kind' in placement) throw new Error('Mesh tables and emitters require constant Euclidean placement');
+        return placement;
+    };
 
     const geometry: SceneDataPlan['geometry'] = meshObjects.map((mesh, i) => ({ mesh, slot: layout.meshes[i] }));
     batchObjects.forEach((b, ordinal) => {
@@ -181,10 +195,7 @@ export function sceneDataPlanOf(scene: SceneDescription, plan: PlacedScene): Sce
     }
 
     if (layout.regionMaterials !== undefined && tenants.tenants.regionMaterials !== null) {
-        // Every region is one planned object, mesh or batch; ids in region order.
-        const ids = [...plan.objects, ...plan.meshes, ...plan.instanceBatches]
-            .sort((a, b) => a.index - b.index)
-            .map((o) => o.materialId);
+        const ids = regionMaterials(plan).map(o => o.materialId);
         out.regionMaterials = { base: layout.regionMaterials.base, texels: Math.ceil(tenants.tenants.regionMaterials.count / 4), ids };
     }
 

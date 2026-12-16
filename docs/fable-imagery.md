@@ -1,10 +1,9 @@
 # fable-imagery.md — the imagery/polish pass
 
-**STATUS: owner-commissioned Jul 21 2026 — plan approved at menu level. P1 BUILT & GPU-verified
-Jul 21 (recorded design below — §7 forks 1–2 RESOLVED; the menu bullets became the concrete
-interface). P2–P5 pending.** Unlike the substrate batches, this pass is a MENU of small-to-medium
-items that compound into "images worth framing" — each its own gated mini-batch, one owner sweep
-at the end.
+**P1 and P2 are implemented.** The [surface coordinate contract](claude-surface-coordinates.md)
+supersedes their original coverage, coarse gates and signatures below.
+The [image texture proposal](claude-image-textures.md) treats the §6
+image and normal map work separately. The following is the original plan.
 
 **Order: P1 → P2 → P3 → P4 → P5** (charts feed expressions: `uv` must exist before
 formulas can use it).

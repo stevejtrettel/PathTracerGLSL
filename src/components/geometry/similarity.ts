@@ -259,3 +259,15 @@ export function classifySimilarity(g: Similarity): SimilarityKind {
     if (!isIdentityTranslation(g.translation)) return 'translation';
     return 'identity';
 }
+
+/** Recover a unit quaternion from right-handed orthonormal columns. Use
+ * the largest component as pivot so half turns are as stable as identity. */
+export function quatFromAxes([x, y, z]: [Vec3Tuple, Vec3Tuple, Vec3Tuple]): Quat {
+    const trace = x[0] + y[1] + z[2];
+    if (trace > 0) return quatNormalize([y[2]-z[1], z[0]-x[2], x[1]-y[0], 1+trace]);
+    if (x[0] >= y[1] && x[0] >= z[2]) {
+        return quatNormalize([1+2*x[0]-trace, x[1]+y[0], x[2]+z[0], y[2]-z[1]]);
+    }
+    if (y[1] >= z[2]) return quatNormalize([x[1]+y[0], 1+2*y[1]-trace, y[2]+z[1], z[0]-x[2]]);
+    return quatNormalize([x[2]+z[0], y[2]+z[1], 1+2*z[2]-trace, x[1]-y[0]]);
+}

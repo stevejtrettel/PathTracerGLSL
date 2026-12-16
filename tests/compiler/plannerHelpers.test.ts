@@ -82,13 +82,11 @@ describe('resolveSDFPlacement (maximal fold — impl-plan-placement-fold stage 2
         expect(parameters.offset).toBe(-2);
     });
 
-    it('RETAINED frame (keepsLocalFrame): the historical wrapper emission — center pre-folds into the placement', () => {
+    it('retained frames preserve the authored origin and local center', () => {
         const sdf: StandardSDF = { type: 'sphere', parameters: { center: [1, 0, 0], radius: 1 } };
         const { parameters, placement } = resolveSDFPlacement(sdf.type, sdf.parameters, { rotation: { axis: [0, 0, 1], angle: Math.PI / 2 } }, 0, true);
-        // local origin maps to R·center = (0,1,0); params center zeroed
-        expect(parameters.center).toEqual([0, 0, 0]);
-        expect(sim(placement).translation[0]).toBeCloseTo(0, 12);
-        expect(sim(placement).translation[1]).toBeCloseTo(1, 12);
+        expect(parameters.center).toEqual([1, 0, 0]);
+        expect(sim(placement).translation).toEqual([0, 0, 0]);
     });
 
     it('DRIVEN: keeps parameters local (no center fold) and builds the uniform record', () => {
@@ -166,9 +164,9 @@ describe('keepsLocalFrame (fable-imagery P1b — patterned+rotated shapes are no
     it('lambert + rotated sphere → folds (material does not read uv)', () => {
         expect(keepsLocalFrame(sphere(rot), scene('lambert'))).toBe(false);
     });
-    it('checker + rotated PLANE → folds (plane declares no uv chart)', () => {
+    it('checker + rotated plane retains the chart basis', () => {
         const plane: PrimitiveObject = { type: 'plane', parameters: { normal: [0, 1, 0], offset: 0 }, material: 'm', transform: rot };
-        expect(keepsLocalFrame(plane, scene('checker'))).toBe(false);
+        expect(keepsLocalFrame(plane, scene('checker'))).toBe(true);
     });
     // P2: an EXPRESSION material is procedural — a uv-formula on a rotated shape must keep its
     // frame too, else it silently falls back to an axis-aligned chart (re-introducing the P1b limit).

@@ -1,7 +1,6 @@
 // Core struct definitions
-// Provides: Ray, Hit, Frame, LightSample, MaterialProperties
+// Provides: Ray, Aim, Hit, Frame, LightSample, MaterialProperties
 
-#define Point vec3
 #define Direction vec3
 
 // A geodesic seed: a position + unit direction (a point of the unit tangent bundle). No search
@@ -12,6 +11,14 @@ struct Ray {
     Point origin;
     Direction direction;
     Wavelengths wl;
+};
+
+// One connection between two points, before any numerical escape.
+// Zero spread marks a singular connection with no distinguished tangent.
+struct Aim {
+    Direction direction;   // unit tangent at the starting point
+    float distance;        // travel along this arc
+    float spread2;         // transverse area per unit solid angle
 };
 
 struct Frame {
@@ -37,6 +44,7 @@ struct Hit {
     int region_from;    // medium behind the boundary (-1 = ambient) — §4.2 classification
     int region_to;      // medium ahead of the boundary — emission keys on this (§6.2)
     int region_owner;   // whose surface this IS (§4.3) — material_of(region_owner) shades (§4.1)
+    vec3 localP;        // Log at the placement origin in rigid local axes, in intrinsic units.
     vec2 uv;            // surface coordinates: the shape's own chart (<type>_uv) when it declares
                         // one, interpolated vertex uvs on meshes, else the planar placeholder
                         // (x, z)·UV_PLANAR_SCALE. Read by scene_material_properties (checker and
@@ -89,8 +97,8 @@ struct LightQuery {
 struct LightSample {
     Direction wi;         // toward the light, unit
     float distance;       // to the sampled point (MAX_DIST for the environment and directional lights)
-    Spectrum radiance;    // incident radiance, WITHOUT visibility (delta lights fold 1/d² in)
-    float pdf;            // total: selection × per-light, in solid-angle measure
+    Spectrum radiance;    // before visibility, including spreading for point and spot sources
+    float pdf;            // selection × per-light (discrete mass for delta, solid-angle density otherwise)
     uint flags;
     int light_id;
 };

@@ -23,7 +23,7 @@ float torus_sdf(vec3 p, Torus t) {
 // Surface parameterization — the torus's OWN two angles, which is the whole appeal of
 // charting one: u runs around the ring, v around the tube. Both in [0,1).
 vec2 torus_uv(vec3 p, Torus t) {
-    float u = atan(p.z, p.x) / TWO_PI + 0.5;
-    float v = atan(p.y, length(p.xz) - t.ringRadius) / TWO_PI + 0.5;
+    float u = chart_angle(p.xz) / TWO_PI + 0.5;
+    float v = chart_angle(vec2(length(p.xz) - t.ringRadius, p.y)) / TWO_PI + 0.5;
     return vec2(u, v);
 }

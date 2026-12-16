@@ -10,6 +10,7 @@ import type { RenderPlan } from '../plan/types.js';
 export interface ShaderDocContext {
     sceneId: string;
     strategyId: string;
+    shading?: string;
     color: 'rgb' | 'spectral';
     directLighting: string;          // 'none' | 'nee' | 'mis'
     maxBounces: number;
@@ -32,13 +33,17 @@ export function buildShaderDocContext(plan: RenderPlan, sceneId: string, strateg
         counts.set('instance-batch', (counts.get('instance-batch') ?? 0) + plan.instanceBatches.length);
     }
     const geometrySummary = [...counts.entries()]
-        .map(([k, n]) => `${n} ${k}${n === 1 ? '' : k.endsWith('x') || k.endsWith('sh') ? 'es' : 's'}`)
+        .map(([k, n]) => {
+            if (n === 1) return `1 ${k}`;
+            if (k === 'torus') return `${n} tori`;
+            return `${n} ${k}${k.endsWith('x') || k.endsWith('sh') ? 'es' : 's'}`;
+        })
         .join(', ');
 
-    const surfaceMats = plan.materials
+    const surfaceMats = plan.boundaryMaterials
         .filter((m) => m.model !== 'none' && m.model !== 'emitter')
         .map((m) => `${m.id}=${m.name}`);
-    const emitterMats = plan.materials
+    const emitterMats = plan.boundaryMaterials
         .filter((m) => m.model === 'emitter')
         .map((m) => `${m.id}=${m.name.startsWith('__light_') ? 'light' : m.name}`);
     const allMatLabels = [...surfaceMats, ...emitterMats];
@@ -46,8 +51,7 @@ export function buildShaderDocContext(plan: RenderPlan, sceneId: string, strateg
         ? allMatLabels.join(', ')
         : `${allMatLabels.slice(0, 6).join(', ')}, ... (${allMatLabels.length} total)`;
 
-    const medMats = plan.materials
-        .filter((m) => m.medium !== null)
+    const medMats = plan.mediumMaterials
         .map((m) => `${m.id}=${m.name}`);
     const mediumRoster = medMats.length === 0
         ? null
@@ -62,6 +66,7 @@ export function buildShaderDocContext(plan: RenderPlan, sceneId: string, strateg
     return {
         sceneId,
         strategyId,
+        shading: plan.program.measurement.illustration?.shading,
         color: plan.program.measurement.color,
         directLighting: dl,
         maxBounces: plan.program.measurement.maxBounces,
@@ -77,7 +82,8 @@ export function formatShaderHeader(doc: ShaderDocContext): string {
     const colorTag = doc.color === 'spectral' ? 'Spectral' : 'RGB';
     const dlTag = doc.directLighting === 'mis' ? 'MIS' : doc.directLighting === 'nee' ? 'NEE' : 'BSDF-only';
     const rrTag = doc.russianRouletteStart !== null ? `RR >= ${doc.russianRouletteStart}` : 'no RR';
-    const line1 = `// Scene: ${doc.sceneId} | Strategy: ${doc.strategyId} (${colorTag}, ${dlTag}, ${rrTag}, max ${doc.maxBounces} bounces)`;
+    const mode = doc.shading ? `one shot, ${doc.shading} shading` : `${colorTag}, ${dlTag}, ${rrTag}, max ${doc.maxBounces} bounces`;
+    const line1 = `// Scene: ${doc.sceneId} | Strategy: ${doc.strategyId} (${mode})`;
     const parts: string[] = [];
     if (doc.geometrySummary) parts.push(`Geometry: ${doc.geometrySummary}`);
     if (doc.materialRoster) parts.push(`Materials: ${doc.materialRoster}`);
@@ -167,6 +173,7 @@ export function commentForTopLevel(
     }
     if (name === 'light_sample_direct_medium') return once('nee-med', 'Direct lighting from medium scatter event');
     if (name === 'transport_trace') {
+        if (doc?.shading) return once('trace', 'Shade the first visible surface');
         if (doc) {
             const dl = doc.directLighting === 'mis' ? ', MIS' : doc.directLighting === 'nee' ? ', NEE' : '';
             return once('trace', `Path trace loop (max ${doc.maxBounces} bounces${dl})`);
@@ -175,7 +182,7 @@ export function commentForTopLevel(
     }
 
     // Main
-    if (name === 'main') return once('main', 'Per-pixel sample & progressive accumulation');
+    if (name === 'main') return once('main', doc?.shading ? 'One ray through the pixel centre' : 'Per-pixel sample & progressive accumulation');
 
     return null;
 }
@@ -208,7 +215,11 @@ export function transportLoopComments(fn: FnDefNode): Map<number, string> {
             markedIntersect = true;
             continue;
         }
-        if (!markedEmit && s.kind === 'var_stmt' && s.declarators[0]?.name === 'mat_emit') {
+        // A single emitting region (== id) or all interior regions (>= 0).
+        const directEmitter = s.kind === 'if' && s.cond.kind === 'binary'
+            && (s.cond.op === '==' || s.cond.op === '>=')
+            && s.cond.left.kind === 'member' && s.cond.left.property === 'region_to';
+        if (!markedEmit && (directEmitter || (s.kind === 'var_stmt' && s.declarators[0]?.name === 'mat_emit'))) {
             out.set(i, `// ${step++}. Score emitter hit & check bounce budget`);
             markedEmit = true;
             continue;

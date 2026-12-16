@@ -3,36 +3,27 @@
 import { emissionMayBeNonzero } from '../../components/color/values.js';
 import type { SceneDescription } from '../types.js';
 import { isEmissiveMedium, isInstancedObject, mediumMayScatter } from '../types.js';
-import type { SceneFeatures } from './types.js';
+import type { MaterialUse, SceneFeatures } from './types.js';
 import { samplableEmitterObjects } from '../plan/dataTenants.js';
 
 
-export function analyze(scene: SceneDescription): SceneFeatures {
-    // --- Media (§3.5/§3.6, fable-volumetric-component.md) ---
-    // (No geometry backend counts, per-model flags, or heterogeneous flag here — C4:
-    // the census carries exactly what Validator/Planner read; routing predicates like
-    // mediumRoutesToTracking are computed at their decision sites from shared types.ts
-    // predicates, never mirrored as census fields.)
-    let hasMedia = scene.ambientMedium !== undefined;
-    let hasScatteringMedia = false;
-    // ambientMedium is a material NAME — its medium block is censused by the loop below.
-    let hasEmissiveMedia = false;
-    let hasNullInterfaces = false;
-
-    const surfaceMaterials = new Set<string>();
+/** Conservative structural reachability. No visibility, camera or slider-default
+ * assumptions. Validation still checks every definition, including unused ones. */
+export function materialUseOf(scene: SceneDescription): MaterialUse {
+    const boundaries = new Set<string>();
     for (const obj of scene.objects) {
-        surfaceMaterials.add(isInstancedObject(obj) ? obj.prototype.material : obj.material);
+        boundaries.add(isInstancedObject(obj) ? obj.prototype.material : obj.material);
     }
-
+    const media = new Set<string>();
     for (const [name, mat] of Object.entries(scene.materials)) {
-        if (mat.model === 'none' && surfaceMaterials.has(name)) hasNullInterfaces = true;
-
-        if (mat.medium !== undefined) {
-            hasMedia = true;
-            if (mediumMayScatter(mat.medium)) hasScatteringMedia = true;   // the ONE census predicate (types.ts)
-            if (isEmissiveMedium(mat.medium)) hasEmissiveMedia = true;
-        }
+        if (mat.medium !== undefined && (boundaries.has(name) || name === scene.ambientMedium)) media.add(name);
     }
+    return { boundaries, media };
+}
+
+export function analyze(scene: SceneDescription): SceneFeatures {
+    const materials = materialUseOf(scene);
+    const media = [...materials.media].map(name => scene.materials[name].medium!);
 
     // --- Lighting: every AUTHORED light counts (registered or not — authoring INTENT,
     // so the no-lights check never stacks on a per-light kind rejection) + every scene
@@ -55,6 +46,7 @@ export function analyze(scene: SceneDescription): SceneFeatures {
 
     return {
         ambientSpace: scene.ambientSpace.type,
+        materials,
         geometry: {
             hasMeshes: scene.objects.some((o) => 'kind' in o),
         },
@@ -62,10 +54,11 @@ export function analyze(scene: SceneDescription): SceneFeatures {
             totalLightCount,
         },
         media: {
-            hasMedia,
-            hasScatteringMedia,
-            hasEmissiveMedia,
-            hasNullInterfaces,
+            // A named exterior is a reference even before validation resolves it.
+            hasMedia: scene.ambientMedium !== undefined || media.length > 0,
+            hasScatteringMedia: media.some(mediumMayScatter),
+            hasEmissiveMedia: media.some(isEmissiveMedium),
+            hasNullInterfaces: [...materials.boundaries].some(name => scene.materials[name]?.model === 'none'),
         },
         environment: {
             samplable: envSamplable,

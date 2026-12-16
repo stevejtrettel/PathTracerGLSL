@@ -30,9 +30,13 @@ ${aovs.map((p) => `    vec3 ${p.name}_sample;\n`).join('')}    Radiance L = tran
  *  can read its new value — then write every picture to its output. An AOV is folded in by
  *  the mode's rule like the main picture, with its own sample in place of `color` (AOV values
  *  are not radiance, so they skip color_to_pixel). */
-function generateMain(pictures: PlannedPicture[]): string {
+function generateMain(pictures: PlannedPicture[], illustration: boolean): string {
     const main = pictures[0];
-    const lines = ['void main() {', cameraSample(pictures.filter((p) => p.role === 'aov')), ''];
+    // gl_FragCoord is already the pixel centre. Use the centre of the lens as well.
+    const trace = illustration ? `    vec2 film = gl_FragCoord.xy + u_pixelOffset;
+    Ray ray = camera_generateRay(film, vec2(0.5), Wavelengths(0.0));
+    vec3 color = transport_trace(ray);` : cameraSample(pictures.filter(p => p.role === 'aov'));
+    const lines = ['void main() {', trace, ''];
     const history = pictures.filter((p) => p.previous !== null);
     if (history.length > 0) {
         lines.push('    ivec2 coord = ivec2(gl_FragCoord.xy);');
@@ -59,16 +63,17 @@ export function contributeAccumulation(plan: RenderPlan, bag: DiagnosticBag): Fe
         return { ...emptyContribution('accumulation'), blocks: [{ origin: `generated:main-${type}`, source: '// unsupported accumulation' }] };
     }
     const statName = requestedStatistic(plan.program.estimator.accumulation);
+    const illustration = plan.program.illustration !== undefined;
 
     // Each picture's previous-frame sampler, declared HERE because main() reads it — the same
     // planned list the pass inputs are bound from, so declaration and binding cannot differ.
     // A mode that reads no history (oneshot) has none: its programs carry no dead sampler.
-    const inputDecls = plan.pipeline.pictures
-        .filter((p) => p.previous !== null)
-        .map((p) => `uniform sampler2D ${p.previous};`);
+    const framebufferInputs = plan.pipeline.pictures.flatMap(p => p.previous === null ? [] : [p.previous]);
+    const inputDecls = framebufferInputs.map(name => `uniform sampler2D ${name};`);
 
     return {
         ...emptyContribution('accumulation'),
+        framebufferInputs,
         blocks: [
             ...(inputDecls.length
                 ? [{ origin: 'generated:accumulation-inputs', source: inputDecls.join('\n') }]
@@ -78,13 +83,14 @@ export function contributeAccumulation(plan: RenderPlan, bag: DiagnosticBag): Fe
             ...(statName !== null
                 ? [{ origin: `components/accumulator/${statName}/${statName}.glsl`, source: d.statistics[statName].glsl }]
                 : []),
-            { origin: 'generated:accumulation-main', source: generateMain(plan.pipeline.pictures) },
+            { origin: 'generated:accumulation-main', source: generateMain(plan.pipeline.pictures, illustration) },
         ],
         // Engine builtins declared where READ (the core.ts discipline).
         uniforms: [
-            { name: 'u_sampleCount', type: 'int', parameterPath: 'engine.sampleCount' },
+            ...(!illustration ? [{ name: 'u_sampleCount', type: 'int' as const, parameterPath: 'engine.sampleCount' }] : []),
             { name: 'u_pixelOffset', type: 'vec2', parameterPath: 'engine.pixelOffset', default: [0, 0] },
         ],
-        requires: ['pixel_sample', 'camera_generateRay', 'wavelengths_sample', 'transport_trace', 'color_to_pixel'],
+        requires: illustration ? ['camera_generateRay', 'transport_trace']
+            : ['pixel_sample', 'camera_generateRay', 'wavelengths_sample', 'transport_trace', 'color_to_pixel'],
     };
 }

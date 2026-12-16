@@ -8,14 +8,14 @@
 //   'disjoint' — every volume interior is provably pairwise disjoint (with safety pad),
 //                and any bounded medium is disjoint from all other scene surfaces;
 //                surface hits classify region_from/to purely from face orientation.
-//   'nested'   — overlapping, driven, or instanced volumes; scene_intersect probes
+//   'nested'   — overlapping, driven, or unproven volumes; scene_intersect probes
 //                scene_region_at over volume-claiming regions only.
 
 import type { AABB } from '../../components/accel/bvh/bvh.js';
 import { primitive, primitiveBounds } from '../../components/geometry/index.js';
-import { similarityApplyPoint, similarityInverse, type Similarity, type Vec3Tuple } from '../../components/geometry/similarity.js';
+import { similarityApplyPoint, similarityFromTransform, similarityInverse, type Similarity, type Vec3Tuple } from '../../components/geometry/similarity.js';
 import { modelTransmission } from '../../components/materials/index.js';
-import type { SceneDescription } from '../types.js';
+import { isInstancedObject, type ObjectDescription } from '../types.js';
 import {
     isDrivenPlacement,
     type PlannedMaterial,
@@ -90,7 +90,7 @@ function primitiveWorldBox(obj: Pick<ScenePrimitiveObject, 'type' | 'parameters'
 
 function meshWorldBox(mesh: Pick<SceneMesh, 'localBox' | 'placement'>): AABB | null {
     if (mesh.localBox === undefined) return null;
-    if (isDrivenPlacement(mesh.placement)) return null;
+    if ('kind' in mesh.placement) return null;
     return transformAABB(mesh.localBox, mesh.placement);
 }
 
@@ -123,12 +123,14 @@ function planeParamsOf(obj: Pick<ScenePrimitiveObject, 'type' | 'parameters' | '
     };
 }
 
+type Sphere = { center: Vec3Tuple; radius: number };
+
 interface VolumeEntry {
     index: number;
     hasMedium: boolean;
     isDriven: boolean;
     box: AABB | null;
-    sphere?: { center: Vec3Tuple; radius: number };
+    sphere?: Sphere;
 }
 
 function placementIsDriven(p: PlannedPlacement | undefined): boolean {
@@ -149,7 +151,7 @@ function volumesOverlap(a: VolumeEntry, b: VolumeEntry): boolean {
 
 /** True when a sphere volume `(center, radius)` is strictly disjoint from a primitive object `o`.
  *  Uses conservative 1-Lipschitz SDF evaluation when `o` has a verified TS field (e.g. marbles in a dish). */
-function sphereDisjointFromPrimitive(sphere: { center: Vec3Tuple; radius: number }, o: ScenePrimitiveObject): boolean {
+function sphereDisjointFromPrimitive(sphere: Sphere, o: ScenePrimitiveObject): boolean {
     const obox = primitiveWorldBox(o);
     if (obox !== null) {
         const sbox: AABB = {
@@ -177,6 +179,20 @@ function sphereDisjointFromPrimitive(sphere: { center: Vec3Tuple; radius: number
     return dist > sphere.radius + DISJOINT_PAD;
 }
 
+/** Match the canonical sphere parameters and similarity used by the scene-data
+ *  packer. Rotation fixes an origin-centred sphere, but moves an offset centre. */
+function instanceSpheres(batch: SceneInstanceBatch, authored?: ObjectDescription): Sphere[] | null {
+    const proto = batch.prototype;
+    if (proto.backend !== 'primitive' || proto.shapeType !== 'sphere'
+        || !authored || !isInstancedObject(authored) || !Array.isArray(authored.placements)) return null;
+    const { center = [0, 0, 0], radius } = proto.parameters;
+    if (typeof radius !== 'number' || !Array.isArray(center)) return null;
+    return authored.placements.map(placement => {
+        const g = similarityFromTransform(placement);
+        return { center: similarityApplyPoint(g, center as Vec3Tuple), radius: radius * g.scale };
+    });
+}
+
 /** Classify a scene's containment regime from its planned geometry and materials. */
 export function classifyContainment(
     objects: ReadonlyArray<ScenePrimitiveObject>,
@@ -184,11 +200,11 @@ export function classifyContainment(
     batches: ReadonlyArray<SceneInstanceBatch>,
     materials: ReadonlyArray<PlannedMaterial>,
     hasAmbientMedium: boolean,
-    authoredObjects?: ReadonlyArray<SceneDescription['objects'][number]>,
+    authoredObjects?: ReadonlyArray<ObjectDescription>,
 ): ContainmentRegime {
     const byId = new Map(materials.map((m) => [m.id, m]));
     const volumes: VolumeEntry[] = [];
-    const nonVolumeBatchSpheres: Array<{ center: Vec3Tuple; radius: number }> = [];
+    const nonVolumeBatchSpheres: Sphere[] = [];
     let hasUncheckedInteriorBatch = false;
     let hasUncheckedSurfaceBatch = false;
 
@@ -214,7 +230,7 @@ export function classifyContainment(
         volumes.push({
             index: m.index,
             hasMedium: mat.medium !== null,
-            isDriven: placementIsDriven(m.placement),
+            isDriven: isDrivenPlacement(m.placement),
             box: meshWorldBox(m),
         });
     }
@@ -229,33 +245,8 @@ export function classifyContainment(
     for (const b of batches) {
         const mat = byId.get(b.materialId);
         const authored = canCheckBatches ? authoredObjects[b.index] : undefined;
-        const sphereBatch = authored !== undefined
-            && 'kind' in authored && authored.kind === 'instanced'
-            && Array.isArray(authored.placements)
-            && !('kind' in authored.prototype) && authored.prototype.type === 'sphere'
-            ? { proto: authored.prototype, placements: authored.placements }
-            : null;
-
-        const extractSpheres = (): Array<{ center: Vec3Tuple; radius: number }> | null => {
-            if (sphereBatch === null) return null;
-            const baseR = sphereBatch.proto.parameters.radius;
-            const baseC = sphereBatch.proto.parameters.center ?? [0, 0, 0];
-            if (typeof baseR !== 'number' || !Array.isArray(baseC)) return null;
-            const list: Array<{ center: Vec3Tuple; radius: number }> = [];
-            for (const pl of sphereBatch.placements) {
-                const s = pl.scale ?? 1.0;
-                const pos = pl.position ?? [0, 0, 0];
-                if (typeof s !== 'number' || !Array.isArray(pos)) return null;
-                list.push({
-                    center: [baseC[0] * s + pos[0], baseC[1] * s + pos[1], baseC[2] * s + pos[2]],
-                    radius: baseR * s,
-                });
-            }
-            return list;
-        };
-
+        const spheres = instanceSpheres(b, authored);
         if (b.hasInterior === true) {
-            const spheres = extractSpheres();
             if (spheres === null || mat === undefined) {
                 hasUncheckedInteriorBatch = true;
                 continue;
@@ -273,7 +264,6 @@ export function classifyContainment(
                 });
             }
         } else {
-            const spheres = extractSpheres();
             if (spheres === null) {
                 hasUncheckedSurfaceBatch = true;
                 continue;

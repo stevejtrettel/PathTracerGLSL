@@ -1,43 +1,46 @@
 // compiler/plan/Planner.ts
 
+import { AMBIENT_SPACES, framePoint, frameTangent, intrinsicFrame } from '../../components/ambient/index.js';
 import { isDrivenRadiometric } from '../../components/color/values.js';
+import { planIllustration } from './illustration.js';
 import { namedKindOf, SPECTRUM_KINDS } from '../../components/color/spectra/index.js';
 import { COLOR_MODELS, resolveWavelengthSampler } from '../../components/color/index.js';
-import type { SceneDescription, RenderStrategy, MaterialModel, MediumDescription, MeshObject, Vec3, MaterialProperty, BlackbodyValue, GlslExpression, ValueParam, Transform, ParameterMetadata, SpectrumValue, DataReads, SpectralIndex } from '../types.js';
-import { isValueParam, mediumRoutesToTracking, mediumWeightsAbsorption, mediumScatters, isMeshObject, isInstancedObject } from '../types.js';
+import type { PrimitiveObject, SceneDescription, RenderStrategy, MaterialModel, MediumDescription, MeshObject, Vec3, MaterialProperty, BlackbodyValue, GlslExpression, ValueParam, Transform, ParameterMetadata, SpectrumValue, DataReads, SpectralIndex } from '../types.js';
+import { isPrimitiveObject, isValueParam, mediumRoutesToTracking, mediumWeightsAbsorption, mediumScatters, isMeshObject, isInstancedObject } from '../types.js';
 import type { SceneFeatures } from '../analyze/types.js';
+import { materialUseOf } from '../analyze/Analyzer.js';
 import { resolveColorProperty, resolveScalarProperty } from './values.js';
 import { MATERIAL_MODELS, modelTwoSidedShading, modelTerminatesOnHit, modelIndexRow, EMISSION_KEY } from '../../components/materials/index.js';
 import { LIGHT_KINDS, applyAuthoredDefaults, DEFAULT_LIGHT_SELECTION } from '../../components/lights/index.js';
-import { isRadiometric } from '../../components/descriptors.js';
+import { isRadiometric, type AuthoredParamSpec } from '../../components/descriptors.js';
 import { lightTableLayout } from '../../components/lights/table.js';
 import { meshWorldArea } from '../../components/lights/mesh/mesh.js';
 import { tonemapModel } from '../../components/tonemap/index.js';
 import { VOLUME_SCATTERING_MODELS } from '../../components/volume_scattering/index.js';
-import { PRIMITIVES, primitive, primitiveBounds, canonicalizePrimitiveParameters, classifyPlacement, resolveBackend } from '../../components/geometry/index.js';
+import { PRIMITIVES, primitive, primitiveBounds, canonicalizePrimitiveParameters, classifyPlacement, foldPlacementIntoParameters, derivedFold, resolveBackend } from '../../components/geometry/index.js';
 import {
     IDENTITY_QUAT,
     isDrivenTransform,
     isIdentityRotation,
+    isIdentityTranslation,
+    quatFromAxes,
     quatFromAxisAngle,
     quatNormalize,
     rigidInverse,
-    similarityCompose,
     similarityFromTransform,
     quaternionProblem,
     type Quat,
-    type Similarity,
     type Vec3Tuple,
 } from '../../components/geometry/similarity.js';
 import { DiagnosticBag } from '../../errors/core/DiagnosticBag.js';
-import type { RenderPlan, PlacedScene, ScenePlan, ScenePrimitiveObject, SceneMesh, SceneInstanceBatch, SceneLight, PlannedPrimitiveObject, PlannedMesh, PlannedInstanceBatch, PlannedMaterial, PlannedMedium, PlannedLight, PlannedSceneTable, ProgramDescription, PlannedPipeline, DrivenPlacement, PlannedPlacement, ResolvedProperty, ResolvedEnvironment } from './types.js';
-import { isDrivenPlacement } from './types.js';
-import { sceneMeshes } from '../../components/intersection/mesh/mesh.js';
+import type { RenderPlan, PlacedScene, ScenePlan, ScenePrimitiveObject, SceneMesh, SceneInstanceBatch, SceneLight, PlannedPrimitiveObject, PlannedMesh, PlannedInstanceBatch, PlannedMaterial, PlannedMedium, PlannedLight, PlannedSceneTable, ProgramDescription, PlannedPipeline, DrivenPlacement, PlannedPlacement, PlannedFrame, ResolvedProperty, ResolvedEnvironment } from './types.js';
+import { meshScaleLimit, primitiveScaleLimit, type ScaleLimit } from '../analyze/intrinsicScale.js';
+import { meshExtent, meshChartScale, sceneMeshes } from '../../components/intersection/mesh/mesh.js';
 import { meshLocalBox } from '../../components/intersection/mesh/topology.js';
-import { dataTenantsOf, keepsLocalFrame, materialReadsUv, lightRosterOf, authoredLightEmission, batchNeedsInterior, batchPlacementRecordOf, lightBatchesOf, samplesBatchLights, dataReadsOf, unionDataReads } from './dataTenants.js';
+import { type FrameDemand, dataTenantsOf, keepsLocalFrame, materialReadsLocal, materialReadsUv, lightRosterOf, authoredLightEmission, batchNeedsInterior, batchPlacementRecordOf, lightBatchesOf, samplesBatchLights, dataReadsOf, unionDataReads } from './dataTenants.js';
 import { planDataLayout } from '../../components/data/ledger.js';
 import { resolveMeasurement } from './measurement.js';
-import { classifyContainment } from './containment.js';
+import { classifyContainment, volumeRegionIdsOf, type ContainmentRegime } from './containment.js';
 import { AOVS } from '../../components/aov/index.js';
 import { planPictures, pictureBuffer, bufferRef, ACCUMULATION_BUFFER } from './pictures.js';
 import { sceneInstanceBatches, instanceAttributeRows, placementCount } from '../../components/intersection/instancing/instancing.js';
@@ -71,18 +74,109 @@ function resolveEnvironment(env: SceneDescription['environment']): ResolvedEnvir
  * renderer on the scene sees the same scene facts at the same addresses.
  */
 export function planRenderers(features: SceneFeatures, scene: SceneDescription, strategies: RenderStrategy[], bag: DiagnosticBag): { reads: DataReads; placed: PlacedScene; plans: RenderPlan[] } {
-    const scenePlan = planScene(scene, bag);
-    const programs = strategies.map((strategy) => planProgram(features, scene, strategy, scenePlan));
-    const reads = unionDataReads(programs.map(dataReadsOf));
-    const placed = placeScene(scene, scenePlan, reads);
-    return { reads, placed, plans: programs.map((program) => ({ ...placed, program, pipeline: planPipeline(program) })) };
+    const scenePlan = planScene(scene, bag, features.materials);
+    // The containment proof depends only on geometry and interiors, even when
+    // strategies choose different intersection backends or volume estimators.
+    const { objects, meshes, instanceBatches, materials, ambientMedium } = scenePlan;
+    // A Euclidean box cannot prove hyperbolic volumes disjoint. Use the
+    // intrinsic signed-distance query whenever there are interior regions.
+    const containment = features.ambientSpace === 'euclidean'
+        ? classifyContainment(objects, meshes, instanceBatches, materials, ambientMedium >= 0, scene.objects)
+        : volumeRegionIdsOf(objects, meshes, instanceBatches, materials).size ? 'nested' : 'none';
+    const programs = strategies.map((strategy) => planProgram(features, scene, strategy, scenePlan, containment, bag));
+    const reads = unionDataReads(programs.map(program => dataReadsOf(program, scenePlan)));
+    // Only table consumers constrain shared table eligibility. The actual
+    // rigid wrappers remain private to programs that read these coordinates.
+    const tableReaders = programs.filter(p => p.intersection.objectDispatch === 'table').map(p => directCoordinates(p.illustration));
+    const placed = placeScene(scene, scenePlan, reads, {
+        uv: tableReaders.some(d => d.uv), local: tableReaders.some(d => d.local),
+    });
+    const plans = programs.map(program => {
+        const shader = directCoordinates(program.illustration);
+        const objects = shader.uv || shader.local ? placed.objects.map(o => {
+            const obj = scene.objects[o.index];
+            if (!obj || !isPrimitiveObject(obj) || !obj.transform || isDrivenTransform(obj.transform)) return o;
+            if (scene.ambientSpace.type === 'euclidean' && !keepsLocalFrame(obj, scene, shader)) return o;
+            return planPrimitive(scene, obj, o.index, o.materialId, resolveBackend(obj.type, obj.backend)!, shader);
+        }) : placed.objects;
+        return { ...placed, objects, program, pipeline: planPipeline(program) };
+    });
+    return { reads, placed, plans };
+}
+
+function directCoordinates(style: ProgramDescription['illustration']): FrameDemand {
+    return { uv: style?.shaders.some(s => s.readsUv), local: style?.shaders.some(s => s.readsLocal) };
+}
+
+/** Light records need world coordinates even when intersection retains a local
+ * frame. Intrinsic emitters have a centre and any direction is based there.
+ * The rigid motion acts on that tangent at the local centre, after scaling. */
+function emitterParameters({ type, parameters, intrinsicPose, placement }: ScenePrimitiveObject) {
+    if (!intrinsicPose) {
+        return placement && !('kind' in placement)
+            ? foldPlacementIntoParameters(type, parameters, placement) : parameters;
+    }
+    const center = parameters.center as number[];
+    const world = { ...parameters };
+    world.center = framePoint(intrinsicPose, center);
+    for (const row of primitive(type).params) {
+        if (row.kind === 'direction') world[row.name] = frameTangent(intrinsicPose, center, parameters[row.name] as Vec3);
+    }
+    return world;
+}
+
+function embedPoints(scene: SceneDescription, values: Record<string, unknown>, rows: readonly AuthoredParamSpec[]) {
+    const embed = AMBIENT_SPACES[scene.ambientSpace.type]?.embedPoint;
+    if (embed) for (const row of rows) {
+        if (row.kind === 'point') values[row.name] = embed(values[row.name] as Vec3);
+    }
+}
+
+/** The same canonical placement decision serves material and direct shader readers.
+ * A shader's extra frame is private to its unrolled program, never packed in shared data. */
+function planPrimitive(scene: SceneDescription, obj: PrimitiveObject, index: number, materialId: number,
+    backend: 'analytic' | 'sdf', shader: FrameDemand = {}): ScenePrimitiveObject {
+    const { type, name, transform } = obj;
+    const base = { index, materialId, type, name };
+    const ambient = scene.ambientSpace.type;
+    if (ambient !== 'euclidean') {
+        const d = primitive(type);
+        const limit = isValueParam(transform?.scale) ? primitiveScaleLimit(ambient, obj) : undefined;
+        const { frame, scale } = planFrame(ambient, transform, index, limit);
+        const local = canonicalizePrimitiveParameters(type, obj.parameters);
+        // Scale intrinsic lengths before the exponential map. Live scale does both in GLSL.
+        const parameters = scale === 1 ? local : derivedFold(d, local, {
+            scale, rotation: IDENTITY_QUAT, translation: [0, 0, 0],
+        });
+        if (!frame?.liveScale) embedPoints(scene, parameters, d.params);
+        let pose = frame;
+        if (pose && !pose.live && type === 'sphere' && !shader.uv && !shader.local
+            && !materialReadsUv(obj.material, scene) && !materialReadsLocal(obj.material, scene)) {
+            parameters.center = framePoint(pose, parameters.center as number[]);
+            pose = undefined;
+        }
+        return { ...base, intersect: backend === 'sdf' || d.intrinsicSdfOnly ? 'march' : 'closed-form',
+            parameters, ...(pose ? { intrinsicPose: pose } : {}) };
+    }
+    const driven = isDrivenTransform(transform);
+    const retain = !driven && keepsLocalFrame(obj, scene, shader);
+    if (backend === 'sdf') {
+        return { ...base, intersect: 'march', ...resolveSDFPlacement(type, obj.parameters, transform, index, retain) };
+    }
+    if (driven || retain) {
+        return { ...base, intersect: 'closed-form', parameters: canonicalizePrimitiveParameters(type, obj.parameters),
+            placement: driven ? buildDrivenPlacement(transform!, index) : placementOf(transform) };
+    }
+    const { parameters, residual } = classifyPlacement(type, obj.parameters, placementOf(transform));
+    const identity = isIdentityRotation(residual.rotation) && residual.scale === 1 && isIdentityTranslation(residual.translation);
+    return { ...base, intersect: 'closed-form', parameters, ...(!identity ? { placement: residual } : {}) };
 }
 
 /**
  * What the scene is (ScenePlan): its materials, objects, meshes, instance batches and lights,
  * with ids assigned. Reads only the scene: no strategy, and no data layout.
  */
-export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePlan {
+export function planScene(scene: SceneDescription, bag: DiagnosticBag, use = materialUseOf(scene)): ScenePlan {
     // --- Assign material IDs in AUTHORED (insertion) order — naming batch N1 (audit P1).
     // Identity is STRUCTURAL, symmetric with objects/regions: renaming a material no
     // longer renumbers ids or churns artifacts; names are provenance. JS insertion order
@@ -103,6 +197,9 @@ export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePla
             medium: mat.medium === undefined ? null : resolveMedium(mat.medium),
         });
     }
+
+    const boundaryMaterials = materials.filter(m => use.boundaries.has(m.name));
+    const mediumMaterials = materials.filter(m => use.media.has(m.name));
 
     // Build name→id lookup for objects
     const materialIdMap = new Map<string, number>();
@@ -135,6 +232,7 @@ export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePla
             // triangles) becomes extern textures the app uploads; only counts/flags plan here.
             const matId = materialIdMap.get(obj.material)!;   // validated by the Validator
             meshes.push({
+                placement: planMeshPlacement(obj, scene.ambientSpace.type, objectIndex),
                 ordinal: meshOrdinals.get(obj)!,
                 index: objectIndex++,
                 materialId: matId,
@@ -145,9 +243,6 @@ export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePla
                 // containment query's baked root-box early-out.
                 closed: obj.closed === true,
                 ...(obj.closed === true ? { localBox: meshLocalBox(obj.positions) } : {}),
-                placement: isDrivenTransform(obj.transform)
-                    ? buildDrivenPlacement(obj.transform!, objectIndex - 1)
-                    : placementOf(obj.transform),
             });
             continue;
         }
@@ -217,61 +312,7 @@ export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePla
         }
         const matId = materialIdMap.get(obj.material)!;   // validated by Validator
 
-        if (backend === 'sdf') {
-            // Placement (fable-transforms §5.2/§6): constant → the point param folds into
-            // the placement as a pre-translation and the wrapper owns all positioning;
-            // driven → the uniform record with LOCAL parameters.
-            const { parameters, placement } = resolveSDFPlacement(obj.type, obj.parameters, obj.transform, objectIndex, keepsLocalFrame(obj, scene));
-            objects.push({ index: objectIndex++, materialId: matId, type: obj.type, intersect: 'march', name: obj.name, parameters, placement });
-        } else if (isDrivenTransform(obj.transform)) {
-            // Driven (§6): parameters stay LOCAL (plane still canonicalized); the
-            // generated arm conjugates the ray into the rigid frame. The Validator
-            // has already rejected driven SAMPLABLE emitters, so the light registry
-            // never sees these.
-            const regionId = objectIndex++;
-            objects.push({
-                index: regionId,
-                materialId: matId,
-                type: obj.type,
-                intersect: 'closed-form',
-                name: obj.name,
-                parameters: canonicalizePrimitiveParameters(obj.type, obj.parameters),
-                placement: buildDrivenPlacement(obj.transform!, regionId),
-            });
-        } else {
-            // A PATTERNED + rotated shape must NOT bake its rotation away — the chart needs the
-            // frame the fold dissolves (fable-imagery P1b). Emit it like a movable shape but with
-            // CONSTANT placement: canonical params + retained similarity, so hit-finding AND the
-            // uv chart both run in the shape's own frame (the per-ray un-rotate is paid ONLY
-            // here). Everything else folds ENTIRELY into canonical parameters (the analytic set
-            // is similarity-closed — fable-transforms §5.1; folding keeps the light registry on
-            // resolved params so a sampleAsLight emitter cannot drift from its geometry). ONE
-            // predicate with the table adapter (keepsLocalFrame) — a retained shape is never
-            // tabled. (Patterned ⟹ checker/expression ⟹ non-emissive, so no light drift.)
-            // Non-patterned constants route through classifyPlacement (the ONE fold
-            // truth, stage-4 amendment): similarity-closed shapes fold ENTIRELY;
-            // non-closed analytic shapes (box/cylinder — placement-fold stage 4) fold
-            // T,s and keep the pure-rotation residual as a CONSTANT placement (the
-            // P1b emission shape — baked vec4s, no uniforms). Identity residuals bake
-            // no placement at all, so closed shapes keep their bare params-folded arms.
-            const cl = keepsLocalFrame(obj, scene)
-                ? null
-                : classifyPlacement(obj.type, obj.parameters, placementOf(obj.transform));
-            const residualLive = cl !== null && !(isIdentityRotation(cl.residual.rotation) && cl.residual.scale === 1
-                && cl.residual.translation[0] === 0 && cl.residual.translation[1] === 0 && cl.residual.translation[2] === 0);
-            objects.push({
-                index: objectIndex++,
-                materialId: matId,
-                type: obj.type,
-                intersect: 'closed-form',
-                name: obj.name,
-                ...(cl === null
-                    ? { parameters: canonicalizePrimitiveParameters(obj.type, obj.parameters), placement: placementOf(obj.transform) }
-                    : residualLive
-                        ? { parameters: cl.parameters, placement: cl.residual }
-                        : { parameters: cl.parameters }),
-            });
-        }
+        objects.push(planPrimitive(scene, obj, objectIndex++, matId, backend));
     }
 
     // --- Lights: the registry, in light-id order (= selection-CDF order), IS the light roster
@@ -291,6 +332,7 @@ export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePla
             const light = scene.lights[entry.source.authored];
             // Row defaults applied once by the framework (the record the Validator judged).
             const authored = applyAuthoredDefaults(d, light as unknown as Record<string, unknown>);
+            embedPoints(scene, authored, d.authoredParams);
             const values = d.toValues(authored, authoredLightEmission(light.emission));
             if (d.region === undefined) return { id, kind: entry.kind, values };
             const matId = materialIndex++;
@@ -301,6 +343,7 @@ export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePla
                 values: resolveMaterialValues('emitter', { emission: authoredLightEmission(light.emission) as MaterialProperty }),
                 medium: null,
             });
+            boundaryMaterials.push(materials[matId]);
             const regionId = objectIndex++;
             // Canonicalization (the disk's unit normal) is the same formula the kind's toValues
             // applies, so hit side and sample side stay bit-identical.
@@ -325,28 +368,30 @@ export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePla
             // placed (placeScene). Its values are the radiance and the s²-folded world area.
             const mesh = meshes.find((m) => m.index === regionId)!;
             const o = scene.objects[regionId] as MeshObject;
-            const area = meshWorldArea(o.positions, o.indices, (mesh.placement as Similarity).scale);
+            if ('kind' in mesh.placement) throw new Error('Mesh lights require a constant Euclidean placement');
+            const area = meshWorldArea(o.positions, o.indices, mesh.placement.scale);
             return { id, kind: 'mesh', regionId, values: { radiance: emissionOf(mesh.materialId), area }, mesh: { ordinal: mesh.ordinal, triCount: mesh.triCount } };
         }
-        // Emitter shapes are similarity-closed, so a constant placement folds entirely into the
-        // parameters (classifyPlacement) and the planned object keeps no placement.
         const surface = objects.find((o) => o.index === regionId)!;
-        return { id, kind: entry.kind, regionId, values: d.valuesFromRegion!(surface.parameters, emissionOf(surface.materialId)) };
+        const values = emitterParameters(surface);
+        return { id, kind: entry.kind, regionId, values: d.valuesFromRegion!(values, emissionOf(surface.materialId)) };
     });
 
     // Selection-power context (impl-plan-directional-beam P6): pbrt's DistantLight
     // formula Φ = E·π·R² needs the scene's bounding radius — stamped on EVERY light
     // (no kind branch, the doors discipline; kinds read it or don't). Never
     // parameter-driven, so the driven-CDF recompute closures capture it untouched.
-    const worldRadius = sceneWorldRadius(objects.filter((o) => o.intersect === 'closed-form'), meshes);
-    for (const l of lights) l.powerCtx = { worldRadius };
+    const worldRadius = scene.ambientSpace.type === 'euclidean'
+        ? sceneWorldRadius(objects.filter((o) => o.intersect === 'closed-form'), meshes) : 1;
+    for (const l of lights) l.powerCtx = { worldRadius, ambient: scene.ambientSpace.type };
 
     // --- Ambient medium (§2.4): material_of(-1) resolves to this id; -1 = vacuum ---
     const ambientMedium = scene.ambientMedium !== undefined
         ? materialIdMap.get(scene.ambientMedium) ?? -1   // unknown name already errored in the Validator
         : -1;
 
-    return { objects, meshes, instanceBatches, materials, lights, ambientMedium, lightBatches: lightBatchesOf(scene) };
+    return { objects, meshes, instanceBatches, materials, boundaryMaterials, mediumMaterials,
+        lights, ambientMedium, lightBatches: lightBatchesOf(scene) };
 }
 
 /**
@@ -354,10 +399,10 @@ export function planScene(scene: SceneDescription, bag: DiagnosticBag): ScenePla
  * `reads`, the union over the scene's renderers, and each planned record gets the data-texture
  * addresses it needs. It builds new records and leaves the scene plan as it was.
  */
-export function placeScene(scene: SceneDescription, scenePlan: ScenePlan, reads: DataReads): PlacedScene {
+export function placeScene(scene: SceneDescription, scenePlan: ScenePlan, reads: DataReads, tableFrames: FrameDemand = {}): PlacedScene {
     // The data layout: the same adapter + ledger call, with the same `reads`, that the
     // scene-data plan is packed from — so the offsets baked here are where the bytes land.
-    const dataTenantsResult = dataTenantsOf(scene, reads);
+    const dataTenantsResult = dataTenantsOf(scene, reads, tableFrames);
     const { tenants: dataTenants, batchGeometrySlot, table: sceneTableTruth } = dataTenantsResult;
     const dataLayout = planDataLayout(dataTenants);
 
@@ -383,12 +428,11 @@ export function placeScene(scene: SceneDescription, scenePlan: ScenePlan, reads:
         });
     }
 
-    // A mesh emitter's sampler reads the channel bases of its triangles, world-position bake and
-    // area CDF (the ledger allocated them for exactly these meshes — meshIsSamplableEmitter, the
-    // census predicate).
+    // A ray can hit an emissive mesh even when no strategy samples its area.
+    // Only the sampler needs the world-space bake and the triangle CDF.
     const lights: PlannedLight[] = scenePlan.lights.map((l) => {
         const { mesh, ...rest } = l;
-        if (mesh === undefined) return rest;
+        if (mesh === undefined || !reads.meshLights) return rest;
         const slot = meshes.find((m) => m.ordinal === mesh.ordinal)!.slot;
         const lslot = dataLayout.meshLights.get(mesh.ordinal)!;
         return { ...rest, mesh: { ...mesh, tbase: slot.tbase, wposBase: lslot.wposBase, cdfBase: lslot.cdfBase } };
@@ -450,6 +494,9 @@ export function placeScene(scene: SceneDescription, scenePlan: ScenePlan, reads:
         ...(sceneTable !== undefined ? { sceneTable } : {}),
         ...(lightTree !== undefined ? { lightTree } : {}),
         materials,
+        // Rebind to the placed rows so instance attributes carry their final addresses.
+        boundaryMaterials: scenePlan.boundaryMaterials.map(m => materials[m.id]),
+        mediumMaterials: scenePlan.mediumMaterials.map(m => materials[m.id]),
         lights,
         ambientMedium: scenePlan.ambientMedium,
     };
@@ -459,15 +506,15 @@ export function placeScene(scene: SceneDescription, scenePlan: ScenePlan, reads:
 // Program description — what the generated program does
 // ============================================================================
 
-function planProgram(features: SceneFeatures, scene: SceneDescription, strategy: RenderStrategy, scenePlan: ScenePlan): ProgramDescription {
-    const { lights, materials, objects, meshes, instanceBatches } = scenePlan;
-    // Surface models = the models of the PLANNED materials — the one list that already
+function planProgram(features: SceneFeatures, scene: SceneDescription, strategy: RenderStrategy, scenePlan: ScenePlan, containment: ContainmentRegime, bag: DiagnosticBag): ProgramDescription {
+    const { lights, materials, boundaryMaterials, mediumMaterials, objects, meshes, instanceBatches } = scenePlan;
+    // Surface models = the models of the planned boundaries. The list already
     // includes the desugared area lights' synthesized emitter materials, so a new hittable
     // light kind can never leave its backing model out of the program (the lights-door
     // rule: adding a kind must not touch this site). 'none' (§3.6) and unregistered
     // models fall out of the registry filter. Registry insertion order pins the dispatch
     // order (deterministic snapshots).
-    const present = new Set(materials.map((m) => m.model));
+    const present = new Set(boundaryMaterials.map(m => m.model));
     const brdfModels = (Object.keys(MATERIAL_MODELS) as MaterialModel[]).filter((m) => present.has(m));
 
     // Directional-emission gates (softbeam v0): kinds declaring the emissionCone fact
@@ -515,11 +562,47 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
     // and 'delta-tracking' survive the Validator (which also enforces coherence:
     // 'analytic' × heterogeneous medium is an error, so vs matches the scene by here).
     const measurement = resolveMeasurement(scene, strategy);
+    let illustration: ProgramDescription['illustration'];
+    if (measurement.illustration) {
+        try {
+            illustration = planIllustration(measurement.illustration, scene, scenePlan);
+        } catch (error) {
+            bag.error('invalid-setting', `${strategy.id}: ${error instanceof Error ? error.message : error}`).add();
+        }
+    }
     const scattering = measurement.scattering;
+    const hasMedia = !illustration && features.media.hasMedia;
+    const colored = illustration && new Set(illustration.surfaceIds);
+    const shader = directCoordinates(illustration);
+    // Only real frame changes need a second position in Hit. In particular,
+    // a floor shader in an otherwise elaborate scene can reuse the world hit.
+    const separateLocal = scene.objects.some(o => {
+        const batch = isInstancedObject(o);
+        if (!batch && !o.transform) return false;
+        const name = batch ? o.prototype.material : o.material;
+        return materialReadsLocal(name, scene);
+    });
+    const uvMaterials = boundaryMaterials.filter(m => shader.uv
+        || ((!colored || colored.has(m.id)) && materialReadsUv(m.name, scene, !!illustration)));
+    const uvIds = uvMaterials.map(m => m.id);
+    for (const m of [...meshes, ...instanceBatches]) {
+        if (!uvIds.includes(m.materialId)) continue;
+        const owner = scene.objects[m.index];
+        const proto = isInstancedObject(owner) ? owner.prototype : owner;
+        if (isMeshObject(proto) && !proto.uvs) {
+            bag.warning('invalid-setting', `Object ${m.index} reads UVs but has no vertex UVs. The mesh will use (0,0).`).add();
+        }
+    }
+    if ((shader.uv || shader.local) && instanceBatches.some(b => b.prototype.backend === 'primitive' && b.prototype.record === 'params')) {
+        bag.error('invalid-setting', 'A shader reading hit.uv or hit.localP needs placementRecord "frame" on primitive batches to preserve instance orientation.').add();
+    }
     const vs = strategy.estimator.volumeSampling ?? 'analytic';
-    const scatteringArms = features.media.hasScatteringMedia
-        && scattering === 'full'
-        && (vs === 'analytic' || vs === 'delta-tracking');
+    // This list drives every decision about scattering, including phase dispatch.
+    const scatteringMedia = mediumMaterials
+        .filter(m => hasMedia && m.medium !== null && mediumScatters(m.medium, scattering))
+        .map(m => m.id);
+    const scatteringArms = scatteringMedia.length > 0;
+    const scatters = (m: PlannedMaterial) => scatteringMedia.includes(m.id);
     // Heterogeneous media (fable-heterogeneous-media.md; emission P5): some medium
     // ROUTES to a null-collision arm, so the delta/ratio occupant is included.
     // Independent of scatteringArms — an absorbing-only heterogeneous medium needs the
@@ -527,13 +610,7 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
     // counts (even under scattering 'ignored' — the D1 clamp couples the fields), and
     // so does a constant-ε SCATTERING medium (the analytic channel-MIS arm has no
     // source term; its σ̄ is auto-derived at emit time).
-    // Which media scatter in this program — decided once here, recorded in media.scatteringMedia,
-    // and read by every decision below and by the generators.
-    const scatteringMedia = materials
-        .filter((m) => m.medium !== null && mediumScatters(m.medium, scattering))
-        .map((m) => m.id);
-    const scatters = (m: PlannedMaterial) => scatteringMedia.includes(m.id);
-    const heterogeneousArms = materials.some((m) =>
+    const heterogeneousArms = hasMedia && mediumMaterials.some((m) =>
         m.medium !== null && mediumRoutesToTracking(m.medium, scatters(m)));
     // The interior termination rule's precondition (docs/fable-subsurface.md §6): some
     // scattering medium settles absorption by WEIGHT rather than by the tracking lottery, so a
@@ -544,7 +621,7 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
     // ONLY consumer, so without roulette the accessor would link with nothing calling it — the
     // seam-unused case §2.12 exists to forbid. One decision, both emissions.
     const weightedAbsorptionArms = strategy.estimator.russianRoulette != null
-        && materials.some((m) =>
+        && mediumMaterials.some((m) =>
             m.medium !== null && mediumWeightsAbsorption(m.medium, scatters(m)));
 
     // §6.2: samplable-emitter machinery exists iff some light entered the registry with a
@@ -556,27 +633,28 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
     // scene-dependent default (T6) past MARCHED_TABLE_THRESHOLD; an explicit
     // strategy always wins.
     const objectDispatch = strategy.estimator.objectDispatch
-        ?? (objects.filter((o) => o.intersect === 'march').length >= MARCHED_TABLE_THRESHOLD ? 'table' : DEFAULT_OBJECT_DISPATCH);
+        ?? (measurement.ambient === 'euclidean' && objects.filter((o) => o.intersect === 'march').length >= MARCHED_TABLE_THRESHOLD
+            ? 'table' : DEFAULT_OBJECT_DISPATCH);
 
     // Dispersion needs a spectral program: RGB evaluates every index at the d line.
     const dispersion = measurement.color === 'spectral' ? planDispersion(scenePlan) : { record: null, kinds: new Set<string>() };
-    // Containment regime (none / disjoint / nested): decided once here from the scene's
-    // volume-claiming objects; intersection and transport both read this decision.
-    const containment = classifyContainment(objects, meshes, instanceBatches, materials, scenePlan.ambientMedium >= 0, scene.objects);
-    const hasShadowWalker = features.media.hasMedia && lighting !== null;
-    const hasDeflecting = features.media.hasMedia && materials.some((m) => m.medium !== null && m.medium.ior !== undefined);
+    const hasShadowWalker = hasMedia && lighting !== null;
+    const hasDeflecting = hasMedia && mediumMaterials.some(m => m.medium?.ior !== undefined);
     const uniformAmbientShadow = hasShadowWalker
         && containment === 'none'
         && !features.media.hasNullInterfaces
         && !hasDeflecting
         && scenePlan.ambientMedium >= 0
-        && materials.find((m) => m.id === scenePlan.ambientMedium)?.medium !== null;
+        && materials[scenePlan.ambientMedium].medium !== null;
     const fullShadowWalker = hasShadowWalker && !uniformAmbientShadow;
+    // Opaque illustration rays only need the owner and the oriented normal.
+    if (illustration && !illustration.glass?.maxCrossings) containment = 'none';
     const sceneRegionAt = containment === 'nested'
-        || (features.media.hasMedia && containment !== 'none')
+        || (hasMedia && containment !== 'none')
         || fullShadowWalker
         || hasDeflecting;
     return {
+        ...(illustration ? { illustration } : {}),
         dispersion: dispersion.record,
         spectrumKinds: measurement.color === 'spectral' ? spectrallyEvaluatedKinds(scenePlan, scene, dispersion.kinds) : [],
         measurement,
@@ -632,7 +710,8 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
             // Opaque shadows AND no-null-interface media shadows (uniform-ambient or bounded)
             // use blocker-first scene_intersect_any; only null-interface media shadows need
             // the multi-segment re-spawn walker (§6.3).
-            anyQuery: lighting !== null && (!features.media.hasMedia || !features.media.hasNullInterfaces),
+            anyQuery: illustration ? illustration.shadowTarget !== null
+                : lighting !== null && (!features.media.hasMedia || !features.media.hasNullInterfaces),
             // Any leaf with a {param} transform field (fable-transforms §6) — gates
             // glsl/core/placement.glsl + the rigid-frame query tiers. (Instanced batches
             // also need placement.glsl — the feature includes it on `instanced` too.)
@@ -659,18 +738,15 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
             // fact — registry-driven, baked literals (light geometry rows are constant).
             // OMITTED when empty so programs without softbeams are byte-identical.
             ...(emissionCones.length > 0 ? { emissionCones } : {}),
-            // The albedo dispatch, iff a listed AOV calls it (its descriptor says so).
-            ...((measurement.aovs ?? []).some((name) => AOVS[name].requires.includes('material_albedo')) ? { albedo: true as const } : {}),
-            // Gates the REAL uv charts (fable-imagery P1/P2): a scene with no uv-reading
-            // material keeps the cheap planar placeholder everywhere (no wasted chart trig).
-            // ONE "reads uv" notion, shared with keepsLocalFrame (materialReadsUv): a PROCEDURAL
-            // material — checker OR any formula. COARSE by choice (owner Jul 21): a formula
-            // reading only `p` still turns charts on — correctness-safe (a uv-formula is NEVER
-            // missed), slightly wasteful. Precise per-formula uv-detection is the noted follow-up.
-            materialsReadUv: Object.keys(scene.materials).some((name) => materialReadsUv(name, scene)),
+            // A first-hit guide or a reachable shading function can ask for albedo.
+            ...((illustration?.shaders.some(s => s.calls.includes('surface_color'))
+                || measurement.aovs?.some(name => AOVS[name].requires.includes('material_albedo'))) ? { albedo: true as const } : {}),
+            ...(separateLocal ? { separateLocal: true as const } : {}),
+            materialsReadUv: uvIds.length > 0,
+            ...(uvIds.length ? { uvMaterialIds: uvIds } : {}),
         },
         media: {
-            present: features.media.hasMedia,
+            present: hasMedia,
             scatteringArms,
             scatteringMedia,
             heterogeneousArms,
@@ -679,10 +755,10 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
             // the arms' collection lines, and the walk's radiance line exist. NOT gated
             // on scattering — emission is a source term, not scattering (the 'ignored'
             // truncation does not suppress it).
-            emission: features.media.hasMedia && features.media.hasEmissiveMedia,
+            emission: hasMedia && features.media.hasEmissiveMedia,
             nullInterfaces: features.media.hasNullInterfaces,
             // GRIN (fable-variable-ior.md): any planned medium carries a refractive index.
-            deflecting: materials.some((m) => m.medium !== null && m.medium.ior !== undefined),
+            deflecting: hasDeflecting,
             shadowWalker: hasShadowWalker,
             uniformAmbientShadow,
             mediumEval: scatteringArms && lighting !== null,
@@ -692,7 +768,7 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
             // live (the phase is invoked only at scatter events); [] otherwise.
             models: scatteringArms
                 ? Object.keys(VOLUME_SCATTERING_MODELS).filter((k) =>
-                    Object.values(scene.materials).some((m) => m.medium !== undefined && (m.medium.model ?? 'hg') === k))
+                    mediumMaterials.some(m => scatters(m) && m.medium?.model === k))
                 : [],
         },
         emitters: {
@@ -703,7 +779,7 @@ function planProgram(features: SceneFeatures, scene: SceneDescription, strategy:
             // "some light's emission is a {param}".
             driven: lighting !== null && lights.some((l) => Object.values(l.values).some(isDrivenRadiometric)),   // a driven blackbody dial is driven emission
         },
-        environment: resolveEnvironment(scene.environment),
+        environment: illustration && illustration.reflection?.type !== 'environment' ? { type: 'none' } : resolveEnvironment(scene.environment),
         environmentSamplable: envSamplable,
         environmentPdf: envSamplable && mis,
         // Selection is live only when finite lights split mass with the env; env-only
@@ -770,6 +846,17 @@ function planPipeline(program: ProgramDescription): PlannedPipeline {
  *  this fold share ONE implementation; the alias keeps the Planner's vocabulary. */
 export const placementOf = similarityFromTransform;
 
+function planMeshPlacement(obj: MeshObject, ambient: string, index: number): SceneMesh['placement'] {
+    if (ambient === 'euclidean') {
+        return isDrivenTransform(obj.transform) ? buildDrivenPlacement(obj.transform!, index) : placementOf(obj.transform);
+    }
+    const extent = meshExtent(obj.positions);
+    const { frame, scale } = planFrame(ambient, obj.transform, index, meshScaleLimit(ambient, extent), extent);
+    return ambient === 'spherical'
+        ? { kind: 'chart', frame, scale, radius: extent * scale }
+        : { kind: 'chart', frame, scale };
+}
+
 // ============================================================================
 // Driven placement (fable-transforms §6/§6.1)
 // ============================================================================
@@ -783,7 +870,7 @@ export const placementOf = similarityFromTransform;
 /** Reader of one TRS field from the live parameter map (constants baked in). */
 type FieldReader<T> = (params: Record<string, unknown>) => T;
 
-export function buildDrivenPlacement(transform: Transform, index: number): DrivenPlacement {
+function placementReaders(transform: Transform, index: number, curved?: { limit?: ScaleLimit }) {
     const paths: string[] = [];
     const parameters: Record<string, ParameterMetadata> = {};
     let warned = false;
@@ -854,16 +941,24 @@ export function buildDrivenPlacement(transform: Transform, index: number): Drive
     if (isValueParam(scl)) {
         const floor = scl.min !== undefined && scl.min > 0 ? scl.min : 1e-6;
         const def = typeof scl.default === 'number' && scl.default > 0 ? scl.default : 1;
+        // Stay inside the open domain after float32 rounding. A user range
+        // can tighten this ceiling, and a valid starting value always fits.
+        const ceiling = curved ? Math.min(scl.max ?? Infinity,
+            Math.max(def, (curved.limit?.below ?? Infinity) * (1 - 1e-6))) : Infinity;
         paths.push(scl.param);
         parameters[scl.param] = {
             type: 'float', default: def, name: label(scl.param), group: 'Placement', triggersReset: true,
-            ...(scl.min !== undefined && scl.max !== undefined ? { range: [scl.min, scl.max] as [number, number] } : {}),
+            ...(scl.min !== undefined && scl.max !== undefined ? { range: [scl.min, Math.min(scl.max, ceiling)] as [number, number] } : {}),
         };
         readScale = (p) => {
             const s = p[scl.param];
             if (typeof s !== 'number' || !Number.isFinite(s) || s < floor) {
                 if (typeof s === 'number') warnOnce(`scale ${s} clamped to ${floor} (must stay > 0)`);
                 return typeof s === 'number' && Number.isFinite(s) ? floor : def;
+            }
+            if (s > ceiling) {
+                warnOnce(`scale ${s} clamped to ${ceiling}`);
+                return ceiling;
             }
             return s;
         };
@@ -872,11 +967,53 @@ export function buildDrivenPlacement(transform: Transform, index: number): Drive
         readScale = () => c;
     }
 
+    return { readPosition, readRotation, readScale, paths, parameters };
+}
+
+function planFrame(ambient: string, transform: Transform | undefined, index: number, limit: ScaleLimit, extent: number): { frame: PlannedFrame; scale: number };
+function planFrame(ambient: string, transform: Transform | undefined, index: number, limit?: ScaleLimit): { frame?: PlannedFrame; scale: number };
+function planFrame(ambient: string, transform: Transform | undefined, index: number, limit?: ScaleLimit, extent?: number) {
+    const space = AMBIENT_SPACES[ambient];
+    const localSize = (s: number) => extent === undefined ? s : meshChartScale(ambient, extent, s);
+    if (!transform || !isDrivenTransform(transform)) {
+        const { translation, rotation, scale } = placementOf(transform);
+        const placed = extent !== undefined || !isIdentityTranslation(translation) || !isIdentityRotation(rotation);
+        return { frame: placed ? intrinsicFrame(space, translation, rotation) : undefined, scale: localSize(scale) };
+    }
+
+    const readers = placementReaders(transform, index, { limit });
+    const { readPosition, readRotation } = readers;
+    const readScale = (p: Record<string, unknown>) => localSize(readers.readScale(p));
+    const liveScale = isValueParam(transform.scale);
+    const spherical = ambient === 'spherical';
+    const evaluate = (p: Record<string, unknown>) => intrinsicFrame(space, readPosition(p), readRotation(p));
+    // H³ has a free fourth component. S³ needs the entire signed anchor,
+    // so only for live size use the positive length of the basis quaternion.
+    const basis = (p: Record<string, unknown>) => {
+        const q = quatFromAxes(evaluate(p).axes);
+        return spherical && liveScale ? q.map(x => x * readScale(p)) : q;
+    };
+    const anchor = (p: Record<string, unknown>) => {
+        const origin = evaluate(p).origin;
+        return spherical ? origin : [...origin, liveScale ? readScale(p) : 1];
+    };
+    const live = uniformPair(index, readers, basis, anchor);
+    return { frame: { ...evaluate({}), live, liveScale }, scale: liveScale ? 1 : readScale({}) };
+}
+
+export function buildDrivenPlacement(transform: Transform, index: number): DrivenPlacement {
+    const readers = placementReaders(transform, index);
+    const { readPosition, readRotation, readScale } = readers;
     // The §6.1 rigid-form inverse, computed fp64 host-side (rigidInverse = the ONE ABI truth,
     // shared with instancing's constant-placement lowering).
     const evalQ = (p: Record<string, unknown>): number[] => rigidInverse({ rotation: readRotation(p), translation: readPosition(p), scale: readScale(p) }).q;
     const evalTS = (p: Record<string, unknown>): number[] => rigidInverse({ rotation: readRotation(p), translation: readPosition(p), scale: readScale(p) }).ts;
 
+    return uniformPair(index, readers, evalQ, evalTS);
+}
+
+function uniformPair(index: number, { paths, parameters }: ReturnType<typeof placementReaders>,
+    evalQ: FieldReader<number[]>, evalTS: FieldReader<number[]>): DrivenPlacement {
     const uniformQ = `u_object${index}PlacementQ`;
     const uniformTS = `u_object${index}PlacementTS`;
     return {
@@ -891,19 +1028,8 @@ export function buildDrivenPlacement(transform: Transform, index: number): Drive
     };
 }
 
-/**
- * SDF placement (fable-transforms §5.2 as built — impl-plan-placement-fold stage 2):
- * constant placements fold MAXIMALLY into the canonical parameters via
- * `classifyPlacement` (closed shapes emit NO wrapper at all; non-closed shapes fold
- * T,s and keep a pure-rotation residual on the rigid tier — the `s·d` similarity
- * tier is dead for constants). `retainFrame` (keepsLocalFrame, the shared P1b
- * predicate — its third reader) preserves the historical wrapper emission instead:
- * the oriented uv chart mirrors the SDF wrapper, so a rotated shape whose material
- * reads uv must keep the frame the fold would dissolve. On that path the single
- * point row folds into the placement as a PRE-translation (the object rotates about
- * its own origin, carrying the offset along), preventing double-offset when both
- * center and transform are set.
- */
+// A retained frame must preserve the author's origin, including any
+// center offset within it. Scale the recipe once, leaving a rigid pose.
 export function resolveSDFPlacement(
     type: string,
     rawParameters: Record<string, number | number[]>,
@@ -923,20 +1049,10 @@ export function resolveSDFPlacement(
     const placement = placementOf(transform);
     if (retainFrame) {
         const parameters = canonicalizePrimitiveParameters(type, rawParameters);
-        const pointParams = primitive(type).params.filter((p) => p.kind === 'point');
-        const point = pointParams.length === 1
-            ? parameters[pointParams[0].name] as number[] | undefined
-            : undefined;
-        if (!point) {
-            return { parameters, placement };
-        }
         return {
-            parameters: { ...parameters, [pointParams[0].name]: [0, 0, 0] },
-            placement: similarityCompose(placement, {
-                rotation: IDENTITY_QUAT,
-                translation: point as [number, number, number],
-                scale: 1,
-            }),
+            parameters: placement.scale === 1 ? parameters : derivedFold(primitive(type), parameters,
+                { scale: placement.scale, rotation: IDENTITY_QUAT, translation: [0, 0, 0] }),
+            placement: { ...placement, scale: 1 },
         };
     }
 
@@ -1017,8 +1133,8 @@ function sceneWorldRadius(analytic: ScenePrimitiveObject[], meshes: SceneMesh[])
         any = true;
     }
     for (const m of meshes) {
-        if (m.localBox === undefined || isDrivenPlacement(m.placement)) continue;
-        const g = m.placement as Similarity;
+        if (m.localBox === undefined || 'kind' in m.placement) continue;
+        const g = m.placement;
         const half = Math.hypot(
             (m.localBox.max[0] - m.localBox.min[0]) / 2,
             (m.localBox.max[1] - m.localBox.min[1]) / 2,
@@ -1042,7 +1158,7 @@ function sceneWorldRadius(analytic: ScenePrimitiveObject[], meshes: SceneMesh[])
 function spectrallyEvaluatedKinds(scenePlan: ScenePlan, scene: SceneDescription, dispersive: Set<string>): string[] {
     const used = new Set(dispersive);
     const values = [
-        ...scenePlan.materials.flatMap(m => (MATERIAL_MODELS[m.model]?.properties ?? [])
+        ...scenePlan.boundaryMaterials.flatMap(m => (MATERIAL_MODELS[m.model]?.properties ?? [])
             .filter(row => isRadiometric(row.role)).map(row => m.values[row.source])),
         ...scenePlan.lights.flatMap(l => LIGHT_KINDS[l.kind].params
             .filter(row => isRadiometric(row.role)).map(row => l.values[row.name])),
@@ -1058,9 +1174,9 @@ function spectrallyEvaluatedKinds(scenePlan: ScenePlan, scene: SceneDescription,
 /** Dispersive index materials and the real interiors they fill; only real interiors supply a
  *  region index, thin meshes and batches remain vacuum. Also returns the index kinds used. */
 function planDispersion(scene: ScenePlan): { record: ProgramDescription['dispersion']; kinds: Set<string> } {
-    const indexMaterials = scene.materials.filter(m => modelIndexRow(m.model) !== undefined).map(m => m.id);
+    const indexMaterials = scene.boundaryMaterials.filter(m => modelIndexRow(m.model) !== undefined).map(m => m.id);
     const kinds = new Set<string>();
-    const dispersiveMaterials = new Set(scene.materials.filter(m => {
+    const dispersiveMaterials = new Set(scene.boundaryMaterials.filter(m => {
         const row = modelIndexRow(m.model);
         const value = row !== undefined ? m.values[row.source] : undefined;
         const kind = namedKindOf(value);

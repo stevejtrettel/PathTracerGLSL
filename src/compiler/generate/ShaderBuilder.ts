@@ -2,7 +2,7 @@
 
 import type { ShaderProgram } from '../types.js';
 import type { PlannedUniform, PlannedPicture, ProgramDescription } from '../plan/types.js';
-import type { PlannedTexture } from './features/types.js';
+import { samplerDeclaration, type PlannedTexture } from './features/types.js';
 import type { ShaderBlock, BlockMapping } from './ShaderIR.js';
 import { assembleBlocks } from './ShaderIR.js';
 import type { MergedContributions } from './features/merge.js';
@@ -21,6 +21,8 @@ import { tonemapModel, type TonemapDescriptor } from '../../components/tonemap/i
 export interface ShaderBuildResult {
     shaders: Map<string, ShaderProgram>;
     sourceMaps: Map<string, BlockMapping[]>;
+    /** Uniforms and samplers declared by the lowered main fragment. */
+    mainUniforms: ReadonlySet<string>;
 }
 
 export function buildShaders(
@@ -41,7 +43,9 @@ export function buildShaders(
 
     // Pathtracer fragment — from the feature contributions merged in section order (§2.10),
     // lowered via GLSL AST passes (tree-shaking, trivial wrapper inlining, constant folding).
-    const ptAssembled = assembleBlocks(lowerShaderBlocks(buildPathtracerBlocks(merged, pictures), doc));
+    const managed = new Set([...merged.uniforms, ...merged.textures].map(r => r.name));
+    const main = lowerShaderBlocks(buildPathtracerBlocks(merged, pictures), managed, doc);
+    const ptAssembled = assembleBlocks(main.blocks);
     const mainShaderId = `${rendererId}-main`;
     shaders.set(mainShaderId, {
         vertex: vertexAssembled.source,
@@ -58,7 +62,7 @@ export function buildShaders(
     });
     sourceMaps.set(displayShaderId, displayAssembled.blockMap);
 
-    return { shaders, sourceMaps };
+    return { shaders, sourceMaps, mainUniforms: main.uniforms };
 }
 
 // ============================================================================
@@ -229,8 +233,7 @@ function buildUniformDeclarations(uniforms: PlannedUniform[], textures: PlannedT
     // pass-input name PipelineBuilder threads through as `extern:<name>`. Integer
     // samplers carry explicit highp (no default precision for them in ES 3.00).
     for (const t of textures) {
-        const precision = t.samplerType === 'usampler2D' || t.precision === 'highp' ? 'highp ' : '';
-        lines.push(`uniform ${precision}${t.samplerType ?? 'sampler2D'} ${t.name};`);
+        lines.push(`uniform ${samplerDeclaration(t)} ${t.name};`);
     }
 
     // Each picture's previous-frame sampler is declared by the accumulation feature, from the

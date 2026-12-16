@@ -13,6 +13,7 @@
 // shared frame with per-projection concerns.
 
 import type { Vec3Tuple } from '../geometry/similarity.js';
+import { AMBIENT_SPACES, type AmbientDescriptor } from '../ambient/index.js';
 
 export interface CameraBasis {
     /** Unit view direction (position → target). */
@@ -21,10 +22,6 @@ export interface CameraBasis {
     right: Vec3Tuple;
     /** Unit screen-up (already unit: right ⊥ forward, both unit). */
     up: Vec3Tuple;
-}
-
-function sub(a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple {
-    return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 }
 
 function cross(a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple {
@@ -42,14 +39,13 @@ function normalize(v: Vec3Tuple): Vec3Tuple {
     return [v[0] / len, v[1] / len, v[2] / len];
 }
 
-/**
- * The look-at frame transcribed EXACTLY from the occupant GLSL it replaces (same
- * degenerate up-reference guard: forward ∥ ±Y makes cross(forward, +Y) zero-length, so
- * fall back to +Z as the reference).
- */
-export function cameraBasis(position: Vec3Tuple, target: Vec3Tuple): CameraBasis {
-    const forward = normalize(sub(target, position));
-    const upRef: Vec3Tuple = Math.abs(forward[1]) > 0.999999 ? [0, 0, 1] : [0, 1, 0];
+/** Compare the look direction with the same pole-relative up axis in every space. */
+export function cameraBasis(position: Vec3Tuple, target: Vec3Tuple, space: AmbientDescriptor = AMBIENT_SPACES.euclidean): CameraBasis {
+    const forward = normalize(space.relativePosition(position, target));
+    const axisAtEye = (axis: Vec3Tuple) => space.transportFromOrigin?.(position, axis) ?? axis;
+    let upRef = axisAtEye([0, 1, 0]);
+    const alignment = forward[0] * upRef[0] + forward[1] * upRef[1] + forward[2] * upRef[2];
+    if (Math.abs(alignment) > 0.999999) upRef = axisAtEye([0, 0, 1]);
     const right = normalize(cross(forward, upRef));
     const up = cross(right, forward);
     return { forward, right, up };

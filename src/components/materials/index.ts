@@ -49,6 +49,14 @@ export function materialModel(id: MaterialModel): MaterialModelDescriptor {
     return d;
 }
 
+/** A row albedo reads just that field. A procedural albedo (checker) gets its
+ *  model's fields. Neither needs the BRDF's derived values or emission. */
+export function albedoRows(mat: { model: string }) {
+    const { properties, albedo } = materialModel(mat.model);
+    return properties.filter(f => f.storage === 'field' && f.name !== 'emission'
+        && (!('row' in albedo) || f.name === albedo.row));
+}
+
 /** Transmission capability, safe over 'none' (a boundary classification, not a model)
  *  and unregistered models — both transmit nothing. */
 export function modelTransmission(id: MaterialModel): boolean {

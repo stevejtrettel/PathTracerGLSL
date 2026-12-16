@@ -27,7 +27,7 @@ import {
     type Similarity,
     type Vec3Tuple,
 } from './similarity.js';
-import { formatFloat, formatVec3 } from '../glsl-format.js';
+import { formatFloat, formatVec3, formatVec4 } from '../glsl-format.js';
 import type { AABB } from '../accel/bvh/bvh.js';
 import { sphereDescriptor } from './sphere/sphere.js';
 import { planeDescriptor } from './plane/plane.js';
@@ -35,6 +35,15 @@ import { halfspaceDescriptor } from './halfspace/halfspace.js';
 import { boxDescriptor } from './box/box.js';
 import { quadDescriptor } from './quad/quad.js';
 import { cylinderDescriptor } from './cylinder/cylinder.js';
+import { tubeDescriptor } from './tube/tube.js';
+import { slabDescriptor } from './slab/slab.js';
+import { capsuleDescriptor } from './capsule/capsule.js';
+import { shellDescriptor } from './shell/shell.js';
+import { coneDescriptor } from './cone/cone.js';
+import { wedgeDescriptor } from './wedge/wedge.js';
+import { roundedBoxDescriptor } from './roundedBox/roundedBox.js';
+import { prismDescriptor } from './prism/prism.js';
+import { pyramidDescriptor } from './pyramid/pyramid.js';
 import { diskDescriptor } from './disk/disk.js';
 import { torusDescriptor } from './torus/torus.js';
 import { bottleDescriptor } from './bottle/bottle.js';
@@ -45,9 +54,10 @@ import { apollonianDescriptor } from './apollonian/apollonian.js';
 export type { PrimitiveDescriptor, PrimitiveEmitCtx, PrimitiveValues, PrimitiveParamSpec } from '../descriptors.js';
 export { canonicalPlane } from './plane/plane.js';
 export { quadCross, quadNormal } from './quad/quad.js';
-export { unitVec3 } from './disk/disk.js';
+export { sphereSurfaceIntegral } from './sphere/sphere.js';
+export { diskSurfaceIntegral, unitVec3 } from './disk/disk.js';
 
-/** Registry insertion order = deterministic emission order for primitive includes. */
+/** Built-in shapes. Scene modules can add fields through defineSDF. */
 export const PRIMITIVES: Record<string, PrimitiveDescriptor> = {
     sphere: sphereDescriptor,
     plane: planeDescriptor,
@@ -55,6 +65,15 @@ export const PRIMITIVES: Record<string, PrimitiveDescriptor> = {
     box: boxDescriptor,
     quad: quadDescriptor,
     cylinder: cylinderDescriptor,
+    tube: tubeDescriptor,
+    slab: slabDescriptor,
+    capsule: capsuleDescriptor,
+    shell: shellDescriptor,
+    cone: coneDescriptor,
+    wedge: wedgeDescriptor,
+    roundedBox: roundedBoxDescriptor,
+    prism: prismDescriptor,
+    pyramid: pyramidDescriptor,
     disk: diskDescriptor,
     torus: torusDescriptor,
     bottle: bottleDescriptor,
@@ -63,6 +82,19 @@ export const PRIMITIVES: Record<string, PrimitiveDescriptor> = {
     apollonian: apollonianDescriptor,
 };
 
+const builtInTypes = Object.keys(PRIMITIVES);
+
+/** Built-ins follow library order. Local fields follow first use in the supplied
+ * scene list. Importing an unrelated module cannot renumber a geometry record
+ * or move its reader in the shader. */
+export function orderedPrimitiveTypes(types: Iterable<string>): string[] {
+    const pending = new Set(types);
+    const ordered: string[] = [];
+    for (const type of builtInTypes) {
+        if (pending.delete(type)) ordered.push(type);
+    }
+    return [...ordered, ...pending];
+}
 
 /** Lookup that throws on unregistered types — the Planner/Validator diagnose them
  *  upstream (reject-not-remove), so this is an unreachable backstop. */
@@ -138,18 +170,26 @@ export function resolvePrimitiveValues(d: PrimitiveDescriptor, values: Primitive
 }
 
 const formatValue = (v: number | number[]): string =>
-    Array.isArray(v) ? formatVec3(v) : formatFloat(v);
+    typeof v === 'number' ? formatFloat(v) : v.length === 4 ? formatVec4(v) : formatVec3(v);
 
 /** `<Type>(…row[, …derived])` — the struct constructor: row values formatted by
  *  shape, ×scale under driven placement for every kind EXCEPT the invariants
  *  (direction, angle — fable-transforms §6.1: the rigid-frame query scales the
  *  PARAMS, never distances; derived from the kind, same table as the fold),
  *  derived compile-time fields (quad's baked normal) appended unscaled. */
-export function emitCtor(d: PrimitiveDescriptor, values: PrimitiveValues, scale?: string): string {
+export function emitCtor(d: PrimitiveDescriptor, values: PrimitiveValues, scale?: string, ambient?: string): string {
     const v = resolvePrimitiveValues(d, values);
     const args = d.params.map((f) => {
         const lit = formatValue(v[f.name]!);
         if (!scale) return lit;
+        if (f.kind === 'point' && ambient && ambient !== 'euclidean') {
+            const point = v[f.name] as number[];
+            const r = Math.hypot(...point);
+            const pole = ambient === 'spherical' ? 'vec4(0.0, 0.0, 0.0, 1.0)' : 'vec3(0.0)';
+            if (r === 0) return pole;
+            const direction = formatVec3(point.map(x => x / r));
+            return `ambient_geodesic(${pole}, ${direction}, ${scale} * ${formatFloat(r)})`;
+        }
         if (f.kind === 'direction' || f.kind === 'angle' || f.kind === 'scalar') return lit;   // invariant kinds
         if (f.kind === 'area') return `${scale} * ${scale} * ${lit}`;          // surface measure: ×s²
         return `${scale} * ${lit}`;
@@ -161,7 +201,7 @@ export function emitCtor(d: PrimitiveDescriptor, values: PrimitiveValues, scale?
 /** `<type>_sdf(<point>, <ctor>)` — the signed-distance call (world-exact under
  *  driven scale: params absorb s, distances stay world values). */
 export function emitSdfCall(d: PrimitiveDescriptor, values: PrimitiveValues, ctx: PrimitiveEmitCtx): string {
-    return `${d.type}_sdf(${ctx.point}, ${emitCtor(d, values, ctx.scale)})`;
+    return `${d.type}_sdf(${ctx.point}, ${emitCtor(d, values, ctx.scale, ctx.ambient)})`;
 }
 
 /** `<type>_intersect(<ray>, <ctor>, t)` — the closed-form intersection test. */
@@ -171,7 +211,7 @@ export function emitAnalyticTest(d: PrimitiveDescriptor, values: PrimitiveValues
 
 /** `<type>_normal(<point>, <ctor>)` — the outward surface normal. */
 export function emitNormalCall(d: PrimitiveDescriptor, values: PrimitiveValues, ctx: PrimitiveEmitCtx): string {
-    return `${d.type}_normal(${ctx.point}, ${emitCtor(d, values, ctx.scale)})`;
+    return `${d.type}_normal(${ctx.point}, ${emitCtor(d, values, ctx.scale, ctx.ambient)})`;
 }
 
 /** Signed distance for point classification (§2.7): thin primitives never claim
@@ -231,9 +271,9 @@ export function emitSignedDistance(d: PrimitiveDescriptor, values: PrimitiveValu
  * `refine` fact gets no polish and no cost — a true distance field's accepted
  * residual is already ≤ march_epsilon.
  */
-export function emitSdfIntersect(d: PrimitiveDescriptor): string {
+export function emitSdfIntersect(d: PrimitiveDescriptor, ambient = 'euclidean'): string {
     const steps = d.stepBudget !== undefined ? String(d.stepBudget) : 'MAX_MARCH_STEPS';
-    const f = (at: string) => `${d.type}_sdf(ray.origin + ${at} * ray.direction, s)`;
+    const f = (at: string) => `${d.type}_sdf(${marchPoint('ray', at, ambient)}, s)`;
     // With `refine`: acceptance must be CONFIRMED BY A SIGN CROSSING (the glass-lab
     // ring finding, Aug 11 round 3 — exact normals + refinement both exonerated the
     // artifact): a near-tangent ray can dip inside the acceptance shell and MISS,
@@ -331,15 +371,24 @@ export function emitSdfIntersect(d: PrimitiveDescriptor): string {
     ].join('\n');
 }
 
+/** Arc length along a geodesic. The flat specialization preserves the
+ * marcher's original multiplication order. */
+export function marchPoint(ray: string, t: string, ambient: string): string {
+    return ambient === 'euclidean' ? `${ray}.origin + ${t} * ${ray}.direction`
+        : `ambient_geodesic(${ray}.origin, ${ray}.direction, ${t})`;
+}
+
 /** The generated gradient normal — the 4-tap tetrahedral finite difference of THIS
  *  field (a field-defined shape has no other normal), tap radius NORMAL_EPSILON
  *  (0.5773 = 1/√3 normalizes the corner directions), in the shape's own frame; the
  *  caller rotates it to world. Replaces the hand-written 6-tap: one fewer field
  *  evaluation per axis pair, same order of accuracy. */
-export function emitSdfNormal(d: PrimitiveDescriptor): string {
-    const call = (sw: string) => `${sw} * ${d.type}_sdf(p + ${sw} * NORMAL_EPSILON, s)`;
+export function emitSdfNormal(d: PrimitiveDescriptor, ambient = 'euclidean'): string {
+    const flat = ambient === 'euclidean';
+    const tap = (sw: string) => flat ? `p + ${sw} * NORMAL_EPSILON` : `ambient_geodesic(p, ${sw}, NORMAL_EPSILON)`;
+    const call = (sw: string) => `${sw} * ${d.type}_sdf(${tap(sw)}, s)`;
     return [
-        `vec3 ${d.type}_sdf_normal(vec3 p, ${structName(d)} s) {`,
+        `vec3 ${d.type}_sdf_normal(${flat ? 'vec3' : 'Point'} p, ${structName(d)} s) {`,
         `    vec2 k = vec2(0.5773, -0.5773);`,
         `    return normalize(${call('k.xyy')}`,
         `                   + ${call('k.yyx')}`,

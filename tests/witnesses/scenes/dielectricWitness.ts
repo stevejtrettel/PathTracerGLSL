@@ -56,6 +56,37 @@ export const etaStrategy: RenderStrategy = {
     view: { tonemap: { type: 'reinhard' } },
 };
 
+// A two-interface version of F-ETA. A half-turn around y moves the glass
+// prototype's centre from (2,0,0) to (-2,0,0), then translation puts it at the
+// centre of the water sphere. Only two transmissions reach the unit emitter
+// within budget. A narrow field keeps Fresnel close to normal incidence.
+// T(air,water) T(water,glass) (n_air/n_glass)² ≈ 0.43396.
+// Misclassifying the spheres as disjoint gives a second air entry, ≈ 0.236.
+export const nestedEtaScene: SceneDescription = {
+    id: 'eta-nested',
+    name: 'Glass in water (rotated sphere instance)',
+    ambientSpace: { type: 'euclidean' },
+    objects: [
+        { type: 'sphere', parameters: { radius: 1 }, material: 'water' },
+        {
+            kind: 'instanced',
+            prototype: { type: 'sphere', parameters: { center: [2, 0, 0], radius: 0.4 }, material: 'glass' },
+            placements: [{ rotation: [0, 1, 0, 0], position: [2, 0, 0] }],
+        },
+        { type: 'plane', parameters: { normal: [0, 0, 1], offset: 0 }, material: 'glow' },
+    ],
+    materials: {
+        ...etaScene.materials,
+        glass: { model: 'dielectric', ior: 1.5 },
+    },
+    lights: [],
+};
+
+export const nestedEtaStrategy: RenderStrategy = {
+    ...etaStrategy,
+    measurement: { camera: { type: 'pinhole', fov: 0.05 }, maxBounces: 2 },
+};
+
 // ---------------------------------------------------------------------------
 // Cornell + glass sphere — the eyeball scene, in SDF and analytic-backend twin form.
 // The two must converge to the same image (cross-backend witness for interior tracing).

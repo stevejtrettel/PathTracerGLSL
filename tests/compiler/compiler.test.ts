@@ -105,10 +105,10 @@ describe('Compiler', () => {
     });
 
     describe('validation rejects unsupported features', () => {
-        it('rejects non-euclidean ambient space', () => {
+        it('rejects an unregistered ambient space', () => {
             const badScene: SceneDescription = {
                 ...minimalScene,
-                ambientSpace: { type: 'hyperbolic' },
+                ambientSpace: { type: 'unknown' as never },
             };
             expect(() => compiler.compile(badScene, minimalStrategy)).toThrow('not yet supported');
         });
@@ -178,14 +178,14 @@ describe('Compiler', () => {
 
         it('main shader contains all 8 objects across the RESOLVED backends (B1 auto)', () => {
             const frag = result.shaders.get('pathtracer-cornell-main')!.fragment;
-            // Auto: 6 planes + sphere → closed form; box → its bounded march. ONE
-            // dispatch over both (impl-plan-sdf-as-shape T5).
+            // Count the actual candidates for the closest hit. Shared materials
+            // need no individual comparison in the region → material lookup.
             expect(frag).toContain('primitive_intersect');
             expect(frag).toContain('abs(ray.direction.y) >= 1e-8');   // axis-aligned plane fast path (plane_intersect pruned)
             expect(frag).toContain('sphere_intersect');
             expect(frag).toContain('box_intersect_inv');              // analytic box (unused box_sdf pruned)
             for (let i = 0; i < 8; i++) {
-                expect(frag, `region ${i}`).toContain(`region == ${i}`);
+                expect(frag, `region ${i}`).toContain(`best_idx = ${i};`);
             }
         });
 

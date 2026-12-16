@@ -10,7 +10,9 @@
 
 import type { SceneDescription, RenderStrategy } from '../../src/compiler/types.js';
 import { subsurfaceMedium } from '../../src/authoring/subsurface.js';
-import { defineSDF } from '../../src/components/geometry/custom.js';
+import { sdfModule } from '../../src/components/geometry/custom.js';
+
+const defineSDF = sdfModule(import.meta.hot);
 
 const TRAY_TOP_Y = 0.056;
 

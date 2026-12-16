@@ -8,7 +8,10 @@
 // and the disk light's toValues/valuesFromRegion — hit side and sample side must
 // agree bit-exactly (the one-sided pin, quadNormal's precedent).
 
+import { AMBIENT_SPACES } from '../../ambient/index.js';
 import type { PrimitiveDescriptor } from '../../descriptors.js';
+import hyperbolic from './hyperbolic.glsl?raw';
+import spherical from './spherical.glsl?raw';
 import diskGLSL from './disk.glsl?raw';
 
 /** The shared unit-vector formula (invLen multiply, canonicalPlane's op pattern) —
@@ -16,6 +19,13 @@ import diskGLSL from './disk.glsl?raw';
 export function unitVec3(v: number[]): [number, number, number] {
     const invLen = 1 / Math.hypot(v[0], v[1], v[2]);
     return [v[0] * invLen, v[1] * invLen, v[2] * invLen];
+}
+
+/** Integral of a constant over the disk. Integrating circumference gives area 4π S(r/2)².
+ * Multiply the constant first. Regrouping changes ties in CPU light-tree construction. */
+export function diskSurfaceIntegral(radius: number, value: number, ambient = 'euclidean'): number {
+    const r = 2 * AMBIENT_SPACES[ambient].transverseScale(radius / 2);
+    return value * Math.PI * r * r;
 }
 
 export const diskDescriptor: PrimitiveDescriptor = {
@@ -28,6 +38,7 @@ export const diskDescriptor: PrimitiveDescriptor = {
         { name: 'normal', kind: 'direction', shape: 'vec3', required: false, default: [0, 1, 0], constraint: { kind: 'min-length', value: 1e-8 } },
     ],
     glsl: diskGLSL,
+    intrinsic: { hyperbolic, spherical },
     provides: { sdf: false, analytic: true },
     similarityClosed: true,   // orientation lives in the normal row; rotation about it is a symmetry
     uvChart: true,            // polar (r/R, θ/2π) — disk_uv (fable-imagery P1)

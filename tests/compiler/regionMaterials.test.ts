@@ -3,12 +3,15 @@
 // Under TABLE dispatch, region→material is DATA (one rail fetch against the
 // regionMaterials tenant) and ior_of decomposes to ior_of_material(material_of(r), p)
 // — generated size follows the MATERIAL count. Under UNROLLED dispatch the baked
-// constant arms are byte-untouched (the strongest gate: small scenes cannot move).
+// mapping may simplify only when its values prove the shortcut.
 // The ids the App packs come from the Planner's own region/material assignment (the
 // scene-data plan), so the desugared-light case below checks that assignment.
 
 import { describe, it, expect } from 'vitest';
 import { Compiler } from '../../src/compiler/Compiler.js';
+import { bakedRegionLookup } from '../../src/compiler/plan/regionMaterials.js';
+import { analyticMinimal, analyticStrategy } from '../witnesses/scenes/analyticMinimal.js';
+import { fogArea, fogAreaMisStrategy } from '../witnesses/scenes/areaLightScenes.js';
 import type { SceneDescription, RenderStrategy } from '../../src/compiler/types.js';
 
 const compiler = new Compiler();
@@ -54,6 +57,32 @@ const mainSource = (dispatch: 'unrolled' | 'table'): string => {
 };
 
 describe('region→material decomposition (impl-plan-region-materials)', () => {
+    it('agrees with the original map over every assignment of up to five regions to three materials', () => {
+        for (let n = 0; n <= 5; n++) {
+            for (let code = 0; code < 3 ** n; code++) {
+                const owners = Array.from({ length: n }, (_, index) =>
+                    ({ index, materialId: Math.floor(code / 3 ** index) % 3 }));
+                for (const ambient of [-1, 0, 1, 2]) {
+                    const lookup = bakedRegionLookup(owners, ambient);
+                    const ids = [-1, ...owners.map(o => o.index)];
+                    const actual = ids.map(id => {
+                        if (lookup.kind === 'identity') return id;
+                        if (lookup.guardExterior && id < 0) return ambient;
+                        return lookup.rows.find(row => row.index === id)?.materialId ?? lookup.fallback;
+                    });
+                    expect(actual).toEqual([ambient, ...owners.map(o => o.materialId)]);
+                }
+            }
+        }
+    });
+
+    it('keeps the ambient fallback across holes in a sparse owner list', () => {
+        const owners = [0, 1, 3].map(index => ({ index, materialId: 0 }));
+        expect(bakedRegionLookup(owners, -1)).toEqual({
+            kind: 'lookup', rows: owners, fallback: -1, guardExterior: false,
+        });
+    });
+
     it('the packed ids cover every region class (delta lights shift nothing)', () => {
         // objects a,b,glass,a = ids [0,1,2,0]; the quad light mints material 3 as region 4.
         const { sceneData } = compiler.compileScene(scene, [strategy('table')]);
@@ -71,12 +100,48 @@ describe('region→material decomposition (impl-plan-region-materials)', () => {
         expect(glsl).not.toMatch(/material_of[\s\S]{0,400}if \(region == 2\) return/);
     });
 
-    it("'unrolled' dispatch keeps the baked arms byte-for-byte", () => {
+    it("'unrolled' keeps individual rows when a shared default would save no comparisons", () => {
         const glsl = mainSource('unrolled');
         expect(glsl).toContain('if (region == 0) return 0;');
         expect(glsl).toContain('if (region == 2) return 2;');    // the glass sphere's ior row path
         expect(glsl).not.toContain('ior_of_material');
         expect(glsl).not.toMatch(/material_of\(int region\) \{[\s\S]{0,200}texelFetch/);
+    });
+
+    it('removes the identity on all owners and the vacuum sentinel', () => {
+        const r = compiler.compile(analyticMinimal, analyticStrategy);
+        const glsl = r.shaders.get(r.id + '-main')!.fragment;
+        expect(glsl).not.toContain('material_of(');
+        expect(glsl).toContain('int mat = hit.region_owner;');
+    });
+
+    it('checks actual assignments even when material and region counts coincide', () => {
+        const { sphere, ground } = analyticMinimal.materials;
+        const r = compiler.compile({ ...analyticMinimal, materials: { sphere, ground } }, analyticStrategy);
+        const glsl = r.shaders.get(r.id + '-main')!.fragment;
+        expect(glsl).toContain('if (region == 0) return 1;');
+        expect(glsl).toContain('return region == 1 ? 0 : -1;');
+    });
+
+    it('keeps a non-vacuum exterior even if all owner rows are identity', () => {
+        const r = compiler.compile({
+            ...analyticMinimal,
+            materials: { ...analyticMinimal.materials, haze: fogArea.materials.haze },
+            ambientMedium: 'haze',
+        }, analyticStrategy);
+        const glsl = r.shaders.get(r.id + '-main')!.fragment;
+        expect(glsl).toContain('return region == 1 ? 1 : 2;');
+    });
+
+    it('shares the white room material while preserving the fog and the minted lamp', () => {
+        const r = compiler.compile(fogArea, fogAreaMisStrategy);
+        const glsl = r.shaders.get(r.id + '-main')!.fragment;
+        const body = glsl.match(/int material_of\(int region\) \{([^}]*)\}/)?.[1];
+        expect(body).toContain('if (region < 0 || region >= 9) return 4;');
+        expect(body).toContain('return region == 8 ? 5 : 0;');
+        expect(body).not.toMatch(/region == [01256]\b/);
+        expect(glsl).toContain('if (hit.region_to == 8)');
+        expect(glsl).not.toContain('material_of(hit.region_to)');
     });
 
     it('both forms agree on the compile-time mirror (the Planner assert ran)', () => {

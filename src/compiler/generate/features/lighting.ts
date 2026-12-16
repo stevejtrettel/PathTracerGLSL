@@ -4,6 +4,7 @@
 // Mirrors the material pattern: fixed per-kind GLSL (light_point/quad/sphere.glsl) + a
 // generated `lighting_sample` that CDF-selects a light and calls its kind sampler (§6.1/§3.3).
 
+import type { DiagnosticBag } from '../../../errors/core/DiagnosticBag.js';
 import { emitSpectrum, glslValue } from '../color.js';
 import type { RenderPlan, PlannedLight, AttributeValue } from '../../plan/types.js';
 import { isAttributeValue } from '../../plan/types.js';
@@ -13,9 +14,9 @@ import { namedKindOf, kindById } from '../../../components/color/spectra/index.j
 import { projectRGB, radiometricValueDeps } from '../../../components/color/values.js';
 import { emptyContribution, type FeatureContribution } from './types.js';
 import type { ShaderBlock } from '../ShaderIR.js';
-import { formatFloat, formatVec3 } from '../../../components/glsl-format.js';
+import { formatFloat, formatVec3, formatVec4 } from '../../../components/glsl-format.js';
 import { emitValue, mintValueUniform, type ParamValue } from '../values.js';
-import { LIGHT_KINDS } from '../../../components/lights/index.js';
+import { lightSamplerSource, LIGHT_KINDS } from '../../../components/lights/index.js';
 import { EMISSION_KEY, MATERIAL_MODELS } from '../../../components/materials/index.js';
 import { PRIMITIVES } from '../../../components/geometry/index.js';
 import type { LightKindDescriptor } from '../../../components/descriptors.js';
@@ -26,7 +27,7 @@ import shadowMediaGLSL from '../../../components/transport/shadow/media/media.gl
 import lightTreeGLSL from '../../../components/accel/light_tree/light_tree.glsl?raw';
 import { lightTableLayout, type LightTableLayout } from '../../../components/lights/table.js';
 
-export function contributeLighting(plan: RenderPlan): FeatureContribution {
+export function contributeLighting(plan: RenderPlan, bag: DiagnosticBag): FeatureContribution {
     if (plan.program.estimator.lighting === null) {
         return emptyContribution('lighting');
     }
@@ -67,22 +68,24 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
             });
         }
     }
-    // Shadow query behind the §6.3 contract — four specialized forms:
+    const ambient = plan.program.measurement.ambient;
+    // Shadow query behind the §6.3 contract:
     //   1. uniformAmbientShadow: single occlusion test (scene_intersect_any) + ambient transmittance;
     //   2. bounded media, no null interfaces: single occlusion test + starting-region transmittance;
     //   3. general media with null interfaces: multi-segment re-spawn walker (shadow/media/media.glsl);
-    //   4. media-free: boolean opaque fast path (shadow/opaque/opaque.glsl).
+    //   4. media-free: one bounded occlusion query.
+    // The far-end backoff excludes the emitter from the blocker test.
+    // The light still travels the full segment through the medium.
     if (plan.program.media.uniformAmbientShadow) {
         blocks.push({
             origin: 'generated:shadow-ambient',
             source: [
                 '// Shadow transmittance — uniform ambient medium (no bounded volumes or null interfaces):',
                 '// single occlusion query + transmittance over the segment to the light.',
-                'Spectrum shadow_transmittance(Ray shadow_ray, Point light_p, int crossings_left) {',
-                '    float dist = length(light_p - shadow_ray.origin) - SHADOW_BACKOFF;',
-                '    if (dist <= 0.0) return SPECTRUM_ONE;',
-                '    if (scene_intersect_any(shadow_ray, dist)) return SPECTRUM_ZERO;',
-                `    return medium_transmittance(${plan.ambientMedium}, shadow_ray, dist);`,
+                'Spectrum shadow_transmittance(GeodesicSegment segment, int crossings_left) {',
+                '    float dist = segment.distance - SHADOW_BACKOFF;',
+                '    if (scene_intersect_any(segment.ray, dist)) return SPECTRUM_ZERO;',
+                `    return medium_transmittance(${plan.ambientMedium}, segment.ray, segment.distance);`,
                 '}',
             ].join('\n'),
         });
@@ -92,12 +95,11 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
             source: [
                 '// Shadow transmittance — bounded media, no null interfaces:',
                 '// any boundary blocks, so one blocker-first occlusion query suffices.',
-                'Spectrum shadow_transmittance(Ray shadow_ray, Point light_p, int crossings_left) {',
-                '    float dist = length(light_p - shadow_ray.origin) - SHADOW_BACKOFF;',
-                '    if (dist <= 0.0) return SPECTRUM_ONE;',
-                '    if (scene_intersect_any(shadow_ray, dist)) return SPECTRUM_ZERO;',
-                '    int med_mat = material_of(scene_region_at(shadow_ray.origin));',
-                '    return material_has_medium(med_mat) ? medium_transmittance(med_mat, shadow_ray, dist) : SPECTRUM_ONE;',
+                'Spectrum shadow_transmittance(GeodesicSegment segment, int crossings_left) {',
+                '    float dist = segment.distance - SHADOW_BACKOFF;',
+                '    if (scene_intersect_any(segment.ray, dist)) return SPECTRUM_ZERO;',
+                '    int med_mat = material_of(scene_region_at(segment.ray.origin));',
+                '    return material_has_medium(med_mat) ? medium_transmittance(med_mat, segment.ray, segment.distance) : SPECTRUM_ONE;',
                 '}',
             ].join('\n'),
         });
@@ -146,8 +148,17 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
                 })].join('\n'),
         });
     }
+    const libraries = new Set<string>();
     for (const kind of presentKinds) {
-        blocks.push({ origin: `components/lights/${kind}/${kind}.glsl`, source: LIGHT_KINDS[kind].glsl });
+        for (const block of LIGHT_KINDS[kind].samplerLibrary?.[ambient] ?? []) {
+            if (libraries.has(block.origin)) continue;
+            libraries.add(block.origin);
+            blocks.push(block);
+        }
+        const source = lightSamplerSource(kind, ambient);
+        if (!source) throw new Error(`Missing ${ambient} sampler for '${kind}'`);
+        const file = source === LIGHT_KINDS[kind].glsl ? kind : ambient;
+        blocks.push({ origin: `components/lights/${kind}/${file}.glsl`, source });
     }
 
     // Under 'bvh' the registry lights are TABLE-resident and selection is the
@@ -180,7 +191,6 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
     // arrays. Constant scenes have driven=false → nothing below fires, byte-identical.
     const driven = plan.program.emitters.driven;
     if (driven) {
-        const seen = new Set<string>();
         // Emission uniforms for driven DELTA lights (point/spot/…) via the shared minter — a
         // hittable light's emission rides the synthesized __light_n material's uniform (same
         // path, same name; merge dedups). mintValueUniform no-ops on constant rows.
@@ -191,7 +201,7 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
                 // (e.g. a future driven cone angle) mints a float, not a mistyped vec3.
                 const spec = LIGHT_KINDS[l.kind]?.params.find((p) => p.name === row);
                 const isVec3 = (spec?.shape ?? 'vec3') === 'vec3';
-                mintValueUniform(v as ParamValue, isVec3 ? 'vec3' : 'float', isVec3 ? 'color' : 'float', uniforms, parameters, seen, isVec3, plan.program.measurement.color, spec?.role);   // E2: light radiometrics are HDR
+                mintValueUniform(v as ParamValue, isVec3 ? 'vec3' : 'float', isVec3 ? 'color' : 'float', uniforms, parameters, bag, isVec3, plan.program.measurement.color, spec?.role);   // E2: light radiometrics are HDR
             }
         }
         // Selection CDF + per-light select-pdf as CPU-computed float arrays (>1 light only;
@@ -250,7 +260,7 @@ export function contributeLighting(plan: RenderPlan): FeatureContribution {
     // T4 seams: the §6.1/§6.2/§6.3 direct-lighting contract surface.
     const provides = [
         { name: 'lighting_sample', signature: 'LightSample lighting_sample(LightQuery q, vec2 xi, Wavelengths wl)' },
-        { name: 'shadow_transmittance', signature: 'Spectrum shadow_transmittance(Ray shadow_ray, Point light_p, int crossings_left)' },
+        { name: 'shadow_transmittance', signature: 'Spectrum shadow_transmittance(GeodesicSegment segment, int crossings_left)' },
     ];
     if (plan.program.emitters.samplable) {
         provides.push({ name: 'light_of', signature: 'int light_of(int region, int element)' });
@@ -445,8 +455,9 @@ function lightCtor(l: PlannedLight, color: 'rgb' | 'spectral'): string {
         // The constant/driven split is emitValue's: a driven radiometric row reads its uniform
         // (for a HITTABLE light the SAME one the synthesized material's emission declares),
         // a constant row bakes its literal via the row's formatter.
+        const value = l.values[row.name];
         const fmt = (row.shape === 'number' ? formatFloat
-            : formatVec3) as (x: never) => string;
+            : Array.isArray(value) && value.length === 4 ? formatVec4 : formatVec3) as (x: never) => string;
         return row.role !== undefined
             ? emitSpectrum(l.values[row.name] as ParamValue, row.role, { wl: 'wl', color })
             : emitValue(l.values[row.name] as ParamValue, fmt);

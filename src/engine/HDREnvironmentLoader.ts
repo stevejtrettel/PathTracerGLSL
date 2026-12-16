@@ -53,21 +53,16 @@ export class HDREnvironmentLoader {
         this.textureRegistry = textureRegistry;
     }
 
-    /**
-     * Load HDR environment map and build sampling CDFs
-     *
-     * Loads an HDR file and creates textures for:
-     * - env_map: The HDR environment image
-     * - env_cdf_cond: Conditional CDF for importance sampling
-     * - env_cdf_marg: Marginal CDF for importance sampling
-     *
-     * Textures are registered in the TextureRegistry and can be bound
-     * to shaders using the texture registry's bind() method.
-     *
-     * @param path - Path to the .hdr file
-     * @returns HDR environment data including dimensions and total weight
-     */
+    /** Load a map together with its default importance sampler. */
     async loadEnvironmentHDR(path: string, names: { map: string; cond: string; marg: string }): Promise<HDREnvironmentData> {
+        const image = await this.loadImage(path, names.map);
+        const { data, width, height } = image;
+        const { totalWeight } = buildEnvironmentSampler(this.gl, this.textureRegistry, data, width, height, names);
+        return { ...image, totalWeight };
+    }
+
+    /** The radiance texture is independent of how a renderer samples directions. */
+    async loadImage(path: string, name: string): Promise<Omit<HDREnvironmentData, 'totalWeight'>> {
         console.log(`Loading HDR environment: ${path}`);
 
         try {
@@ -113,27 +108,8 @@ export class HDREnvironmentLoader {
                 `Failed to create texture for '${path}'.`
             );
 
-            this.textureRegistry.register(names.map, envTex);
-
-            // Build CDF textures for importance sampling (E6: names are the CALLER's —
-            // this loader registers what it is told, knowing nothing).
-            const built = buildEnvironmentSampler(
-                this.gl,
-                this.textureRegistry,
-                data,
-                width,
-                height,
-                names
-            );
-
-            console.log(`✅ HDR loaded: ${width}×${height} (CDFs built)`);
-
-            return {
-                width,
-                height,
-                totalWeight: built.totalWeight,
-                data,   // kept for T5 variant-table builds (octahedral resample, compensation)
-            };
+            this.textureRegistry.register(name, envTex);
+            return { width, height, data };
         } catch (error) {
             if (error instanceof EnvironmentLoadError) {
                 throw error;

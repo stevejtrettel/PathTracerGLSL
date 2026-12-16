@@ -13,7 +13,8 @@
 // Until the authoring DSL exists, the interim syntax is TypeScript object literals —
 // fixtures and demos call flattenGroups() at definition time.
 
-import type { ObjectDescription, Transform, Quaternion, Vec3 } from '../compiler/types.js';
+import { AMBIENT_SPACES, composeFrames, frameCoordinates, intrinsicFrame, type IntrinsicFrame } from '../components/ambient/index.js';
+import type { AmbientSpaceDescription, ObjectDescription, Transform, Quaternion, Vec3 } from '../compiler/types.js';
 import { isInstancedObject } from '../compiler/types.js';
 import {
     IDENTITY_QUAT,
@@ -44,9 +45,11 @@ export interface GroupNode {
  *  around them; nothing tree-shaped survives flattening. */
 export type SceneNode = ObjectDescription | GroupNode;
 
+type Space = AmbientSpaceDescription['type'];
+
 /**
  * Compose each leaf's root→leaf transform chain into ONE `Transform` (always
- * expressible as TRS — similarities are closed), stamp `name` with the node path,
+ * expressible as TRS under the selected ambient composition law), stamp `name` with the node path,
  * and emit leaves in document order (region ids are assigned in scene order, so
  * authoring order = region order — the stability pin).
  *
@@ -58,13 +61,22 @@ export type SceneNode = ObjectDescription | GroupNode;
  * Depth-0 leaves with no composition and no path to stamp are returned BY REFERENCE
  * (flattening an already-flat scene is the identity).
  */
-export function flattenGroups(nodes: SceneNode[]): ObjectDescription[] {
+export function flattenGroups(nodes: SceneNode[], ambient: Space = 'euclidean'): ObjectDescription[] {
     const out: ObjectDescription[] = [];
-    walk(nodes, IDENTITY_SIMILARITY, [], out);
+    walk(nodes, IDENTITY_SIMILARITY, [], out, ambient);
     return out;
 }
 
-function walk(nodes: SceneNode[], parent: Similarity, path: string[], out: ObjectDescription[]): void {
+// Only E³ uses the similarity law. In curved spaces these fields are
+// authoring coordinates for an isometry plus a leaf-local recipe size.
+function compose(ambient: Space, parent: Similarity, child: Similarity): Similarity {
+    if (ambient === 'euclidean') return similarityCompose(parent, child);
+    if (classifySimilarity(parent) === 'identity') return child;
+    const frame = (g: Similarity) => intrinsicFrame(AMBIENT_SPACES[ambient], g.translation, g.rotation);
+    return { ...frameCoordinates(composeFrames(frame(parent), frame(child))), scale: child.scale };
+}
+
+function walk(nodes: SceneNode[], parent: Similarity, path: string[], out: ObjectDescription[], ambient: Space): void {
     nodes.forEach((node, i) => {
         if ('kind' in node && node.kind === 'group') {
             const label = [...path, node.name ?? `#${i}`];
@@ -74,7 +86,11 @@ function walk(nodes: SceneNode[], parent: Similarity, path: string[], out: Objec
                     + `static flattening composes constants only (fable-transforms §4); driving a GROUP `
                     + `is the runtime graph's job (unbuilt)`);
             }
-            walk(node.children, similarityCompose(parent, similarityFromTransform(node.transform)), label, out);
+            const local = similarityFromTransform(node.transform);
+            if (ambient !== 'euclidean' && !isIdentityScale(local.scale)) {
+                throw new Error(`flattenGroups: group '${label.join('/')}' must be rigid in ${ambient} space. Resize individual leaves.`);
+            }
+            walk(node.children, compose(ambient, parent, local), label, out, ambient);
             return;
         }
 
@@ -82,6 +98,7 @@ function walk(nodes: SceneNode[], parent: Similarity, path: string[], out: Objec
         // placements carry world placement. Under a transformed group, compose the parent
         // similarity into EACH placement (constants only, like every other static-flatten path).
         if (isInstancedObject(node)) {
+            if (ambient !== 'euclidean') throw new Error('flattenGroups: instance batches require Euclidean space');
             const atRootI = path.length === 0;
             const idParent = classifySimilarity(parent) === 'identity';
             const placements = idParent
@@ -115,7 +132,7 @@ function walk(nodes: SceneNode[], parent: Similarity, path: string[], out: Objec
             return;
         }
 
-        const composed = similarityCompose(parent, similarityFromTransform(node.transform));
+        const composed = compose(ambient, parent, similarityFromTransform(node.transform));
         out.push({
             ...node,
             transform: transformFromSimilarity(composed),
@@ -126,6 +143,12 @@ function walk(nodes: SceneNode[], parent: Similarity, path: string[], out: Objec
             name: [...path, node.name ?? `#${i}`].join('/'),
         });
     });
+}
+
+/** Rigid frame → constant scene placement. To preserve a child's local
+ * transform (including mesh fit), give this placement to its parent group. */
+export function transformFromFrame(frame: IntrinsicFrame): Transform | undefined {
+    return transformFromSimilarity({ ...frameCoordinates(frame), scale: 1 });
 }
 
 /** Canonical TRS re-expression of a composed similarity, identity components omitted

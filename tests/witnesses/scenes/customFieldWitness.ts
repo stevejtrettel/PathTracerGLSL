@@ -12,7 +12,9 @@
 // defineSDF name-collision guard stays happy when both load in one session.
 
 import type { SceneDescription, RenderStrategy } from '../../../src/compiler/types.js';
-import { defineSDF } from '../../../src/components/geometry/custom.js';
+import { sdfModule } from '../../../src/components/geometry/custom.js';
+
+const defineSDF = sdfModule(import.meta.hot);
 
 /** The quartic tangle SOLID (f = x⁴+y⁴+z⁴ − 5|q|² + shape < 0 — a genuine interior,
  *  so the glass is real). Distance is the VALUE/GRADIENT estimate — the variety-port

@@ -24,6 +24,7 @@ export interface GallerySection {
     title: string;
     /** One-line section subtitle. */
     blurb: string;
+    comparison?: string;
     entries: SectionEntry[];
 }
 
@@ -31,6 +32,51 @@ const e = (id: string, ...partners: string[]): SectionEntry =>
     partners.length ? { id, partners } : { id };
 
 export const gallerySections: GallerySection[] = [
+    {
+        title: 'Mathematical illustration',
+        blurb: 'deterministic surface shading, hard shadows, reflections and refraction',
+        entries: [e('hopf-ink'), e('illustration-rays')],
+    },
+    {
+        title: 'Compare geometries',
+        blurb: 'Shared scenes in negative, zero and positive curvature',
+        comparison: 'compare.html',
+        entries: [e('cornell-h3'), e('cornell-e3'), e('cornell-s3'),
+            e('disk-cornell-h3'), e('disk-cornell-e3'), e('disk-cornell-s3'),
+            e('tinted-disk-cornell-h3'), e('tinted-disk-cornell-e3'), e('tinted-disk-cornell-s3'),
+            e('fog-cornell-h3'), e('fog-cornell-e3'), e('fog-cornell-s3'),
+            e('beam-cornell-h3'), e('beam-cornell-e3'), e('beam-cornell-s3'),
+            e('point-cornell-h3'), e('point-cornell-e3'), e('point-cornell-s3'),
+            e('spot-cornell-h3'), e('spot-cornell-e3'), e('spot-cornell-s3'),
+            e('aperture-h3', 'aperture-e3', 'aperture-s3', 'aperture-long'),
+            e('aim-h3', 'aim-e3', 'aim-s3'),
+            e('spot-aim-h3', 'point-arcs-s3', 'point-fog-s3'),
+            e('absorb-matched-h3', 'absorb-matched-e3', 'absorb-matched-s3'),
+            e('absorb-glass-h3', 'absorb-glass-e3', 'absorb-glass-s3'),
+            e('absorb-light-h3', 'absorb-light-e3', 'absorb-light-s3', 'absorb-light-ambient', 'absorb-light-null'),
+            e('null-crossings-h3', 'null-crossings-e3', 'null-crossings-s3'),
+            e('glow-ball-h3', 'glow-ball-e3', 'glow-ball-s3'),
+            e('backscatter-h3', 'backscatter-e3', 'backscatter-s3'),
+            e('tiles-h3'), e('tiles-e3'), e('tiles-s3'),
+            e('materials-h3'), e('materials-e3'), e('materials-s3'),
+            e('triangle-h3'), e('triangle-e3'), e('triangle-s3'), e('shapes-h3'), e('shapes-e3'), e('shapes-s3'),
+            e('solids-h3'), e('solids-e3'), e('solids-s3'), e('h3-balls'), e('e3-balls'), e('s3-balls')],
+    },
+    {
+        title: 'Spherical space',
+        blurb: 'S³, great circles, glass and images beyond the antipode',
+        entries: [e('s3-room'), e('s3-return'), e('s3-arcs', 's3-marched'), e('s3-pole'), e('s3-mesh-pose'), e('s3-slab-pose'), e('s3-glass'),
+            e('s3-lamp-short', 's3-lamp-long', 's3-lamp-blocked', 's3-lamp-antipode', 's3-lamp-rim', 's3-lamp-self'),
+            e('s3-disk-short', 's3-disk-long', 's3-disk-blocked', 's3-disk-back', 's3-disk-wide',
+                's3-disk-tilted', 's3-disk-antipode', 's3-disk-self', 's3-disk-self-blocked')],
+    },
+    {
+        title: 'Hyperbolic space',
+        blurb: 'intrinsic views in H³, geodesic spheres, parallel transport and glass',
+        entries: [e('h3-cornell'), e('h3-seven'), e('h3-exact', 'h3-marched'), e('h3-glass'), e('h3-point', 'h3-sphere'),
+            e('h3-disk-front', 'h3-disk-tilted', 'h3-disk-pair', 'h3-disk-back', 'h3-disk-blocked', 'h3-disk-small'),
+            e('h3-far'), e('h3-mesh-pose'), e('h3-slab-pose')],
+    },
     {
         title: 'Photorealistic showcase',
         blurb: 'curated studio, HDRI, architectural room, mathematical sculpture, Light-BVH, and GRIN studies',
@@ -130,7 +176,7 @@ export const gallerySections: GallerySection[] = [
         title: 'Dielectrics & regions',
         blurb: 'smooth and ROUGH dielectrics (the η² factor either way), nested regions, innermost-wins classification, and the two-sided NEE that rough glass forces',
         entries: [
-            e('eta'), e('cornell-glass'), e('analytic-glass'), e('submerged'),
+            e('eta'), e('eta-nested'), e('cornell-glass'), e('analytic-glass'), e('submerged'),
             e('regions-transformed', 'regions-transformed-ref'),
             e('rough-smooth-limit'), e('rough-mis'), e('glass-inclusion'), e('rough-furnace'), e('region-overlap'),
             e('rough-grin', 'rough-grin-ref'),
@@ -174,7 +220,7 @@ export const gallerySections: GallerySection[] = [
         title: 'Core validation',
         blurb: 'the first-principles anchors: the furnace, the minimal cross-backend twins, combined-backend shadows',
         entries: [
-            e('furnace'), e('bounce-budget'), e('tiny-sphere'), e('tiny-sphere-light'), e('sun-haze'), e('minimal'), e('analytic-minimal'), e('solids-analytic', 'solids-sdf'),
+            e('furnace'), e('emitter-side'), e('bounce-budget'), e('tiny-sphere'), e('tiny-sphere-light'), e('sun-haze'), e('minimal'), e('analytic-minimal'), e('solids-analytic', 'solids-sdf'),
             e('sdf-table-twin'), e('sdf-instance-twin', 'sdf-instance-twin-ref'),
             // The SDF perf ladders ride as PARTNER links, not cards (the perf-cloud
             // convention): a card compiles every strategy arm at load, and the N=128

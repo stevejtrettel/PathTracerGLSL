@@ -411,24 +411,16 @@ export class Engine {
 
     // -- Environment Loading --
 
-    /**
-     * Load a Radiance .hdr file into the texture registry under the CALLER-provided
-     * extern names (E6: the compiler/app own naming; the engine registers blindly). No binding happens here: the executor
-     * binds `extern:` pass inputs to units per pass (§2.10 — the old per-program
-     * bind-at-load path was the blind-executor violation; deleted in env-as-light T1).
-     * Returns the env metadata so the app can set the `env.*` parameters.
-     */
-    async loadEnvironmentHDR(path: string, names: { map: string; cond: string; marg: string }): Promise<{ width: number; height: number; totalWeight: number; data: Float32Array }> {
-        const envData = await this.hdrLoader.loadEnvironmentHDR(path, names);
-        return { width: envData.width, height: envData.height, totalWeight: envData.totalWeight, data: envData.data };
+    /** Load a radiance map without allocating any direction-sampling tables. */
+    loadEnvironmentImage(path: string, name: string) {
+        return this.hdrLoader.loadImage(path, name);
     }
 
-    /**
-     * Register a tabulated environment from raw RGB data (T4: the app's bake readback) —
-     * builds the CDF textures into the extern registry exactly like the HDR-load path.
-     * The radiance table itself is NOT registered: a procedural env direct-evals its
-     * formula; the table exists only as CDF food.
-     */
+    /** Convenience path for callers that always need the default sampler. */
+    loadEnvironmentHDR(path: string, names: { map: string; cond: string; marg: string }) {
+        return this.hdrLoader.loadEnvironmentHDR(path, names);
+    }
+
     /**
      * Register a generic RGBA32F data texture under `name`, bindable via `extern:<name>`
      * (impl-plan-meshes). NEAREST/CLAMP, texelFetch-ready. The engine stays scene-agnostic —

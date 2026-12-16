@@ -6,6 +6,79 @@ both; the compiler generates `scene_intersect` / `scene_intersect_any` combining
 the backends present, plus the region tables (`material_of`, `ior_of`,
 `scene_region_at`).
 
+The [ambient geometry](../ambient/README.md) selects the mathematics for each
+shape. The sphere descriptor uses the same centre and radius fields with
+[Euclidean](sphere/sphere.glsl) and [hyperbolic](sphere/hyperbolic.glsl)
+implementations. An intrinsic variant provides the declared backends and its
+own tangent-space normal for marching. Cartesian finite differences and box acceleration are specific to
+Euclidean geometry. All sixteen shared primitives have a surface chart.
+An occupant supplies `vec2 <type>_uv(Point p, <Type> shape)` for each
+space. Use [charted](charts.ts) to share one `uv.glsl` when the same
+construction works with the ambient metric functions. See [surface
+coordinates](../../../docs/claude-surface-coordinates.md) for units and seams.
+
+## Geometry used in direct lighting
+
+A reusable property of the surface belongs with the primitive. For
+example, the [sphere](sphere/sphere.ts) owns its area and each space's
+sphere implementation computes the apparent cap width and ray roots.
+The [disk](disk/disk.ts) owns its area, the [H³ equal-area chart and
+incidence](disk/hyperbolic.glsl), and [S³ finite crossings](disk/spherical.glsl).
+These helpers know nothing about emitted spectra or estimator weights.
+
+A [light sampler](../lights/README.md) can choose its own distribution over
+that geometry. An S³ disk's enclosing cone is a sampling choice. It need
+not appear on the disk's intersection path or in the ambient space.
+The compiler drops unreachable helper functions.
+
+## Defining a field in a scene module
+
+Call [defineSDF](custom.ts) once where the shape lives. Export the resulting type name
+and import it in every scene that uses the shape. See [the gyroid](../../../demos/customFieldsScene.ts)
+and [the tangle](../../../tests/witnesses/scenes/customFieldWitness.ts).
+
+```ts
+import { defineSDF } from './src/components/geometry/custom.js';
+
+export const shell = defineSDF({
+    name: 'shell',
+    params: [
+        { name: 'radius', kind: 'length', shape: 'number', required: true,
+            constraint: { kind: 'positive' } },
+        { name: 'fraction', kind: 'scalar', shape: 'number', required: true,
+            constraint: { kind: 'interval', min: 0, max: 1 } },
+    ],
+    glsl: `float shell_sdf(vec3 p, Shell s) {
+        return abs(length(p) - s.radius) - s.radius * s.fraction;
+    }`,
+    field(p, v) {
+        const r = v.radius as number;
+        return Math.abs(Math.hypot(...p) - r) - r * (v.fraction as number);
+    },
+    marchBound: { type: 'sphere', values: v => ({
+        radius: (v.radius as number) * (1 + (v.fraction as number)),
+    }) },
+});
+```
+
+Use `{ type: shell, parameters: { radius: 1, fraction: 0.05 }, material: 'paint' }` in the scene.
+Scaling changes the radius and leaves the fractional half-width alone. The analytic
+bound is the outer sphere. The optional CPU function lets the validator
+sample the field against that bound. Without it, the compiler trusts the bound.
+
+Names are shared by all scenes in the session. A repeated definition must agree
+on its rows, GLSL, bound, march settings, chart and CPU functions. Reuse the
+original functions because two closures can capture different constants.
+Keep those constants fixed for the lifetime of the definition.
+
+For hot reload, replace the import above with the following two lines once per
+defining module. The module releases its own names on disposal.
+
+```ts
+import { sdfModule } from './src/components/geometry/custom.js';
+const defineSDF = sdfModule(import.meta.hot);
+```
+
 ## Layout (impl-plan-geometry-descriptors, July 2026)
 
 **One folder per primitive, both backends together**: `sphere/`, `plane/`, `box/`

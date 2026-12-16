@@ -4,12 +4,17 @@
 // and loop-invariant pure-call hoisting.
 
 import type { Expr, GlslProgram, Stmt } from './ast.js';
+import { parseGlsl } from './parser.js';
 import {
     PURE_BUILTINS,
     blockHasVarDecl,
     boolLiteral,
     buildTypeEnv,
-    collectFnOutParams,
+    cloneStmt,
+    collectCallsInExpr,
+    collectCallsInStmt,
+    collectWrittenIdentsInStmt,
+    globalDependencies,
     collectIdentsInExpr,
     collectIdentsInStmt,
     computePureFunctions,
@@ -21,6 +26,7 @@ import {
     negateCond,
     recordVarStmtInScope,
     resolveType,
+    sameSyntax,
 } from './analysis.js';
 
 function isTrivialConstExpr(e: Expr): boolean {
@@ -53,51 +59,53 @@ function isEmptyStmt(s: Stmt): boolean {
     return false;
 }
 
+// Match complete reductions, including the order of traversal and the final
+// normalization. A component with a different formula keeps its own loop.
+// Parse the rules once, then clone only the replacement so subsequent passes
+// cannot mutate a rule shared by later shaders.
+function reductionRule(name: string, original: string, rgb: string, spectral: string) {
+    const body = (source: string) => {
+        const fn = parseGlsl(`float ${name}(Spectrum s) { ${source} }`).items[0];
+        if (fn.kind !== 'fn_def') throw new Error(`Invalid reduction rule for ${name}`);
+        return fn.body;
+    };
+    return { original: body(original), 3: body(rgb), 4: body(spectral) };
+}
+
+const reductions = new Map([
+    ['spectrum_max', reductionRule('spectrum_max', `
+        float m = s[SPECTRUM_N - 1];
+        for (int i = SPECTRUM_N - 2; i >= 0; --i) m = max(s[i], m);
+        return m;
+    `, 'return max(s.x, max(s.y, s.z));', 'return max(max(s.x, s.y), max(s.z, s.w));')],
+    ['spectrum_average', reductionRule('spectrum_average', `
+        float sum = s[0];
+        for (int i = 1; i < SPECTRUM_N; ++i) sum += s[i];
+        return sum * (1.0 / float(SPECTRUM_N));
+    `, 'return (s.x + s.y + s.z) * (1.0 / 3.0);', 'return dot(s, vec4(0.25));')],
+]);
+
+function specializeReductions(program: GlslProgram): boolean {
+    const width = program.items.find((item) => item.kind === 'directive' && item.defineName === 'SPECTRUM_N');
+    if (width?.kind !== 'directive') return false;
+    const n = Number(width.defineBody);
+    if (n !== 3 && n !== 4) return false;
+    let changed = false;
+    for (const item of program.items) {
+        if (item.kind !== 'fn_def' || item.returnType !== 'float' || item.params.length !== 1) continue;
+        const rule = reductions.get(item.name);
+        const p = item.params[0];
+        if (!rule || p.type !== 'Spectrum' || p.name !== 's' || p.qualifiers.length || p.arraySize
+            || !sameSyntax(item.body, rule.original)) continue;
+        item.body = rule[n].map(cloneStmt);
+        changed = true;
+    }
+    return changed;
+}
+
 export function foldConstants(program: GlslProgram): boolean {
     const { pureFns, structNames } = computePureFunctions(program);
-    let changed = false;
-
-    // Specialize loop-based spectrum_max / spectrum_average into branchless component reductions
-    // for known channel counts (SPECTRUM_N == 3 or 4), avoiding dynamic vector indexing on GPUs.
-    let spectrumN: number | null = null;
-    for (const item of program.items) {
-        if (item.kind === 'directive' && item.defineName === 'SPECTRUM_N' && item.defineBody) {
-            const v = Number(item.defineBody.trim());
-            if (v === 3 || v === 4) spectrumN = v;
-        }
-    }
-    if (spectrumN !== null) {
-        for (const item of program.items) {
-            if (item.kind !== 'fn_def' || item.params.length !== 1 || !item.params[0].name) continue;
-            const p = item.params[0].name;
-            if (item.name === 'spectrum_max' && item.body.some((s) => s.kind === 'for')) {
-                const ref = (c: string): Expr => ({ kind: 'member', object: { kind: 'ident', name: p }, property: c });
-                const max2 = (a: Expr, b: Expr): Expr => ({ kind: 'call', callee: 'max', args: [a, b] });
-                const expr = spectrumN === 3
-                    ? max2(ref('x'), max2(ref('y'), ref('z')))
-                    : max2(max2(ref('x'), ref('y')), max2(ref('z'), ref('w')));
-                item.body = [{ kind: 'return', value: expr }];
-                changed = true;
-            } else if (item.name === 'spectrum_average' && item.body.some((s) => s.kind === 'for')) {
-                const ref = (c: string): Expr => ({ kind: 'member', object: { kind: 'ident', name: p }, property: c });
-                const expr: Expr = spectrumN === 3
-                    ? {
-                        kind: 'binary', op: '*',
-                        left: {
-                            kind: 'paren',
-                            expr: { kind: 'binary', op: '+', left: { kind: 'binary', op: '+', left: ref('x'), right: ref('y') }, right: ref('z') },
-                        },
-                        right: { kind: 'paren', expr: { kind: 'binary', op: '/', left: { kind: 'literal', litKind: 'float', raw: '1.0' }, right: { kind: 'literal', litKind: 'float', raw: '3.0' } } },
-                    }
-                    : {
-                        kind: 'call', callee: 'dot',
-                        args: [{ kind: 'ident', name: p }, { kind: 'call', callee: 'vec4', args: [{ kind: 'literal', litKind: 'float', raw: '0.25' }] }],
-                    };
-                item.body = [{ kind: 'return', value: expr }];
-                changed = true;
-            }
-        }
-    }
+    let changed = specializeReductions(program);
 
     const structFieldOrder = new Map<string, string[]>();
     for (const item of program.items) {
@@ -603,76 +611,6 @@ export function foldSpectrumIdentities(program: GlslProgram): boolean {
 // Pass 6D: Hoist Loop-Invariant Pure User-Function Calls Out of `for` Loops
 // ============================================================================
 
-function collectWrittenOrDeclaredInStmt(stmt: Stmt, out: Set<string>, fnOutParams: Map<string, Set<number>>): void {
-    const collectLhs = (e: Expr): void => {
-        if (e.kind === 'ident') out.add(e.name);
-        else if (e.kind === 'member' || e.kind === 'index') collectLhs(e.object);
-        else if (e.kind === 'paren') collectLhs(e.expr);
-    };
-    const walkExpr = (e: Expr): void => {
-        switch (e.kind) {
-            case 'ident': case 'literal': return;
-            case 'paren': walkExpr(e.expr); return;
-            case 'unary':
-                if (e.op === '++' || e.op === '--') collectLhs(e.operand);
-                walkExpr(e.operand);
-                return;
-            case 'binary': walkExpr(e.left); walkExpr(e.right); return;
-            case 'assign':
-                collectLhs(e.left);
-                walkExpr(e.left);
-                walkExpr(e.right);
-                return;
-            case 'ternary': walkExpr(e.cond); walkExpr(e.then); walkExpr(e.else); return;
-            case 'member': walkExpr(e.object); return;
-            case 'index': walkExpr(e.object); walkExpr(e.index); return;
-            case 'seq': e.exprs.forEach(walkExpr); return;
-            case 'call': {
-                const outs = fnOutParams.get(e.callee);
-                e.args.forEach((a, i) => {
-                    if (outs?.has(i)) collectLhs(a);
-                    walkExpr(a);
-                });
-                return;
-            }
-        }
-    };
-    const walkStmt = (s: Stmt): void => {
-        switch (s.kind) {
-            case 'block': s.stmts.forEach(walkStmt); return;
-            case 'var_stmt':
-                for (const d of s.declarators) {
-                    out.add(d.name);
-                    if (d.init) walkExpr(d.init);
-                }
-                return;
-            case 'expr_stmt': if (s.expr) walkExpr(s.expr); return;
-            case 'if': walkExpr(s.cond); walkStmt(s.then); if (s.else) walkStmt(s.else); return;
-            case 'for':
-                if (s.init) {
-                    if (s.init.kind === 'var_stmt') walkStmt(s.init);
-                    else walkExpr(s.init);
-                }
-                if (s.cond) walkExpr(s.cond);
-                if (s.update) walkExpr(s.update);
-                walkStmt(s.body);
-                return;
-            case 'while': case 'do_while': walkExpr(s.cond); walkStmt(s.body); return;
-            case 'switch':
-                walkExpr(s.expr);
-                for (const c of s.cases) {
-                    if (c.test) walkExpr(c.test);
-                    c.stmts.forEach(walkStmt);
-                }
-                return;
-            case 'return': if (s.value) walkExpr(s.value); return;
-            case 'break': case 'continue': case 'discard': return;
-        }
-    };
-    walkStmt(stmt);
-}
-
-
 function replaceExprMatchesInStmt(stmt: Stmt, target: Expr, replacementName: string): void {
     const rwExpr = (e: Expr): Expr => {
         if (exprEquals(e, target)) return { kind: 'ident', name: replacementName };
@@ -724,22 +662,29 @@ function replaceExprMatchesInStmt(stmt: Stmt, target: Expr, replacementName: str
 /** Hoist loop-invariant pure user-function declarations (e.g. `Spectrum mp = scene_medium_properties(med, ray.wl);`
  *  inside GRIN ODE loops when spatial `p` was eliminated) above their enclosing `for` loop. */
 export function hoistLoopInvariantPureCalls(program: GlslProgram): boolean {
-    const { pureFns, structNames } = computePureFunctions(program);
-    const fnOutParams = collectFnOutParams(program);
+    const { pureFns, structNames, mutableGlobals, fnOutParams } = computePureFunctions(program);
+    const addGlobals = globalDependencies(program, mutableGlobals, fnOutParams);
     let changed = false;
+
+    // Moving a local to an outer block can also shadow a global used *after* the loop.
+    const globals = new Set<string>();
+    for (const item of program.items) {
+        if (item.kind === 'var') for (const d of item.declarators) globals.add(d.name);
+        if (item.kind === 'directive' && item.defineName) globals.add(item.defineName);
+        if ('name' in item) globals.add(item.name);
+    }
 
     for (const item of program.items) {
         if (item.kind !== 'fn_def') continue;
-        // Collect all identifiers declared anywhere in this function so hoisted names never collide.
-        const fnOuterNames = new Set<string>(item.params.map((p) => p.name).filter((n): n is string => Boolean(n)));
+        const fnOuterNames = new Set<string>();
+        for (const p of item.params) if (p.name) fnOuterNames.add(p.name);
         const processList = (stmts: Stmt[]): Stmt[] => {
+            // Reserve the entire destination block before visiting any loop.
+            for (const s of stmts) {
+                if (s.kind === 'var_stmt') for (const d of s.declarators) fnOuterNames.add(d.name);
+            }
             const out: Stmt[] = [];
             for (const s of stmts) {
-                if (s.kind === 'var_stmt') {
-                    for (const d of s.declarators) fnOuterNames.add(d.name);
-                    out.push(s);
-                    continue;
-                }
                 if (s.kind === 'block') {
                     out.push({ kind: 'block', stmts: processList(s.stmts) });
                     continue;
@@ -751,42 +696,46 @@ export function hoistLoopInvariantPureCalls(program: GlslProgram): boolean {
                     continue;
                 }
                 if (s.kind === 'for' && s.body.kind === 'block') {
-                    const written = new Set<string>();
-                    collectWrittenOrDeclaredInStmt(s, written, fnOutParams);
-                    const hoisted: Stmt[] = [];
-                    const keptBody: Stmt[] = [];
-                    for (const bs of s.body.stmts) {
-                        if (bs.kind === 'var_stmt' && bs.declarators.length === 1) {
-                            const d = bs.declarators[0];
-                            if (d.init && d.init.kind === 'call'
-                                && pureFns.has(d.init.callee)
-                                && !PURE_BUILTINS.has(d.init.callee)
-                                && !structNames.has(d.init.callee)
-                                && !fnOuterNames.has(d.name)) {
-                                // Ensure none of the call arguments reference anything written/declared in the loop,
-                                // and ensure `d.name` itself is not mutated inside the loop.
-                                const argRefs = new Set<string>();
-                                for (const a of d.init.args) collectIdentsInExpr(a, argRefs);
-                                const argsInvariant = [...argRefs].every((id) => !written.has(id));
-                                // Also check `d.name` is never assigned after its declaration inside the loop.
-                                const otherWrites = new Set<string>();
-                                for (const ob of s.body.stmts) {
-                                    if (ob !== bs) collectWrittenOrDeclaredInStmt(ob, otherWrites, fnOutParams);
-                                }
-                                if (argsInvariant && !otherWrites.has(d.name)) {
-                                    hoisted.push(bs);
-                                    fnOuterNames.add(d.name);
-                                    changed = true;
-                                    continue;
-                                }
-                            }
-                        }
-                        keptBody.push(bs);
+                    const candidates = s.body.stmts.filter((st) => {
+                        if (st.kind !== 'var_stmt' || st.declarators.length !== 1) return false;
+                        const { name, init } = st.declarators[0];
+                        // Check the whole expression. A pure callee can consume a fresh draw.
+                        return init?.kind === 'call' && pureFns.has(init.callee)
+                            && !PURE_BUILTINS.has(init.callee) && !structNames.has(init.callee)
+                            && !globals.has(name) && !fnOuterNames.has(name)
+                            && isPureExpr(init, pureFns, structNames);
+                    });
+                    if (!candidates.length) {
+                        out.push(s);
+                        continue;
                     }
+
+                    // Keep declarations separate from writes. A local must be
+                    // declared exactly once and never reassigned, even through out arguments.
+                    const written = new Set<string>();
+                    const declared = new Map<string, number>();
+                    collectWrittenIdentsInStmt(s, written, fnOutParams, declared);
+                    const loopCalls = new Set<string>();
+                    collectCallsInStmt(s, loopCalls);
+                    addGlobals(loopCalls, 'writes', written);
+                    const hoisted = candidates.filter((st) => {
+                        if (st.kind !== 'var_stmt') return false;
+                        const { name, init } = st.declarators[0];
+                        if (!init || declared.get(name) !== 1 || written.has(name)) return false;
+                        const reads = new Set<string>();
+                        const calls = new Set<string>();
+                        collectIdentsInExpr(init, reads);
+                        collectCallsInExpr(init, calls);
+                        addGlobals(calls, 'reads', reads);
+                        return [...reads].every(id => !written.has(id) && !declared.has(id));
+                    });
                     if (hoisted.length > 0) {
+                        changed = true;
+                        const keptBody = s.body.stmts.filter(st => !hoisted.includes(st));
                         const newFor: Stmt = { ...s, body: { kind: 'block', stmts: keptBody } };
                         for (const h of hoisted) {
                             if (h.kind === 'var_stmt' && h.declarators[0].init) {
+                                fnOuterNames.add(h.declarators[0].name);
                                 replaceExprMatchesInStmt(newFor, h.declarators[0].init, h.declarators[0].name);
                             }
                             out.push(h);

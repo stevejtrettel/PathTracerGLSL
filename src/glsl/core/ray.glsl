@@ -2,7 +2,6 @@
 // A Ray carries origin, unit direction and current wavelengths, with no search interval. Self-intersection
 // escape is an ORIGIN OFFSET along the geodesic (ray_spawn), so a Ray's origin is already off the
 // surface. Search bounds live elsewhere: nearest-hit uses hit.t; occlusion passes a maxDist argument.
-// Provides: make_ray(), ray_spawn(). Depends on: Ray/Hit (structs), ambient_geodesic/ambient_dot.
 
 Ray make_ray(Point origin, Direction dir, Wavelengths wl) {
     Ray r;
@@ -10,6 +9,17 @@ Ray make_ray(Point origin, Direction dir, Wavelengths wl) {
     r.direction = dir;
     r.wl        = wl;
     return r;
+}
+
+// A ray stores its initial tangent. Evaluate it at the hit before orienting
+// the normal, applying Snell's law or calling any surface shader.
+Direction ray_tangent_at(Ray ray, Point p) {
+    return ambient_ray_tangent(ray.direction, ray.origin, p);
+}
+
+// A tangent at the hit must be transported to the new origin after the offset.
+Ray ray_from_offset(Point p, Point escaped, Direction wi, Wavelengths wl) {
+    return make_ray(escaped, ambient_spawn_direction(wi, p, escaped), wl);
 }
 
 // Spawn a scattered/shadow ray from a hit: origin escaped to wi's SIDE of the surface along the
@@ -28,5 +38,5 @@ Ray make_ray(Point origin, Direction dir, Wavelengths wl) {
 // the media shadow walker both ride on it.
 Ray ray_spawn(Hit hit, Direction wi) {
     float side = ambient_dot(wi, hit.ng, hit.p) >= 0.0 ? 1.0 : -1.0;
-    return make_ray(ambient_geodesic(hit.p, hit.ng * side, hit.eps), wi, hit.wl);
+    return ray_from_offset(hit.p, ambient_geodesic(hit.p, hit.ng * side, hit.eps), wi, hit.wl);
 }

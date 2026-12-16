@@ -40,6 +40,8 @@ export interface SceneDescription {
     provenance?: string;
 }
 
+/** Scene positions are exponential coordinates at the space's origin.
+ *  Directions and intrinsic lengths are supplied separately. */
 export interface AmbientSpaceDescription {
     type: 'euclidean' | 'hyperbolic' | 'spherical';
     parameters?: { curvature?: number };
@@ -140,8 +142,7 @@ export interface MeshObject {
     /** Optional per-vertex normals (length 3·V) for smooth shading; absent = flat
      *  geometric normals (per-face cross product, computed in-shader). */
     normals?: Float32Array;
-    /** Optional per-vertex UVs (length 2·V) — barycentric-interpolated into Hit.uv (the
-     *  first real per-primitive chart). Absent = the planar placeholder chart. */
+    /** Optional vertex UVs (2·V). Missing coordinates read as zero with a compiler warning. */
     uvs?: Float32Array;
     material: string;
     transform?: Transform;
@@ -189,10 +190,8 @@ export interface InstancedObject {
      * instance_k_attrs data-rail texture.
      */
     attributes?: Record<string, number[] | [number, number, number][] | Float32Array>;
-    /** Research/coverage pin (the `backend:` pin pattern — impl-plan-placement-fold
-     *  stage 3): force the 2-texel rigid-frame placement record even when the batch
-     *  qualifies for the folded-params tier. The params≡frame witness twin rides this.
-     *  Never needed for correctness — the tiers are exactly equivalent. */
+    /** Preserve rigid instance frames for direct hit.uv or hit.localP shaders.
+     * Surface materials needing these coordinates select this tier automatically. */
     placementRecord?: 'frame';
     /** Provenance only (never identity) — see PrimitiveObject.name. */
     name?: string;
@@ -235,7 +234,11 @@ export interface AxisAngle {
 export type Quaternion = [number, number, number, number];
 
 /**
- * Object placement (docs/fable-transforms.md §2): a Euclidean similarity, authored as
+ * Curved meshes scale their intrinsic bounding radius about the local pivot.
+ * Rotate at the pole, then transport the frame along the radial path to position.
+ * Scale does not affect intrinsic ray length.
+ *
+ * Euclidean placement (docs/fable-transforms.md §2) is a similarity, authored as
  * TRS with local→parent = T·R·S (scale, then rotate, then translate). PINNED (§1):
  * `scale` is a strictly positive scalar — reflections are rejected and nonuniform scale
  * is unrepresentable (an ellipsoid is a primitive, not a transform).
@@ -565,6 +568,26 @@ export interface RenderStrategy {
     view: ViewDescription;
 }
 
+export type ReflectionProbe = { type: 'environment' } | { type: 'firstHit'; shading: string };
+
+/** A deterministic picture. Probes are bindings for calls in the selected GLSL,
+ *  so configuring one does not by itself add a ray or a dependency. */
+export interface IllustrationDescription {
+    shading: string;
+    /** Additional GLSL sources for this strategy alone, keyed by shader name.
+     * A primary or first-hit shader selects a source by the same key. */
+    shaders?: Readonly<Record<string, string>>;
+    background: Vec3;
+    surfaceColor?: 'albedo';
+    probes?: {
+        shadow?: { type: 'hard'; light: number };
+        reflection?: ReflectionProbe;
+    };
+    interfaces?: {
+        dielectric?: { type: 'refract'; totalInternalReflection: 'reflect'; maxCrossings: number };
+    };
+}
+
 /**
  * Defines the integral (with the scene): camera = the measurement functional W_j; the
  * remaining fields are TRUNCATIONS — measurement fields carrying a declared exact limit
@@ -573,9 +596,9 @@ export interface RenderStrategy {
  */
 export interface MeasurementDescription {
     camera: CameraDescription;
-    /** Which functional each pixel reports. 'radiance' is the sole occupant; debug
-     *  measurements (§11.3 pdf-histogram, §11.4 repair counter, AO) arrive as new values. */
-    response?: 'radiance';
+    /** Which functional each pixel reports. Defaults to radiance. */
+    response?: 'radiance' | 'illustration';
+    illustration?: IllustrationDescription;
     /** Truncation — limit: ∞. The measurement is the partial sum Σ_{n≤maxBounces} TⁿE:
      *  paths with at most this many scattering events (surface and medium events count;
      *  null-interface crossings do not). A traversal of a gradient-index (GRIN) region is one
@@ -1133,14 +1156,16 @@ export interface CompiledRenderer {
 /**
  * The OPTIONAL scene-data structures a set of programs reads. Each is built (and given
  * space in the shared data textures) only when some program on the scene reads it; the
- * geometry every program needs — meshes, instance placements and their TLAS, mesh-light
- * tables — is always built. See docs/claude-data-exact-linkage.md.
+ * geometry every program needs includes meshes, instance placements and their TLAS.
+ * See docs/claude-data-exact-linkage.md.
  */
 export interface DataReads {
     /** The compressed wide BVH over instance batches (instanceAccel 'cwbvh'). */
     cwbvh: boolean;
     /** The light tree (lightSelection 'bvh'). */
     lightTree: boolean;
+    /** World-space vertices and triangle-area CDFs for sampled mesh emitters. */
+    meshLights: boolean;
     /** The object table: its TLAS, records and region→material ids (objectDispatch 'table'). */
     sceneTable: boolean;
 }

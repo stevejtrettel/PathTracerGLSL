@@ -17,7 +17,7 @@ void kernel_score_emitter_hit(inout PathState s, Hit hit, Direction wo) {
     // Deferred scoring: emission keys on region_to (§6.2 — you receive emission from
     // the region ahead, NOT the owner; they differ at exits).
     int mat_emit = material_of(hit.region_to);
-    if (!material_is_emissive(mat_emit)) return;
+    if (!material_is_emissive(mat_emit, hit.region_to)) return;
     s.radiance += s.throughput * combiner_w_emitter(s, hit) * interaction_surface_emission(mat_emit, wo, hit);
 }
 

@@ -5,6 +5,10 @@
 // unit-normal canonical form is plane-specific math with two readers (the Planner's
 // normalization pass and this fold).
 
+import spherical from './spherical.glsl?raw';
+import hyperbolic from './hyperbolic.glsl?raw';
+import { charted } from '../charts.js';
+import chart from './uv.glsl?raw';
 import type { PrimitiveDescriptor } from '../../descriptors.js';
 import { similarityApplyDirection } from '../similarity.js';
 import planeGLSL from './plane.glsl?raw';
@@ -25,7 +29,7 @@ export const planeDescriptor: PrimitiveDescriptor = {
         { name: 'normal', kind: 'direction', shape: 'vec3', required: true, constraint: { kind: 'min-length', value: 1e-8 } },
         { name: 'offset', kind: 'length', shape: 'number', required: false, default: 0.0 },
     ],
-    glsl: planeGLSL,
+    ...charted(planeGLSL, hyperbolic, spherical, chart),
     provides: { sdf: false, analytic: true },
     thin: true,
     similarityClosed: true,   // orientation lives in the normal row (coupled fold below)

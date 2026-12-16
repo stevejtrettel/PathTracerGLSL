@@ -13,8 +13,7 @@ export const hearthScene: SceneDescription = {
         { type: 'sphere', parameters: { center: [1.0, 0.5, -0.4], radius: 0.5 }, material: 'clay', name: 'clay_ball' },
     ],
     materials: {
-        // The first Hit.uv reader: warm ivory / deep slate cells. uv is the planar xz
-        // placeholder chart, so the pattern tracks world coordinates.
+        // One chart unit is one floor distance unit.
         tiles: { model: 'checker', albedo_a: [0.85, 0.78, 0.68], albedo_b: [0.14, 0.15, 0.18], uv_scale: 6 },
         wall: { model: 'lambert', albedo: [0.45, 0.42, 0.38] },
         chrome: { model: 'mirror', f0: [0.95, 0.96, 0.97] },   // re-reflects the lamp's color shift

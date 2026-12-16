@@ -9,7 +9,9 @@
 
 import type { SceneDescription, RenderStrategy, BlackbodyValue } from '../../src/compiler/types.js';
 import { N_SF11 } from '../../src/authoring/opticalGlass.js';
-import { defineSDF } from '../../src/components/geometry/custom.js';
+import { sdfModule } from '../../src/components/geometry/custom.js';
+
+const defineSDF = sdfModule(import.meta.hot);
 
 const blackbody = (kelvin: number, scale: number): BlackbodyValue => ({ blackbody: { kelvin, scale } });
 

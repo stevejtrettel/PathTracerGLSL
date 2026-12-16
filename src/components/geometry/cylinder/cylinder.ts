@@ -4,8 +4,13 @@
 // separable and the fold is fully kind-derived. Both backends since placement-fold
 // stage 4 (Aug 10 2026): the interval intersector (slab ∩ tube).
 
+import { charted } from '../charts.js';
+import chart from './uv.glsl?raw';
 import type { PrimitiveDescriptor } from '../../descriptors.js';
 import cylinderGLSL from './cylinder.glsl?raw';
+
+import hyperbolic from './hyperbolic.glsl?raw';
+import spherical from './spherical.glsl?raw';
 
 export const cylinderDescriptor: PrimitiveDescriptor = {
     type: 'cylinder',
@@ -14,7 +19,8 @@ export const cylinderDescriptor: PrimitiveDescriptor = {
         { name: 'radius', kind: 'length', shape: 'number', required: true, constraint: { kind: 'positive' } },
         { name: 'halfHeight', kind: 'length', shape: 'number', required: true, constraint: { kind: 'positive' } },
     ],
-    glsl: cylinderGLSL,
+    ...charted(cylinderGLSL, hyperbolic, spherical, chart),
+    intrinsicSdfOnly: true,
     provides: { sdf: true, analytic: true },
     // The march bound (impl-plan-sdf-as-shape §2.2): its own analytic form bounds it
     // exactly, so a marched arm is confined to precisely this shape's interval.

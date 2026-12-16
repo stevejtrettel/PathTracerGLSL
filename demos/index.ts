@@ -1,3 +1,5 @@
+import { geodesicTriangle } from './geodesicTriangle.js';
+import { intrinsicShapes } from './intrinsicShapes.js';
 // demos/index.ts — the DEMO registry: replaceable scenes made while testing and
 // building. Churn freely — nothing outside this folder depends on any entry here.
 // The durable GPU tests live in tests/witnesses/ (demos may borrow witness fixtures,
@@ -24,6 +26,13 @@ import { skyScene as tonemapScene, tonemapStrategies } from './tonemapScenes.js'
 import { cylinderScene, cylinderStrategy } from './cylinderScene.js';
 import { sdfFieldScene, sdfFieldTableStrategy } from './sdfFieldScene.js';
 import { sdfKnotScene, sdfKnotStrategy } from './sdfKnotScene.js';
+import { illustrationScene, illustrationStrategies } from './illustrationScene.js';
+import { materialGallery } from './materialGallery.js';
+import { texturedCornell, cornellBoxIn, diskCornell, tintedCornell, fogCornell, beamCornell, pointSourceCornell } from './cornellComparison.js';
+import { texturedPair } from './texturedPairScene.js';
+import { sphericalReturn, sphericalViews, sphericalRoom, sphericalRoomViews } from './sphericalScene.js';
+import { cornellH3, cornellH3Strategies } from './hyperbolicCornellScene.js';
+import { hyperbolicScene, hyperbolicStrategies } from './hyperbolicScene.js';
 import { sdfShapesScene, sdfShapesStrategy, sdfShapesPtStrategy } from './sdfShapesScene.js';
 import { fractalsScene, fractalsStrategy } from './fractalsScene.js';
 import { customFieldsScene, customFieldsStrategy } from './customFieldsScene.js';
@@ -81,6 +90,66 @@ const cornellOneshotStrategy: RenderStrategy = {
 // Sync demos + the ASYNC data-scene entries (fable-instance-clouds §7 — thunks over
 // untracked .inst files; registry-iterating tests skip them via isAsyncSceneEntry).
 export const demoSuite: Record<string, AnySceneSuiteEntry> = {
+    'hopf-ink': {
+        scene: illustrationScene, strategies: illustrationStrategies,
+        exercises: 'Switch between ink (1), flat colour (2), oriented normals (3), path tracing (4) and a local two-tone shader (5) on the same four linked circles.',
+        expected: 'The ink view draws three colour bands, dark silhouettes, hard shadows and a reflected colour near the rim.',
+    },
+    'tiles-h3': texturedCornell('hyperbolic'),
+    'tiles-e3': texturedCornell('euclidean'),
+    'tiles-s3': texturedCornell('spherical'),
+    'materials-h3': materialGallery('hyperbolic'),
+    'materials-e3': materialGallery('euclidean'),
+    'materials-s3': materialGallery('spherical'),
+    'triangle-h3': geodesicTriangle('hyperbolic'),
+    'triangle-e3': geodesicTriangle('euclidean'),
+    'triangle-s3': geodesicTriangle('spherical'),
+    'solids-h3': intrinsicShapes('hyperbolic', true), 'solids-e3': intrinsicShapes('euclidean', true), 'solids-s3': intrinsicShapes('spherical', true),
+    'shapes-h3': intrinsicShapes('hyperbolic'), 'shapes-e3': intrinsicShapes('euclidean'), 'shapes-s3': intrinsicShapes('spherical'),
+    'cornell-h3': cornellBoxIn('hyperbolic'),
+    'cornell-e3': cornellBoxIn('euclidean'),
+    'cornell-s3': cornellBoxIn('spherical'),
+    'disk-cornell-h3': diskCornell('hyperbolic'),
+    'disk-cornell-e3': diskCornell('euclidean'),
+    'disk-cornell-s3': diskCornell('spherical'),
+    'tinted-disk-cornell-h3': tintedCornell('hyperbolic'),
+    'tinted-disk-cornell-e3': tintedCornell('euclidean'),
+    'tinted-disk-cornell-s3': tintedCornell('spherical'),
+    'fog-cornell-h3': fogCornell('hyperbolic'),
+    'fog-cornell-e3': fogCornell('euclidean'),
+    'fog-cornell-s3': fogCornell('spherical'),
+    'beam-cornell-h3': beamCornell('hyperbolic'),
+    'beam-cornell-e3': beamCornell('euclidean'),
+    'beam-cornell-s3': beamCornell('spherical'),
+    'point-cornell-h3': pointSourceCornell('hyperbolic', 'point'),
+    'point-cornell-e3': pointSourceCornell('euclidean', 'point'),
+    'point-cornell-s3': pointSourceCornell('spherical', 'point'),
+    'spot-cornell-h3': pointSourceCornell('hyperbolic', 'spot'),
+    'spot-cornell-e3': pointSourceCornell('euclidean', 'spot'),
+    'spot-cornell-s3': pointSourceCornell('spherical', 'spot'),
+    'e3-balls': texturedPair('euclidean'),
+    'h3-balls': texturedPair('hyperbolic'),
+    's3-balls': texturedPair('spherical'),
+    's3-return': {
+        scene: sphericalReturn, strategies: sphericalViews,
+        exercises: 'Look forward (1), inspect local normals (2), then turn around (3) to see the short arc.',
+        expected: 'Twelve lamps behind the eye appear beyond the antipode. A silver ball sits in front.',
+    },
+    's3-room': {
+        scene: sphericalRoom, strategies: sphericalRoomViews,
+        exercises: 'Compare BSDF sampling (1), MIS (4) and direct lamp sampling (5). Inspect normals (2) or transmission (3).',
+        expected: 'Six great spheres enclose a silver ball, glass and a luminous sphere.',
+    },
+    'h3-cornell': {
+        scene: cornellH3, strategies: cornellH3Strategies,
+        exercises: 'Compare MIS (1), direct lamp sampling (2), BSDF-only paths (3) and normals (4) in a room bounded by geodesic planes.',
+        expected: 'A spherical lamp illuminates a silver ball and a glass ball between red and green walls. All three estimators converge to the same image.',
+    },
+    'h3-seven': {
+        scene: hyperbolicScene, strategies: hyperbolicStrategies,
+        exercises: 'View a patch of the {3,7} tessellation in H³ with ink (1), path tracing under a luminous sphere (2) or local normals (3).',
+        expected: 'Equal intrinsic radii at 29 vertices. Seven neighbours surround the centre and the second ring recedes towards the ideal boundary.',
+    },
     ...dataScenes,
     embers: {
         scene: embersScene,
@@ -156,7 +225,7 @@ export const demoSuite: Record<string, AnySceneSuiteEntry> = {
         scene: hearthScene,
         strategies: posed([0, 1.7, 4.6], [0, 0.6, 0], hearthNeeStrategy, hearthPtStrategy),
         exercises:
-            'DEMO — the blackbody lamp + the FIRST Hit.uv reader (impl-plan-blackbody-uv): a quad lamp whose emission is {blackbody: {kelvin, scale}} — both dials DRIVEN (temperature normalization is CPU-derived; scale is independent and the power CDF re-weights live) — over a `checker` floor mixing two albedos in Hit.uv (today the placeholder planar xz chart, visibly)',
+            'DEMO — the blackbody lamp + the FIRST Hit.uv reader (impl-plan-blackbody-uv): a quad lamp whose emission is {blackbody: {kelvin, scale}} — both dials DRIVEN (temperature normalization is CPU-derived; scale is independent and the power CDF re-weights live) — over a `checker` floor mixing two albedos in Hit.uv on the floor plane',
         expected:
             'a candle-warm (2900 K) pool over ivory/slate tiles; drag lamp.kelvin toward 1500 K → ember-red, toward 9000 K → blue-white, with ZERO recompiles (the chrome ball re-reflects the shift); lamp.power scales brightness independently of color; keys 1 (pt-nee) and 2 (pt) converge to the same image',
     },

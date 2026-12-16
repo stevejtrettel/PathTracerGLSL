@@ -28,6 +28,8 @@
 // keeps its own idiom because it is not a name swap: the light selection CDF (a float[] fed by
 // computeSelectPdf). The environment's intensity/rotation are the deliberate always-live controls.
 
+import type { DiagnosticBag } from '../../errors/core/DiagnosticBag.js';
+import { declareParameter } from './parameters.js';
 import { isValueParam, isGlslExpression, type Vec3, type ValueParam, type GlslExpression, type NamedSpectrumValue, type ParameterMetadata } from '../types.js';
 import { isAttributeValue, type PlannedUniform, type AttributeValue } from '../plan/types.js';
 import { paramToUniform } from '../../components/glsl-format.js';
@@ -35,6 +37,7 @@ import { attributeFetch } from '../../components/intersection/instancing/instanc
 import { namedKindOf } from '../../components/color/spectra/index.js';
 import type { SpectrumRole } from '../../components/descriptors.js';
 import { rgbStandIn } from '../../components/color/values.js';
+import { sharedCalculation } from '../../components/param.js';
 
 /** A parameter-surface value: constant, driven ({param}), a spatial expression (surface
  *  properties and medium coefficients) or a per-instance attribute. */
@@ -76,11 +79,20 @@ export function emitValue(v: ParamValue, format: (x: never) => string, options: 
     return format(v as never);
 }
 
+function standIn(params: Record<string, unknown>, prop: ParamValue, role: SpectrumRole) {
+    return rgbStandIn(prop, role, params);
+}
+
+/** Spectrum properties accept an achromatic scalar even on live updates. */
+function broadcast(params: Record<string, unknown>, path: string, fallback: number | number[] | undefined) {
+    const value = params[path] ?? fallback;
+    return typeof value === 'number' ? [value, value, value] : value as number[];
+}
+
 /**
  * DECLARATION + slider. Mint the uniform and ParameterMetadata for a DRIVEN value (or the
- * declared params of an EXPRESSION); a no-op for a constant. `seen` dedups a param path shared
- * across materials/lights (§2.8) — the merge also dedups by name, so a hittable light's
- * material-declared emission uniform and the light feature's are one and the same.
+ * declared params of an EXPRESSION). Check every live declaration. Uniform names
+ * are deduplicated only once, by mergeContributions, after all readers are known.
  */
 export function mintValueUniform(
     prop: ParamValue,
@@ -88,7 +100,7 @@ export function mintValueUniform(
     metaType: 'color' | 'float',
     uniforms: PlannedUniform[],
     parameters: Record<string, ParameterMetadata>,
-    seen: Set<string>,
+    bag: DiagnosticBag,
     /** E2: radiometric-magnitude marker — callers pass true for emission/σ/ε-class
      *  quantities so the panel renders chroma × intensity, never an LDR swatch. */
     hdr = false,
@@ -101,74 +113,53 @@ export function mintValueUniform(
     // the derived name (u_fog_gain).
     if (isGlslExpression(prop)) {
         for (const p of prop.params ?? []) {
-            if (seen.has(p.param)) continue;   // expressions may share one driven parameter
-            seen.add(p.param);
             uniforms.push({ name: paramToUniform(p.param), type: 'float', parameterPath: p.param, default: p.default });
             const seg = p.param.split('.');
-            parameters[p.param] = {
+            declareParameter(parameters, p.param, {
                 type: 'float', default: p.default, name: capitalize(seg[seg.length - 1]),
                 group: seg.length > 1 ? seg[0] : undefined, triggersReset: true,
                 ...(p.min !== undefined && p.max !== undefined ? { range: [p.min, p.max] } : {}),
-            };
+            }, bag);
         }
         return;
     }
     const kind = namedKindOf(prop);
     if (kind) {
-        if (color === 'spectral') {
-            // The kind mints its sliders and the uniforms its evaluation reads (blackbody: the
-            // temperature uniform); its plain numbers come back here through ctx.mint.
-            kind.mint?.(prop, {
-                uniforms, parameters, seen,
-                mint: (value, t, m, h) => mintValueUniform(value as ParamValue, t, m, uniforms, parameters, seen, h),
-            });
-            return;
-        }
-        // An RGB program reads a named kind only through its stand-in (rgbStandIn). The kind's
-        // sliders stay, first declaration winning as for every slider; the uniforms only its
-        // wavelength evaluation would read are not declared.
-        const sliders: Record<string, ParameterMetadata> = {};
+        // Both representations share the controls. Only spectral programs
+        // read the kind's wavelength uniforms.
+        const bindings = color === 'spectral' ? uniforms : [];
         kind.mint?.(prop, {
-            uniforms: [], parameters: sliders, seen: new Set(),
-            mint: (value, t, m, h) => mintValueUniform(value as ParamValue, t, m, [], sliders, new Set(), h),
+            uniforms: bindings,
+            declareParameter: (path, meta) => declareParameter(parameters, path, meta, bag),
+            mint: (value, t, m, h) => mintValueUniform(value as ParamValue, t, m, bindings, parameters, bag, h),
         });
-        for (const [path, meta] of Object.entries(sliders)) parameters[path] ??= meta;
+        if (color === 'spectral') return;
+
         const deps = kind.liveParams(prop);
         if (deps.length === 0) return;   // a constant stand-in is a literal
         if (role === undefined) throw new Error(`mintValueUniform: a live ${kind.label} value in an RGB program needs its setting's role`);
         const name = standInUniform(prop, role);
-        if (seen.has(name)) return;
-        seen.add(name);
         uniforms.push({
             name, type: role === 'index' ? 'float' : 'vec3',
             parameterPath: deps[0], parameterPaths: deps,
             default: rgbStandIn(prop, role),
-            compute: (p) => rgbStandIn(prop, role, p),
+            compute: sharedCalculation(standIn, prop, role),
         });
         return;
     }
     if (!isValueParam(prop)) return;
     const path = prop.param;
-    if (seen.has(path)) return;   // materials/lights may share one driven parameter (§2.8)
-    seen.add(path);
 
     uniforms.push({
         name: paramToUniform(path),
         type: glslType,
         parameterPath: path,
         default: prop.default as number | number[] | undefined,
-        // Spectrum properties broadcast an achromatic scalar parameter — preserve that for
-        // live updates, not only the planned default.
-        ...(glslType === 'vec3' ? {
-            compute: (params: Record<string, unknown>) => {
-                const value = params[path] ?? prop.default;
-                return typeof value === 'number' ? [value, value, value] : value as number[];
-            },
-        } : {}),
+        ...(glslType === 'vec3' ? { compute: sharedCalculation(broadcast, path, prop.default) } : {}),
     });
 
     const seg = path.split('.');
-    parameters[path] = {
+    declareParameter(parameters, path, {
         type: metaType,
         ...(hdr && metaType === 'color' ? { hdr: true } : {}),
         default: prop.default,
@@ -176,7 +167,7 @@ export function mintValueUniform(
         group: seg.length > 1 ? seg[0] : undefined,
         triggersReset: true,
         ...(prop.min !== undefined && prop.max !== undefined ? { range: [prop.min, prop.max] } : {}),
-    };
+    }, bag);
 }
 
 function capitalize(s: string): string {

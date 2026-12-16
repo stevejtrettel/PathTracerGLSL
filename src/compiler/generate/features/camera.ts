@@ -23,6 +23,7 @@ import type { DiagnosticBag } from '../../../errors/core/DiagnosticBag.js';
 import { emptyContribution, type FeatureContribution } from './types.js';
 import { cameraModel, type CameraControl, type CameraDerived } from '../../../components/camera/index.js';
 import { cameraBasis } from '../../../components/camera/basis.js';
+import { AMBIENT_SPACES } from '../../../components/ambient/index.js';
 import type { Vec3Tuple } from '../../../components/geometry/similarity.js';
 
 /** Mint a control's slider (and, for a pass-through, its raw uniform). No derivation. */
@@ -84,10 +85,11 @@ export function contributeCamera(plan: RenderPlan, _bag: DiagnosticBag): Feature
     // ONE basis computation shared by the three closures (they fire together each frame):
     // memoized on the pose values so a frame runs cameraBasis once, not once per vector.
     let memoKey = '';
-    let memoBasis = cameraBasis(pose.position as Vec3Tuple, pose.target as Vec3Tuple);
+    const space = AMBIENT_SPACES[plan.program.measurement.ambient];
+    let memoBasis = cameraBasis(pose.position as Vec3Tuple, pose.target as Vec3Tuple, space);
     const basisFor = (position: Vec3Tuple, target: Vec3Tuple) => {
         const key = `${position.join(',')}|${target.join(',')}`;
-        if (key !== memoKey) { memoKey = key; memoBasis = cameraBasis(position, target); }
+        if (key !== memoKey) { memoKey = key; memoBasis = cameraBasis(position, target, space); }
         return memoBasis;
     };
     const basisUniform = (name: string, pick: (b: ReturnType<typeof cameraBasis>) => Vec3Tuple) => ({
@@ -102,6 +104,7 @@ export function contributeCamera(plan: RenderPlan, _bag: DiagnosticBag): Feature
         )),
     });
 
+    const embed = space.embedPoint;
     const contribution: FeatureContribution = {
         ...emptyContribution('camera'),
         provides: [{ name: 'camera_generateRay', signature: 'Ray camera_generateRay(vec2 film, vec2 xiLens, Wavelengths wl)' }],
@@ -109,7 +112,11 @@ export function contributeCamera(plan: RenderPlan, _bag: DiagnosticBag): Feature
         // convention is the one truth; no hand-written origin to drift).
         blocks: [{ origin: `components/camera/${model.type}/${model.type}.glsl`, source: model.glsl }],
         uniforms: [
-            { name: 'u_cameraPosition', type: 'vec3', parameterPath: 'camera.position', default: pose.position },
+            embed ? {
+                name: 'u_cameraPosition', type: space.pointType, parameterPath: 'camera.position',
+                default: embed(pose.position as Vec3Tuple),
+                compute: params => embed((params['camera.position'] ?? pose.position) as Vec3Tuple),
+            } : { name: 'u_cameraPosition', type: 'vec3', parameterPath: 'camera.position', default: pose.position },
             basisUniform('u_cameraForward', (b) => b.forward),
             basisUniform('u_cameraRight', (b) => b.right),
             basisUniform('u_cameraUp', (b) => b.up),

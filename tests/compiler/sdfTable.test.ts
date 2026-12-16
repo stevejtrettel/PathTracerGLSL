@@ -15,7 +15,7 @@ import { DiagnosticBag } from '../../src/errors/core/DiagnosticBag.js';
 import { sdfTableTwin, sdfUnrolledStrategy, sdfTableStrategy } from '../witnesses/scenes/sdfTableWitness.js';
 
 /** Every optional data structure, so the table is laid out whatever the scene's renderers read. */
-const READS_EVERYTHING: DataReads = { cwbvh: true, lightTree: true, sceneTable: true };
+const READS_EVERYTHING: DataReads = { cwbvh: true, lightTree: true, meshLights: true, sceneTable: true };
 
 const base = (): SceneDescription => ({
     id: 's',

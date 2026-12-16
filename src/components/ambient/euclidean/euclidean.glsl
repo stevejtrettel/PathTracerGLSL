@@ -1,31 +1,21 @@
-// Euclidean Ambient Geometry
-// Flat-space geometric operations
-// Provides: ambient_geodesic(), ambient_frame(), ambient_dot(), ambient_parallel_transport(),
-//           ambient_direction_to()
+// In Euclidean space the orthonormal basis is the same at every point.
+
+float spawn_eps_fp(Point p) { return fp_uncertainty(p); }
 
 Point ambient_geodesic(Point origin, Direction dir, float t) {
     return origin + dir * t;
 }
 
-// The METRIC-SEAM frame builder: curved-space occupants replace this wholesale.
-// Uses Duff et al. 2017 ("Building an Orthonormal Basis, Revisited"): branchless,
-// sqrt-free tangent completion (right-handed: cross(t, b) = nn).
-Frame ambient_frame(Point p, Direction n) {
-    Direction nn = normalize(n);
-    float s = nn.z < 0.0 ? -1.0 : 1.0;
-    float a = -1.0 / (s + nn.z);
-    float b_xy = nn.x * nn.y * a;
-    Direction t = Direction(1.0 + s * nn.x * nn.x * a, s * b_xy, -s * nn.x);
-    Direction b = Direction(b_xy, s + nn.y * nn.y * a, -nn.y);
-    return Frame(p, t, b, nn);
-}
-
-float ambient_dot(Direction v1, Direction v2, Point p) {
-    return dot(v1, v2);
-}
-
 Direction ambient_parallel_transport(Direction v, Point from_p, Point to_p) {
     return v;
+}
+
+Direction ambient_ray_tangent(Direction d, Point p, Point q) {
+    return ambient_parallel_transport(d, p, q);
+}
+
+Direction ambient_spawn_direction(Direction wi, Point p, Point escaped) {
+    return wi;
 }
 
 // The unit direction at `from` of the geodesic to `to` (the normalized log map). Shadow rays
@@ -33,3 +23,24 @@ Direction ambient_parallel_transport(Direction v, Point from_p, Point to_p) {
 Direction ambient_direction_to(Point from, Point to) {
     return normalize(to - from);
 }
+
+float ambient_distance(Point a, Point b) {
+    return length(b - a);
+}
+
+// Radial coordinates in the current rigid frame.
+vec3 ambient_log(Point p) { return p; }
+vec4 chart_point(Point p) { return vec4(p, 1.0); }
+vec4 chart_relative(Point c, Point p) { return chart_point(p - c); }
+float chart_axis(vec4 v) { return v.y; }
+float chart_level(float x, float w, float h) { return x - h; }
+vec2 chart_plane(vec2 lateral, float x, float w, float h) { return lateral; }
+float chart_radius(float r) { return r; }
+
+// Signed transverse length per radian along a unit-speed geodesic.
+float ambient_transverse_scale(float t) { return t; }
+
+// For a unique connection with monotone spreading, this vector supplies
+// both its initial direction and its transverse scale without a round trip.
+vec3 ambient_spread_vector(Point p, Point q) { return q - p; }
+float ambient_distance_from_spread(float s) { return s; }

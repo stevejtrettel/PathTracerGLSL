@@ -43,17 +43,28 @@ void main() {
         ['average', { type: 'average' }],
         ['average + variance', { type: 'average', variance: true }],
         ['oneshot', { type: 'oneshot' }],
-    ] as const)('%s uses the film boundary', (type, accumulation) => {
-        const renderer = new Compiler().compile(minimalScene, {
-            ...minimalStrategy,
-            estimator: { ...minimalStrategy.estimator, accumulation },
-        });
-        const shader = renderer.shaders.get(`${renderer.id}-main`)!.fragment;
-        const main = shader.slice(shader.lastIndexOf('void main()'));
-        expect(main).toContain('WavelengthSample camera_sample = wavelengths_sample();');
-        expect(main).toContain('color_to_pixel(film, ray.direction, L, camera_sample)');
-        expect(main.match(/random2\(\)/g)).toHaveLength(2);
-        expect(shader.indexOf('#define Spectrum')).toBeLessThan(shader.indexOf('struct LightSample'));
-        glslangCheck(shader, 'frag', `${type} film boundary`);
+    ] as const)('%s specializes the pinhole film boundary', (type, accumulation) => {
+        for (const color of ['rgb', 'spectral'] as const) {
+            const renderer = new Compiler().compile(minimalScene, {
+                ...minimalStrategy,
+                measurement: { ...minimalStrategy.measurement, color },
+                estimator: { ...minimalStrategy.estimator, accumulation },
+            });
+            const shader = renderer.shaders.get(`${renderer.id}-main`)!.fragment;
+            const main = shader.slice(shader.lastIndexOf('void main()'));
+            // Only pixel jitter consumes a 2D draw. A pinhole has no lens disk.
+            expect(main.match(/random2\(\)/g)).toHaveLength(1);
+            if (color === 'rgb') {
+                expect(shader).not.toContain('wavelengths_sample(');
+                expect(main).toContain('vec3 color = L;');
+            } else {
+                expect(main).toContain('WavelengthSample camera_sample = wavelengths_sample();');
+                expect(main).toContain('camera_generateRay(film, camera_sample.wl)');
+                expect(main).toContain('color_to_pixel(L, camera_sample)');
+            }
+            expect(shader).toContain('#define Spectrum');
+            expect(shader.indexOf('#define Spectrum')).toBeLessThan(shader.indexOf('struct LightSample'));
+            glslangCheck(shader, 'frag', `${type} ${color} film boundary`);
+        }
     });
 });

@@ -2,12 +2,13 @@
 // Rows + facts only; the lighting feature constructs PointLight from values.
 
 import type { LightKindDescriptor } from '../../descriptors.js';
+import { pointSourceSampler } from '../connection/connection.js';
 import { radiantScalar } from '../power.js';
 import lightPointGLSL from './point.glsl?raw';
 
 export const pointLightDescriptor: LightKindDescriptor = {
     kind: 'point',
-    glsl: lightPointGLSL,
+    ...pointSourceSampler(lightPointGLSL),
     delta: true,   // not hittable: no region, LIGHT_DELTA, no pdf function
     // ISOTROPIC delta: the equiangular delta query may read these rows directly
     // (intensity is direction-independent — the anisotropy contrast is spot).
@@ -20,7 +21,7 @@ export const pointLightDescriptor: LightKindDescriptor = {
         { name: 'position', shape: 'vec3', kind: 'point' },
         { name: 'intensity', shape: 'vec3', role: 'emission' },   // W/sr, precomputed product
     ],
-    // pbrt PowerLightSampler: 4π·I (§6.1 conventions fold 1/d² into radiance).
+    // Integrate intensity over the lamp's unit sphere of directions.
     power(v) {
         return Math.max(1e-8, 4 * Math.PI * radiantScalar(v.intensity as number[]));
     },

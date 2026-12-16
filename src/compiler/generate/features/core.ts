@@ -18,7 +18,9 @@ import interactionGLSL from '../../../glsl/core/interaction.glsl?raw';
 import mathGLSL from '../../../glsl/core/math.glsl?raw';
 import mathMediaGLSL from '../../../glsl/core/math_media.glsl?raw';
 import microfacetGLSL from '../../../glsl/core/microfacet.glsl?raw';
-import { AMBIENT_SPACES } from '../../../components/ambient/index.js';
+import { AMBIENT_SPACES, pointTypeFor } from '../../../components/ambient/index.js';
+import segmentGLSL from '../../../components/ambient/segments/single.glsl?raw';
+import orthonormal from '../../../components/ambient/orthonormal.glsl?raw';
 
 /** The ambient occupant's block, from the registry (D3) — throws on an unregistered
  *  type as an unreachable backstop (the Validator rejects upstream). */
@@ -35,9 +37,10 @@ export function contributeCore(plan: RenderPlan): FeatureContribution {
     // programs contain no media structs/helpers at all. The last structural defines
     // died with this. (MIS math lives with its only caller: transport/math_mis.glsl.)
     const color = COLOR_MODELS[plan.program.measurement.color];
+    const pointType = pointTypeFor(plan.program.measurement.ambient);
     const blocks: ShaderBlock[] = [
         { origin: `components/color/${color.id}/types.glsl`, source: color.typesGLSL },
-        { origin: 'glsl/core/structs.glsl', source: structsGLSL },
+        { origin: 'glsl/core/structs.glsl', source: `#define Point ${pointType}\n${structsGLSL}` },
     ];
 
     // Scene-scoped properties structs (§3.4, R2): the union of fields declared by the
@@ -79,7 +82,7 @@ export function contributeCore(plan: RenderPlan): FeatureContribution {
         { origin: 'glsl/core/interaction.glsl', source: interactionGLSL },
         // Sampler slot (pick-one): stateful pcg32 default (4 ALU ops/draw; pcg4d remains
         // registered for counter-based/QMC workflows).
-        { origin: 'components/sampler/pcg32/pcg32.glsl', source: SAMPLERS.pcg32.glsl },
+        ...(!plan.program.illustration ? [{ origin: 'components/sampler/pcg32/pcg32.glsl', source: SAMPLERS.pcg32.glsl }] : []),
         { origin: 'components/color/spectrum.glsl', source: spectrumGLSL },
         { origin: 'glsl/core/math.glsl', source: mathGLSL },
     );
@@ -94,11 +97,29 @@ export function contributeCore(plan: RenderPlan): FeatureContribution {
         // The colour projection calls the sensor's measurement response.
         { origin: `components/sensor/${sensor.id}/${sensor.id}.glsl`, source: sensor.glsl },
         { origin: `components/color/${color.id}/${color.id}.glsl`, source: color.glsl },
-        // Ambient occupant from the registry (D3: the non-Euclidean door) — the plan's
-        // measurement.ambient decision picks it; origin derived from the key.
+        // Each space expresses tangent vectors in orthonormal coordinates.
         ambientBlock(plan.program.measurement.ambient),
+        AMBIENT_SPACES[plan.program.measurement.ambient].aim,
+        { origin: 'components/ambient/orthonormal.glsl', source: orthonormal },
         { origin: 'glsl/core/ray.glsl', source: rayGLSL },
     );
+    // Geometry owns construction of the finite light path. Only a null
+    // crossing needs a resumable connection to the original target.
+    if (plan.program.estimator.lighting !== null) {
+        const ambient = plan.program.measurement.ambient;
+        const space = AMBIENT_SPACES[ambient];
+        if (plan.program.media.nullInterfaces) {
+            if (!space.crossingSegment) throw new Error(`Missing ${ambient} null crossing implementation`);
+            blocks.push(space.crossingSegment);
+        } else {
+            blocks.push({ origin: 'components/ambient/segments/single.glsl', source: segmentGLSL });
+            blocks.push({ origin: `components/ambient/${ambient}/segment.glsl`, source: space.shadowSegment });
+        }
+        if (plan.program.estimator.mediumLightSampling === 'equiangular') {
+            if (!space.equiangular) throw new Error(`Missing ${ambient} equiangular sampling`);
+            blocks.push({ origin: `components/ambient/${ambient}/equiangular.glsl`, source: space.equiangular });
+        }
+    }
     // Helpers of the spectrum kinds this program evaluates at wavelengths (Planck, index formulas).
     for (const id of plan.program.spectrumKinds) {
         const helpers = kindById(id).glsl;
@@ -108,7 +129,7 @@ export function contributeCore(plan: RenderPlan): FeatureContribution {
     // shared by every microfacet MODEL. Gated on the descriptors' declared fact — a
     // program with no microfacet occupant carries none of it, and one with several
     // carries it once. AFTER the ambient occupant (the frame maps call ambient_dot).
-    if (plan.program.materials.models.some((m) => MATERIAL_MODELS[m]?.usesMicrofacet === true)) {
+    if (!plan.program.illustration && plan.program.materials.models.some((m) => MATERIAL_MODELS[m]?.usesMicrofacet === true)) {
         blocks.push({ origin: 'glsl/core/microfacet.glsl', source: microfacetGLSL });
     }
 
@@ -116,11 +137,11 @@ export function contributeCore(plan: RenderPlan): FeatureContribution {
         ...emptyContribution('core'),
         textures: color.textures ?? [],
         blocks,
-        provides: [
+        provides: plan.program.illustration ? [] : [
             { name: 'wavelengths_sample', signature: 'WavelengthSample wavelengths_sample()', componentScoped: true },
             { name: 'color_to_pixel', signature: 'vec3 color_to_pixel(vec2 film, Direction ray_dir, Radiance L, WavelengthSample camera_sample)', componentScoped: true },
         ],
-        uniforms: [
+        uniforms: plan.program.illustration ? [] : [
             // Engine builtins are declared where READ (exact linkage): nothing in the main
             // program reads u_resolution (pixel/camera use u_imageSize) or u_time today —
             // the display pass declares its own u_resolution, bound by the Generator.

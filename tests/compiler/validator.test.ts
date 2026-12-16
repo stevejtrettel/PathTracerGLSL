@@ -41,10 +41,11 @@ describe('Validator', () => {
         expect(bag.isEmpty()).toBe(true);
     });
 
-    it('rejects non-euclidean ambient space', () => {
-        const bag = run(s => { s.ambientSpace = { type: 'hyperbolic' }; });
-        expect(codes(bag)).toContain('invalid-setting');
-        expect(bag.getErrors().some(e => /ambient space/i.test(e.message))).toBe(true);
+    it('accepts intrinsic point lighting but rejects Euclidean light trees in H³', () => {
+        const h3 = (s: SceneDescription) => { s.ambientSpace = { type: 'hyperbolic' }; };
+        expect(run(h3).getErrors()).toEqual([]);
+        const bag = run((s, st) => { h3(s); st.estimator.lightSelection = 'bvh'; });
+        expect(bag.getErrors().some(e => /light BVH selection/.test(e.message))).toBe(true);
     });
 
     it('accepts a well-formed mesh; rejects a malformed one (impl-plan-meshes)', () => {

@@ -204,14 +204,14 @@ export class RenderControlsExtension extends UIExtension {
                 const [width, height] = size ?? this.app.getCanvasSize();
                 this.app.renderTiled({
                     width, height, spp: samples, tileSize,
-                    save: [{ picture: 'radiance', format: 'hdr' }, { picture: 'radiance', format: 'png' }],
+                    save: [{ picture: this.app.getPictures()[0], format: 'hdr' }, { picture: this.app.getPictures()[0], format: 'png' }],
                 }).catch(reportFailure);
                 return;
             }
             this.app.renderProduction(samples, {
                 width: size?.[0],
                 height: size?.[1],
-                save: [{ picture: 'radiance', format: 'png' }],
+                save: [{ picture: this.app.getPictures()[0], format: 'png' }],
                 autoSave: true
             }).then(() => {
                 // Completion dialog will be triggered by render.complete event

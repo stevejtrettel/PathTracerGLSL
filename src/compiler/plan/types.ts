@@ -14,7 +14,11 @@ export type ResolvedEnvironment =
     | { type: 'constant'; color: SpectrumValue; intensity: number }
     | { type: 'image'; url: string; intensity: number; rotation: number }
     | { type: 'procedural'; glsl: GlslExpression; intensity: number; rotation: number };
+import type { IllustrationDescription } from '../types.js';
+import type { IllustrationPlan } from './illustration.js';
+import type { IntrinsicFrame } from '../../components/ambient/index.js';
 import type { Similarity } from '../../components/geometry/similarity.js';
+import type { UniformComputation } from '../../components/param.js';
 import type { MeshSlot, BatchSlot, SceneTableSlot, DataLayout } from '../../components/data/ledger.js';
 import type { SceneDataTenants } from './dataTenants.js';
 import type { AABB } from '../../components/accel/bvh/bvh.js';
@@ -37,6 +41,8 @@ import type { AABB } from '../../components/accel/bvh/bvh.js';
  * structural snapshot test).
  */
 export interface ProgramDescription {
+    /** Only the services reached from the illustration's shading entry point. */
+    illustration?: IllustrationPlan;
     /** Ids of the named spectrum kinds this program evaluates at wavelengths, in registry
      *  order: a radiometric kind (blackbody) in a spectral program, a dispersive index formula.
      *  Their GLSL helpers are linked, and packed light rows may carry them in their headers. */
@@ -50,7 +56,8 @@ export interface ProgramDescription {
         /** The ambient space's registry key (D3 — the non-Euclidean seam's decision:
          *  which AMBIENT_SPACES occupant provides the ambient_* contract surface). */
         ambient: string;
-        response: 'radiance';
+        response: 'radiance' | 'illustration';
+        illustration?: IllustrationDescription;
         maxBounces: number;
         maxNullCrossings: number;
         scattering: 'full' | 'ignored';
@@ -113,7 +120,7 @@ export interface ProgramDescription {
 
 /** What media machinery this program contains (volumetric-component seams). */
 export interface MediaDesc {
-    /** Any medium block or ambientMedium: media tables + medium_sample seam exist. */
+    /** A boundary or the exterior references a medium. */
     present: boolean;
     /** Scattering media present AND the measurement computes them (scattering 'full'):
      *  phase functions + the channel-MIS scattering arms exist. Equivalent to
@@ -222,8 +229,8 @@ export interface IntersectionDesc {
 
 export interface MaterialsDesc {
     models: MaterialModel[];
-    /** Region→material lookup form (impl-plan-region-materials): 'baked' emits the
-     *  per-region constant arms (small scenes — the constants fold); 'data' emits ONE
+    /** Region→material lookup form (impl-plan-region-materials): 'baked' specializes
+     *  the finite map (identity, shared default or individual rows). 'data' emits ONE
      *  rail fetch against the regionMaterials tenant, and `ior_of` decomposes to
      *  ior_of_material(material_of(region), p) — generated size follows the MATERIAL
      *  count, never the object count. Decided with objectDispatch ('table' ⇒ 'data'),
@@ -246,21 +253,19 @@ export interface MaterialsDesc {
      *  model 'emitter'). Gates the generated `material_terminates` predicate and early
      *  break in transport before NEE and continuation sampling. */
     terminatesOnHit: boolean;
-    /** Some present material reads Hit.uv (checker/expression — fable-imagery P1). Gates
-     *  emission of the REAL per-primitive uv charts: when false (the common case — no scene
-     *  material reads uv), every hit-fill keeps the cheap planar placeholder, so a scene
-     *  with no uv materials pays zero chart cost (pre-P1 behavior). Not a linkage seam —
-     *  hit.uv is core state — purely the "don't derive what nothing consumes" gate. */
+    /** If every reader of p has an identity frame, reuse the world point. */
+    separateLocal?: true;
+    /** Only those owners whose hits supply a chart to this program. */
     materialsReadUv: boolean;
+    uvMaterialIds?: number[];
     /** Directional-emission gates (softbeam v0 — fable-emitter-profiles.md): backing
      *  materials whose hit-side emission dispatch arm multiplies the kind's cone gate,
-     *  with the SAME direction/cosδ literals the light struct's sampler reads (one
-     *  profile truth — pt ≡ pt-nee). Baked constants (light geometry rows are never
+     *  measured from the geometric normal at the emission point. The aperture's
+     *  centre direction belongs to its geometry. Baked constants (light geometry rows are never
      *  driven, the v1 pin). PRESENT only when non-empty — programs without cone-gated
      *  emitters carry no field and no dispatch arms (exact linkage, zero churn). */
-    emissionCones?: Array<{ materialId: number; direction: [number, number, number]; cosDivergence: number }>;
-    /** The `material_albedo` dispatch exists: some listed AOV requires it (its descriptor's
-     *  `requires`). PRESENT only when true, so programs without it are unchanged. */
+    emissionCones?: Array<{ materialId: number; cosDivergence: number }>;
+    /** The albedo dispatch is requested by a guide or by surface_color in a shader. */
     albedo?: true;
 }
 
@@ -376,6 +381,8 @@ export interface PlannedPrimitiveObject {
      *  rotation residual a non-closed shape cannot absorb. Plain constant placements fold
      *  entirely into `parameters` and this stays undefined. */
     placement?: PlannedPlacement;
+    /** Curved isometry left after folding dimensions. No scale in this map. */
+    intrinsicPose?: PlannedFrame;
     /** This object has a scene-table record (fable-object-tables): under 'table' dispatch
      *  it leaves the unrolled arms (intersect via the TLAS leaf, containment via the
      *  record loop). Constant + bounded, per the adapter's ONE eligibility predicate. */
@@ -413,9 +420,27 @@ export interface PlannedMesh {
     /** The mesh's LOCAL AABB (baked literals) — the containment query's root-box early-out.
      *  Present iff closed (the compiler has the positions; O(V) at plan time). */
     localBox?: AABB;
-    /** Constant similarity or a live driven placement — the ray is conjugated into the mesh's
-     *  local frame (positions stay local; never folded into vertices). */
-    placement: PlannedPlacement;
+    /** Mesh data stays local. Only a Euclidean placement is a similarity. */
+    placement: PlannedPlacement | ChartPlacement;
+}
+
+export interface PlannedFrame extends IntrinsicFrame {
+    /** Defaults above, plus the same two-slot ABI as a driven Euclidean leaf. */
+    live?: DrivenPlacement;
+    liveScale?: boolean;
+}
+
+export interface ChartPlacement {
+    kind: 'chart';
+    frame: PlannedFrame;
+    /** Positive local dilation before insertion, independent of the rigid frame. */
+    scale: number;
+    /** Projective radius (unscaled for live size, otherwise scaled) for spherical arc clipping. */
+    radius?: number;
+}
+
+export function isChartPlacement(p: PlannedMesh['placement']): p is ChartPlacement {
+    return 'kind' in p && p.kind === 'chart';
 }
 
 /**
@@ -534,6 +559,14 @@ export interface PlannedMaterial {
     medium: PlannedMedium | null;                               // interior medium (§3.5); null = no medium block
 }
 
+/** Only the dense table is indexed by material id. The two ordered subsets
+ * reference its entries and can overlap. Null boundaries are boundaries too. */
+interface MaterialTable {
+    materials: PlannedMaterial[];
+    boundaryMaterials: PlannedMaterial[];
+    mediumMaterials: PlannedMaterial[];
+}
+
 /**
  * Resolved samplable-light registry entry (§6.2). Explicit area lights DESUGAR into a
  * synthesized emissive region + one of these; sampleAsLight emitters contribute one per
@@ -560,7 +593,7 @@ export interface PlannedLight {
     /** Planner-stamped scene context for `power(values, ctx)` (impl-plan-directional-beam
      *  P6) — stamped on EVERY light after desugar (no kind branch; kinds read it or don't).
      *  Never parameter-driven, so the driven-CDF recompute closures are untouched. */
-    powerCtx?: { worldRadius: number };
+    powerCtx?: import('../../components/descriptors.js').LightPowerContext;
     /** DATA-DRIVEN kind (mesh — fable-mesh-lights, rail v2): the backing mesh's ordinal +
      *  the CDF walk's triangle count + the baked channel bases (tbase = the mesh's index
      *  region; wposBase = the world-position bake in `vertices`; cdfBase in `records`).
@@ -575,10 +608,8 @@ export interface PlannedUniform {
     name: string;
     type: 'float' | 'float[]' | 'int' | 'vec2' | 'vec3' | 'vec4' | 'mat4' | 'sampler2D';
     parameterPath: string;
-    /** Additional parameter paths when the uniform is a function of SEVERAL params
-     *  (driven placement: one uniform ← position + rotation + scale paths). The
-     *  binding's parameter list is [parameterPath, ...parameterPaths]; `compute`
-     *  receives the whole value map (fable-transforms §6). */
+    /** Complete list of dependencies, including parameterPath. Defaults to
+     *  [parameterPath]. The computation receives the whole parameter map. */
     parameterPaths?: string[];
     default?: number | number[];
     /** Array length N for a `float[]` uniform — the GLSL declaration needs `float u_x[N];`
@@ -589,7 +620,7 @@ export interface PlannedUniform {
      * uniform is a *function* of a parameter, e.g. u_tanFov = tan(camera.fov / 2).
      * When absent, the uniform value is `params[parameterPath] ?? default`.
      */
-    compute?: (params: Record<string, unknown>) => number | number[];
+    compute?: UniformComputation;
 }
 
 /**
@@ -601,7 +632,7 @@ export interface PlannedUniform {
  */
 export interface DrivenPlacement {
     kind: 'driven';
-    /** vec4 uniform names: the inverse quat and (t_rigid, s). */
+    /** vec4 uniform names: inverse quat and (t_rigid, s) in E³, forward basis and anchor in curved spaces. */
     uniformQ: string;
     uniformTS: string;
     /** Ready-to-forward uniform declarations (multi-path, fp64 compute, guard rails). */
@@ -613,8 +644,8 @@ export interface DrivenPlacement {
 /** A leaf's placement: a constant similarity (folds/wrapper tiers) or a live one. */
 export type PlannedPlacement = Similarity | DrivenPlacement;
 
-export function isDrivenPlacement(p: PlannedPlacement): p is DrivenPlacement {
-    return (p as DrivenPlacement).kind === 'driven';
+export function isDrivenPlacement(p: PlannedPlacement | ChartPlacement): p is DrivenPlacement {
+    return 'kind' in p && p.kind === 'driven';
 }
 
 /**
@@ -625,7 +656,7 @@ export function isDrivenPlacement(p: PlannedPlacement): p is DrivenPlacement {
  * (`SceneFeatures`) stay inside the Planner and are not carried here, so a feature generator
  * cannot re-derive a decision.
  */
-export interface RenderPlan {
+export interface RenderPlan extends MaterialTable {
     /** Resolved scene data for code generators */
     /** Every primitive object, both intersection methods, in scene order (T5). */
     objects: PlannedPrimitiveObject[];
@@ -647,7 +678,6 @@ export interface RenderPlan {
         strideTexels: number; count: number; registryCount: number;
         instanceLights: Array<{ ordinal: number; base: number; count: number }>;
     };
-    materials: PlannedMaterial[];
     lights: PlannedLight[];
 
     /** Material id the ambient region (−1) resolves to via material_of(-1), or −1 = vacuum (§2.4). */
@@ -678,11 +708,10 @@ export type PlacedScene = Omit<RenderPlan, 'program' | 'pipeline'>;
  * A material row that a batch supplies per instance (SceneInstanceBatch.attributeRows) still
  * holds its authored value here; placing the scene replaces it with an attribute reference.
  */
-export interface ScenePlan {
+export interface ScenePlan extends MaterialTable {
     objects: ScenePrimitiveObject[];
     meshes: SceneMesh[];
     instanceBatches: SceneInstanceBatch[];
-    materials: PlannedMaterial[];
     lights: SceneLight[];
     /** Material id the ambient region (−1) resolves to, or −1 = vacuum (§2.4). */
     ambientMedium: number;

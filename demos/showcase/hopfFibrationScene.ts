@@ -12,7 +12,9 @@
 // curvature at any zoom, resting on a brass-collared dark basalt plinth.
 
 import type { SceneDescription, RenderStrategy, BlackbodyValue } from '../../src/compiler/types.js';
-import { defineSDF } from '../../src/components/geometry/custom.js';
+import { sdfModule } from '../../src/components/geometry/custom.js';
+
+const defineSDF = sdfModule(import.meta.hot);
 
 const blackbody = (kelvin: number, scale: number): BlackbodyValue => ({ blackbody: { kelvin, scale } });
 

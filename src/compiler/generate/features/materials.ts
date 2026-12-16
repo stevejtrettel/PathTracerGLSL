@@ -3,18 +3,21 @@
 // A material property that is a { param } (§2.8) becomes a uniform named from its
 // parameter path (e.g. clay.albedo → u_clay_albedo) — live-editable, no recompile.
 
+import { pointTypeFor } from '../../../components/ambient/index.js';
+import type { DiagnosticBag } from '../../../errors/core/DiagnosticBag.js';
 import { emissionMayBeNonzero } from '../../../components/color/values.js';
 import { COLOR_MODELS, type ColorModelDescriptor } from '../../../components/color/index.js';
 import { emitSpectrum, emitIndex, glslValue, type SpectrumSite } from '../color.js';
 import { isHeterogeneousMedium, isEmissiveMedium, mediumRoutesToTracking, mediumWeightsAbsorption, mediumMayScatter, mediumIsDeflecting, isValueParam, isGlslExpression, SETTING_ROLES, mediumSettingRole, type Vec3, type ValueParam, type MaterialModel, type GlslExpression, type IndexProperty } from '../../types.js';
 import { isAttributeValue, type RenderPlan, type PlannedMaterial, type PlannedMedium, type PlannedUniform } from '../../plan/types.js';
+import { regionMaterials } from '../../plan/regionMaterials.js';
 import type { ParameterMetadata } from '../../types.js';
 import { emptyContribution, type FeatureContribution } from './types.js';
 import type { ShaderBlock } from '../ShaderIR.js';
 import { formatFloat, formatVec3 } from '../../../components/glsl-format.js';
 import { emitValue, mintValueUniform, type ParamValue } from '../values.js';
 
-import { MATERIAL_MODELS, materialModel, modelStructFields, modelTwoSidedShading, modelTerminatesOnHit, modelTransmission, EMISSION_KEY } from '../../../components/materials/index.js';
+import { MATERIAL_MODELS, albedoRows, materialModel, modelStructFields, modelTwoSidedShading, modelTerminatesOnHit, modelTransmission, EMISSION_KEY } from '../../../components/materials/index.js';
 import type { MaterialDerivedSpec } from '../../../components/descriptors.js';
 import { isRadiometric } from '../../../components/descriptors.js';
 import { VOLUME_SCATTERING_MODELS } from '../../../components/volume_scattering/index.js';
@@ -45,10 +48,13 @@ function surfaceMaterials(materials: PlannedMaterial[]): PlannedMaterial[] {
  * fetches positive constants — negatives are Validator-rejected anyway (audit H1.3).
  */
 function isEmissive(mat: PlannedMaterial): boolean {
-    return emissionMayBeNonzero(mat.values[EMISSION_KEY]);
+    return (MATERIAL_MODELS[mat.model]?.capabilities.emissive ?? false)
+        && emissionMayBeNonzero(mat.values[EMISSION_KEY]);
 }
 
-export function contributeMaterials(plan: RenderPlan): FeatureContribution {
+export function contributeMaterials(plan: RenderPlan, bag: DiagnosticBag): FeatureContribution {
+    if (plan.program.illustration) return illustrationMaterials(plan, bag);
+    const pointType = pointTypeFor(plan.program.measurement.ambient);
     // The union the resolver assigns = the union the struct declares (core emits the
     // struct from the same registry + models — one truth, two readers; rows + D4
     // derived pseudo-rows via modelStructFields).
@@ -62,12 +68,12 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
     // constant inputs, a `u_<name>_<id>` compute-closure uniform for driven ones.
     const site: SpectrumSite = { wl: 'wl', color: plan.program.measurement.color };
     const derivedByMat = new Map<number, DerivedExpr[]>();
-    for (const mat of plan.materials) {
+    for (const mat of plan.boundaryMaterials) {
         const specs = mat.model === 'none' ? [] : (MATERIAL_MODELS[mat.model]?.derived ?? []);
         if (specs.length > 0) derivedByMat.set(mat.id, specs.map((s) => materialDerivedExpr(mat, s, site)));
     }
     const blocks: ShaderBlock[] = [
-        { origin: 'generated:material-lookup', source: generateMaterialLookup(plan.materials, structFields, derivedByMat, site) },
+        { origin: 'generated:material-lookup', source: generateMaterialLookup(plan.program, plan.boundaryMaterials, structFields, derivedByMat, site) },
     ];
 
     // Model includes from the registry (R1a): one line per model PRESENT, no per-model ifs.
@@ -79,17 +85,19 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
     // decisions (impl-plan-exact-linkage): eval's only caller is the light technique,
     // pdf's the surface MIS weight — a dispatch nothing links is not emitted.
     const { surfaceEval, surfacePdf } = plan.program.materials;
-    blocks.push({ origin: 'generated:interaction-dispatch', source: generateInteractionDispatch(plan.materials, surfaceEval, surfacePdf, plan.program.materials.emissionCones ?? [], site) });
+    const surfaces = surfaceMaterials(plan.boundaryMaterials);
+    const emissive = surfaces.filter(isEmissive);
+    blocks.push({ origin: 'generated:interaction-dispatch', source: generateInteractionDispatch(surfaces, emissive, plan.program.materials, site) });
     // The albedo guide's per-model fact (components/aov/albedo), only where an AOV calls it.
     if (plan.program.materials.albedo) {
-        blocks.push({ origin: 'generated:albedo-dispatch', source: generateAlbedoDispatch(plan.materials) });
+        blocks.push({ origin: 'generated:albedo-dispatch', source: generateAlbedoDispatch(plan.boundaryMaterials) });
     }
 
     // NEE guard (§6.2 / reference loop): at a pure-delta hit the eval is zero — transport skips
     // the shadow march. Constant-folds when the scene's materials are uniform in delta-ness.
     // Rides the eval decision: its only caller is the same light technique.
     if (surfaceEval) {
-        blocks.push({ origin: 'generated:nondelta-guard', source: generateNondeltaGuard(plan.materials) });
+        blocks.push({ origin: 'generated:nondelta-guard', source: generateNondeltaGuard(plan.boundaryMaterials) });
     }
 
     // Two-sided shading predicate (fable-rough-dielectric §3.1): which materials can be
@@ -98,19 +106,19 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
     // such material is present — a program with only hemisphere-support materials
     // carries neither the predicate nor a runtime query bit.
     if (plan.program.materials.twoSidedShading) {
-        blocks.push({ origin: 'generated:two-sided-guard', source: generateTwoSidedGuard(plan.materials) });
+        blocks.push({ origin: 'generated:two-sided-guard', source: generateTwoSidedGuard(plan.boundaryMaterials) });
     }
 
     // Termination gate: pure-emitting/absorbing surfaces (e.g. 'emitter') end the path
     // right after scoring emission — skipping NEE shadow rays and BSDF continuation.
     if (plan.program.materials.terminatesOnHit) {
-        blocks.push({ origin: 'generated:terminates-guard', source: generateTerminatesGuard(plan.materials) });
+        blocks.push({ origin: 'generated:terminates-guard', source: generateTerminatesGuard(plan.boundaryMaterials) });
     }
 
     // Emission gate (§6.2 / impl-plan-media M1.2): the emission fetch+dispatch sits behind this
     // compile-time table — the reference-loop pattern, and the fix for the review's
     // unguarded-emission-block finding. Emitted for EVERY scene (transport reads it unconditionally).
-    blocks.push({ origin: 'generated:emissive-table', source: generateEmissiveTable(plan.materials) });
+    blocks.push({ origin: 'generated:emissive-table', source: generateEmissiveTable(plan, emissive) });
 
     // The volumetric component (fable-volumetric-component §2): media tables + the seam
     // dispatches, only when the scene has media. Media are "materials of the interior" (§3.5),
@@ -129,27 +137,27 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
     // Resolve each tracking rate once for main/shadow dispatch and uniform bindings.
     const color = COLOR_MODELS[plan.program.measurement.color];
     const majorants = new Map<number, MajorantSpec>();
-    for (const mat of plan.materials) {
+    for (const mat of plan.mediumMaterials) {
         if (mat.medium === null) continue;
         const scatters = media.scatteringMedia.includes(mat.id);   // the Planner's record
         if (mediumRoutesToTracking(mat.medium, scatters)) majorants.set(mat.id, majorantSpec(mat, color));
     }
     const uniformAmbientOnly = media.present && plan.program.intersection.containment === 'none' && plan.ambientMedium >= 0;
     if (media.present) {
-        blocks.push({ origin: 'generated:media-tables', source: generateMediaTables(plan.materials, wantsNullTable, uniformAmbientOnly) });
-        blocks.push({ origin: 'generated:medium-properties', source: generateMediumProperties(plan.materials, plan.program.media.models, phaseFields, media.emission, color, site, uniformAmbientOnly ? plan.ambientMedium : -1) });
+        blocks.push({ origin: 'generated:media-tables', source: generateMediaTables(plan, wantsNullTable, uniformAmbientOnly) });
+        blocks.push({ origin: 'generated:medium-properties', source: generateMediumProperties(plan.mediumMaterials, media, phaseFields, color, site, pointType, uniformAmbientOnly ? plan.ambientMedium : -1) });
         // IOR is consumed by its GRADIENT (the ray bends by ∇n), evaluated at many nearby points
         // per GRIN step — so it gets its OWN cheap accessor, NOT a MediumProperties field (which
         // bundles the value-consumed σ_a/σ_s/ε, read once per collision). fable-variable-ior.
         if (media.deflecting) {
-            blocks.push({ origin: 'generated:ior-at', source: generateIorAt(plan.materials, site.color) });
+            blocks.push({ origin: 'generated:ior-at', source: generateIorAt(plan.mediumMaterials, site.color) });
         }
         // The 'analytic' strategy bodies (volumetric-component §4) — needed by the scattering
         // arms (seam 1) and by the spectral shadow walker's per-segment form (seam 2).
         if (scatteringLive || wantsShadowMedia) {
             blocks.push({ origin: 'components/transport/volume/analytic/analytic.glsl', source: mediumAnalyticGLSL });
         }
-        if (media.deflecting || plan.materials.some(m => m.medium !== null && isEmissiveMedium(m.medium)
+        if (media.deflecting || plan.mediumMaterials.some(m => m.medium !== null && isEmissiveMedium(m.medium)
             && !mediumIsDeflecting(m.medium)
             && !mediumRoutesToTracking(m.medium, media.scatteringMedia.includes(m.id)))) {
             blocks.push({ origin: 'components/transport/volume/analytic/emission.glsl', source: mediumEmissionGLSL });
@@ -201,7 +209,7 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
         }
         // Seam 2 dispatch — its only caller is shadow_media (lighting selects it when media+NEE).
         if (wantsShadowMedia) {
-            blocks.push({ origin: 'generated:medium-transmittance', source: generateMediumTransmittance(plan.materials, plan.program.media.scatteringMedia, majorants, uniformAmbientOnly ? plan.ambientMedium : -1) });
+            blocks.push({ origin: 'generated:medium-transmittance', source: generateMediumTransmittance(plan.mediumMaterials, plan.program.media.scatteringMedia, majorants, uniformAmbientOnly ? plan.ambientMedium : -1) });
         }
     }
 
@@ -212,31 +220,33 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
     // model's phase params (media are materials of the interior, §3.5).
     const uniforms: PlannedUniform[] = [];
     const parameters: Record<string, ParameterMetadata> = {};
-    const seen = new Set<string>();
+    // Preserve authored order for shared controls, even when an ambient-only
+    // medium is declared before a boundary sharing one of its parameters.
+    const boundaries = new Set(plan.boundaryMaterials.map(m => m.id));
+    const interiors = new Set(plan.mediumMaterials.map(m => m.id));
     for (const mat of plan.materials) {
-        const schemas = mat.model === 'none' ? [] : (MATERIAL_MODELS[mat.model]?.properties ?? []);
-        for (const f of schemas) {
-            mintValueUniform(
-                mat.values[f.source] as Vec3 | number | GlslExpression | ValueParam<Vec3 | number>,
-                f.glslType === 'Spectrum' ? 'vec3' : 'float',
-                isRadiometric(f.role) ? 'color' : 'float',
-                uniforms, parameters, seen,
-                f.source === EMISSION_KEY, plan.program.measurement.color, f.role,
-            );
+        if (boundaries.has(mat.id) && mat.model !== 'none') {
+            for (const f of MATERIAL_MODELS[mat.model]?.properties ?? []) {
+                mintMaterialRow(mat, f, uniforms, parameters, bag, plan.program.measurement.color);
+            }
         }
-        if (mat.medium !== null) {
+        if (interiors.has(mat.id) && mat.medium !== null) {
+            const scatters = media.scatteringMedia.includes(mat.id);
             // E2: RTE coefficients are magnitudes (σ > 1 is routine) — HDR widgets.
-            mintValueUniform(mat.medium.sigma_a, 'vec3', 'color', uniforms, parameters, seen, true);
-            mintValueUniform(mat.medium.sigma_s, 'vec3', 'color', uniforms, parameters, seen, true);
+            mintValueUniform(mat.medium.sigma_a, 'vec3', 'color', uniforms, parameters, bag, true);
+            // The heterogeneous ceiling rescales absorption and emission by
+            // sigma_a + sigma_s, even when the walk ignores scattering.
+            if (scatters || usesDensityCeiling(mat.medium)) {
+                mintValueUniform(mat.medium.sigma_s, 'vec3', 'color', uniforms, parameters, bag, true);
+            }
             // ε rides the same machinery ({param} → vec3 uniform; expression → declared
             // float params) — but only when the field has a reader (media.emission, C5).
-            if (media.emission) mintValueUniform(mat.medium.emission, 'vec3', 'color', uniforms, parameters, seen, true);   // ε: HDR
+            if (media.emission) mintValueUniform(mat.medium.emission, 'vec3', 'color', uniforms, parameters, bag, true);   // ε: HDR
             // GRIN n(x) — a scalar {param}/formula mints its slider(s) (fable-variable-ior).
-            if (media.deflecting && mat.medium.ior !== undefined) mintValueUniform(mat.medium.ior, 'float', 'float', uniforms, parameters, seen);
-            // Phase params follow the schemas — the medium's OWN model's rows, and only
-            // when that model is LIVE in this program (media.models): a driven phase_g
-            // in an absorbing-only program has no reader, so it earns no uniform (C5).
-            const phaseRows = media.models.includes(mat.medium.model)
+            if (media.deflecting && mat.medium.ior !== undefined) mintValueUniform(mat.medium.ior, 'float', 'float', uniforms, parameters, bag);
+            // Even if another medium uses this phase model, only an event
+            // in this medium can read its particular phase parameters.
+            const phaseRows = scatters
                 ? VOLUME_SCATTERING_MODELS[mat.medium.model]?.properties ?? []
                 : [];
             for (const f of phaseRows) {
@@ -244,7 +254,7 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
                     mat.medium.values[f.source] as number | ValueParam<number>,
                     f.glslType === 'Spectrum' ? 'vec3' : 'float',
                     isRadiometric(f.role) ? 'color' : 'float',
-                    uniforms, parameters, seen,
+                    uniforms, parameters, bag,
                 );
             }
         }
@@ -258,10 +268,10 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
     // T4 seams: the §3.3/§3.4 interaction surface + capability gates (+ media seams when live).
     // Each entry mirrors its emission condition above — the interface header is truthful.
     const provides = [
-        { name: 'scene_material_properties', signature: 'MaterialProperties scene_material_properties(int id, vec3 p, vec2 uv, int element, Wavelengths wl)' },
+        { name: 'scene_material_properties', signature: `MaterialProperties scene_material_properties(int id, vec3 localP, ${pointType} position, vec2 uv, int element, Wavelengths wl)` },
         { name: 'interaction_surface_sample', signature: 'InteractionSample interaction_surface_sample(int mat, Direction wo, Hit hit, MaterialProperties mp, float uc, vec2 u)' },
         { name: 'interaction_surface_emission', signature: 'Spectrum interaction_surface_emission(int mat, Direction wo, Hit hit)' },
-        { name: 'material_is_emissive', signature: 'bool material_is_emissive(int mat)' },
+        { name: 'material_is_emissive', signature: 'bool material_is_emissive(int mat, int region)' },
     ];
     if (surfaceEval) {
         provides.push(
@@ -292,7 +302,7 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
         requires.push('scene_medium_properties');
         provides.push(
             { name: 'material_has_medium', signature: 'bool material_has_medium(int mat)' },
-            { name: 'scene_medium_properties', signature: 'MediumProperties scene_medium_properties(int mat, vec3 p, Wavelengths wl)' },
+            { name: 'scene_medium_properties', signature: `MediumProperties scene_medium_properties(int mat, ${pointType} p, Wavelengths wl)` },
             { name: 'medium_sample', signature: 'MediumSample medium_sample(int med, Ray ray, float t_max, vec2 xi)' },
         );
         if (media.deflecting) {
@@ -338,6 +348,55 @@ export function contributeMaterials(plan: RenderPlan): FeatureContribution {
     }
 
     return { ...emptyContribution('materials'), blocks, uniforms, parameters, textures, provides, requires };
+}
+
+function mintMaterialRow(mat: PlannedMaterial, row: PropertySchema, uniforms: PlannedUniform[],
+    parameters: Record<string, ParameterMetadata>, bag: DiagnosticBag, color: 'rgb' | 'spectral') {
+    mintValueUniform(mat.values[row.source] as ParamValue, row.glslType === 'Spectrum' ? 'vec3' : 'float',
+        isRadiometric(row.role) ? 'color' : 'float', uniforms, parameters, bag, row.source === EMISSION_KEY, color, row.role);
+}
+
+function illustrationMaterials(plan: RenderPlan, bag: DiagnosticBag): FeatureContribution {
+    const out = emptyContribution('materials');
+    const { surfaceIds, glass } = plan.program.illustration!;
+    const colored = new Set(surfaceIds);
+    const indexed = new Set(glass?.maxCrossings ? glass.materialIds : []);
+    const surfaces = plan.boundaryMaterials.filter(m => colored.has(m.id));
+    for (const mat of plan.boundaryMaterials) {
+        const rows = colored.has(mat.id) ? albedoRows(mat) : [];
+        if (indexed.has(mat.id)) {
+            rows.push(...materialModel(mat.model).properties.filter(f => f.storage === 'region-table'));
+        }
+        for (const row of rows) {
+            mintMaterialRow(mat, row, out.uniforms, out.parameters, bag, 'rgb');
+            if (isAttributeValue(mat.values[row.source]) && !out.textures.length) {
+                out.textures.push({ name: 'u_data_records', source: 'extern:data_records' });
+                out.requires.push('data_texel1d');
+            }
+        }
+    }
+    if (!plan.program.materials.albedo) return out;
+    out.provides.push({ name: 'surface_color', signature: 'vec3 surface_color(Hit hit)' });
+    if (!surfaces.length) {
+        out.blocks.push({ origin: 'generated:surface-color', source: 'vec3 surface_color(Hit hit) { return vec3(0.0); }' });
+        return out;
+    }
+    for (const model of new Set(surfaces.map(m => m.model))) {
+        const d = materialModel(model);
+        if ('fn' in d.albedo) out.blocks.push({ origin: `components/materials/${model}/${model}.glsl`, source: d.glsl });
+    }
+    out.requires.push('material_of');
+    out.blocks.push(
+        { origin: 'generated:material-lookup', source: generateMaterialLookup(plan.program, surfaces,
+            unionFields(surfaces.map(albedoRows)), new Map(), { color: 'rgb', wl: 'wl' }, albedoRows) },
+        { origin: 'generated:albedo-dispatch', source: generateAlbedoDispatch(surfaces) },
+        { origin: 'generated:surface-color', source: `vec3 surface_color(Hit hit) {
+    int mat = material_of(hit.region_owner);
+    MaterialProperties mp = scene_material_properties(mat, hit.localP, hit.p, hit.uv, hit.element, hit.wl);
+    return material_albedo(mat, hit, mp);
+}` },
+    );
+    return out;
 }
 
 // ============================================================================
@@ -391,13 +450,19 @@ function materialDerivedExpr(mat: PlannedMaterial, s: MaterialDerivedSpec, site:
     };
 }
 
-function generateMaterialLookup(materials: PlannedMaterial[], fields: PropertySchema[], derivedByMat: Map<number, DerivedExpr[]>, site: SpectrumSite): string {
+// Material fields and hit emission share one coordinate convention. The
+// lowerer drops unreferenced variables, arguments and hit fields together.
+function surfaceCoordinates(separateLocal: boolean | undefined, position: string, local: string): string[] {
+    return [`    vec3 p = ${separateLocal ? local : 'ambient_log(' + position + ')'};`,
+        `    vec3 worldP = ambient_log(${position});`];
+}
+
+function generateMaterialLookup(program: RenderPlan['program'], materials: PlannedMaterial[], fields: PropertySchema[], derivedByMat: Map<number, DerivedExpr[]>, site: SpectrumSite,
+    rows?: (mat: PlannedMaterial) => PropertySchema[]): string {
+    const pointType = pointTypeFor(program.measurement.ambient);
     const lines: string[] = [];
-    lines.push('// Generated material properties lookup — assignments follow the models\' schemas (§3.4):');
-    lines.push('// a material sets exactly the fields its model reads, nothing else. `p` (shading point)');
-    lines.push('// and `uv` (surface chart, fable-imagery P2) are the coordinates an expression row may');
-    lines.push('// reference; `element` = Hit.element (the owner\'s sub-element) — read only by ATTRIBUTE rows.');
-    lines.push('MaterialProperties scene_material_properties(int id, vec3 p, vec2 uv, int element, Wavelengths wl) {');
+    lines.push(`MaterialProperties scene_material_properties(int id, vec3 localP, ${pointType} position, vec2 uv, int element, Wavelengths wl) {`);
+    lines.push(...surfaceCoordinates(program.materials.separateLocal, 'position', 'localP'));
     lines.push('    MaterialProperties props;');
     lines.push('    props.wl = wl;');
     // Defaults from the union schemas — the GLSL expression DERIVED from the row's
@@ -410,7 +475,7 @@ function generateMaterialLookup(materials: PlannedMaterial[], fields: PropertySc
 
     let arms = 0;
     for (const mat of materials) {
-        const schemas = (mat.model === 'none' ? [] : (MATERIAL_MODELS[mat.model]?.properties ?? []))
+        const schemas = rows ? rows(mat) : (mat.model === 'none' ? [] : (MATERIAL_MODELS[mat.model]?.properties ?? []))
             .filter((f) => f.storage === 'field' && f.name !== 'emission');
         const body: string[] = [];
         for (const f of schemas) {
@@ -511,22 +576,32 @@ function generateTwoSidedGuard(materials: PlannedMaterial[]): string {
 // materials are never emissive here: their boundary is not an optical surface (§3.6) —
 // volumetric emission is the deferred MediumProperties.emission, a different term entirely.
 
-function generateEmissiveTable(materials: PlannedMaterial[]): string {
-    // Capability ∧ value (R2): a model that cannot emit (dielectric_emission ≡ 0) never
-    // enters the gate even with an authored emission value — the Validator warns on that.
-    const ids = materials
-        .filter((m) => m.model !== 'none'
-            && (MATERIAL_MODELS[m.model]?.capabilities.emissive ?? false)
-            && isEmissive(m))
-        .map((m) => m.id);
+function generateEmissiveTable(plan: RenderPlan, emissive: PlannedMaterial[]): string {
+    const { boundaryMaterials, ambientMedium } = plan;
+    const ids = emissive.map(m => m.id);
     const lines: string[] = ['// Generated emission gate: fetch/dispatch emission only where it can exist'];
-    lines.push('bool material_is_emissive(int mat) {');
+    // Emission is queried on region_to, which also ranges over the exterior (-1).
+    // Even if every material emits, the exterior has no surface. In a mixed scene
+    // the material test alone excludes it unless its medium shares an emitter's id.
+    lines.push('bool material_is_emissive(int mat, int region) {');
     if (ids.length === 0) {
         lines.push('    return false;');
-    } else if (ids.length === materials.length) {
-        lines.push('    return true;');
+    } else if (ids.length === boundaryMaterials.length) {
+        lines.push('    return region >= 0;');
     } else {
-        lines.push(`    return ${ids.map((id) => `mat == ${id}`).join(' || ')};`);
+        // With one emissive material, the emission expression already ignores mat.
+        // If its preimage is a singleton, a destination-region test also removes
+        // the gate's material lookup. The exterior never counts as a surface.
+        if (ids.length === 1 && plan.program.materials.regionLookup === 'baked') {
+            const owners = regionMaterials(plan).filter(row => row.materialId === ids[0]);
+            if (owners.length === 1) {
+                lines.push(`    return region == ${owners[0].index};`, '}');
+                return lines.join('\n');
+            }
+        }
+        const matches = ids.map((id) => `mat == ${id}`).join(' || ');
+        const predicate = ids.includes(ambientMedium) ? `region >= 0 && (${matches})` : matches;
+        lines.push(`    return ${predicate};`);
     }
     lines.push('}');
     return lines.join('\n');
@@ -537,14 +612,14 @@ function generateEmissiveTable(materials: PlannedMaterial[]): string {
 // (fable-volumetric-component §2; media are "materials of the interior", §3.5)
 // ============================================================================
 
-function generateMediaTables(materials: PlannedMaterial[], wantsNullTable: boolean, uniformAmbientOnly = false): string {
+function generateMediaTables(plan: RenderPlan, wantsNullTable: boolean, uniformAmbientOnly = false): string {
     const lines: string[] = ['// Generated media capability tables (§3.5/§3.6)'];
 
     // Null interfaces: model 'none' — transport passes through, no optical event.
     // Emitted for the walk's null branch OR the shadow_media walker (its static body
     // probes it even in scenes with no 'none' material — the constant-false fold).
     if (wantsNullTable) {
-        const nullIds = materials.filter((m) => m.model === 'none').map((m) => m.id);
+        const nullIds = plan.boundaryMaterials.filter((m) => m.model === 'none').map((m) => m.id);
         lines.push('bool is_null_interface(int mat) {');
         lines.push(nullIds.length === 0
             ? '    return false;'
@@ -555,7 +630,7 @@ function generateMediaTables(materials: PlannedMaterial[], wantsNullTable: boole
     // Media presence: gates the per-segment volumetric call site so it constant-folds away
     // whenever current_medium's material has no medium block (vacuum, plain solids' interiors).
     // Under uniformAmbientOnly, every segment is always in the ambient medium -> constant true.
-    const mediumIds = materials.filter((m) => m.medium !== null).map((m) => m.id);
+    const mediumIds = plan.mediumMaterials.map((m) => m.id);
     lines.push('bool material_has_medium(int mat) {');
     lines.push(uniformAmbientOnly
         ? '    return true;'
@@ -584,17 +659,22 @@ function mediumPropertyExpr(prop: ParamValue, name: string, format: (v: never) =
     } });
 }
 
-function generateMediumProperties(materials: PlannedMaterial[], models: string[], phaseFields: PropertySchema[], wantsEmission: boolean, colorModel: ColorModelDescriptor, site: SpectrumSite, uniformAmbientId = -1): string {
+function usesDensityCeiling(med: PlannedMedium): boolean {
+    return isHeterogeneousMedium(med) && !mediumIsDeflecting(med);
+}
+
+function generateMediumProperties(materials: PlannedMaterial[], media: RenderPlan['program']['media'], phaseFields: PropertySchema[], colorModel: ColorModelDescriptor, site: SpectrumSite, pointType: 'vec3' | 'vec4', uniformAmbientId = -1): string {
     const withMedium = uniformAmbientId >= 0
         ? materials.filter((m) => m.id === uniformAmbientId && m.medium !== null)
         : materials.filter((m) => m.medium !== null);
     const singleUnconditional = uniformAmbientId >= 0 && withMedium.length === 1;
+    const { models, emission: wantsEmission, scatteringMedia } = media;
     const hasModel = models.length > 0;         // the `model` field exists only when scattering is live
     // Field set = the PRESENT scattering models' schema union (§3.4 literal — the same
     // union core.ts builds the struct from). An absorbing-only program has extinction
     // fields and nothing else.
     const lines: string[] = ['// Generated medium-properties lookup (§3.5; heterogeneous media read p)'];
-    lines.push('MediumProperties scene_medium_properties(int mat, vec3 p, Wavelengths wl) {');
+    lines.push(`MediumProperties scene_medium_properties(int mat, ${pointType} p, Wavelengths wl) {`);
     lines.push('    MediumProperties m;');
     lines.push('    m.wl = wl;');
     lines.push('    m.sigma_a = SPECTRUM_ZERO;');
@@ -610,8 +690,8 @@ function generateMediumProperties(materials: PlannedMaterial[], models: string[]
             const cond = i === 0 ? 'if' : 'else if';
             lines.push(`    ${cond} (mat == ${mat.id}) {   // '${mat.name}'`);
         }
-        const isClampedHetero = isHeterogeneousMedium(med) && !mediumIsDeflecting(med);
-        if (isClampedHetero) {
+        const scatters = scatteringMedia.includes(mat.id);
+        if (usesDensityCeiling(med)) {
             lines.push(`${pad}vec3 sigma_a = ${mediumPropertyExpr(med.sigma_a, 'sigma_a', formatVec3)};`);
             lines.push(`${pad}vec3 sigma_s = ${mediumPropertyExpr(med.sigma_s, 'sigma_s', formatVec3)};`);
             if (wantsEmission && isEmissiveMedium(med)) {
@@ -643,12 +723,12 @@ function generateMediumProperties(materials: PlannedMaterial[], models: string[]
                     ? emitSpectrum(prop, SETTING_ROLES.medium[name], site)
                     : emitSpectrum(glslValue(mediumPropertyExpr(prop, name, formatVec3)), SETTING_ROLES.medium[name], site);
             lines.push(`${pad}m.sigma_a = ${emitMedCoeff(med.sigma_a, 'sigma_a')};`);
-            lines.push(`${pad}m.sigma_s = ${emitMedCoeff(med.sigma_s, 'sigma_s')};`);
+            if (scatters) lines.push(`${pad}m.sigma_s = ${emitMedCoeff(med.sigma_s, 'sigma_s')};`);
             if (wantsEmission && isEmissiveMedium(med)) {
                 lines.push(`${pad}m.emission = ${emitMedCoeff(med.emission, 'emission')};`);
             }
         }
-        for (const f of phaseFields) {
+        for (const f of scatters ? phaseFields : []) {
             const value = med.values[f.source] as number | GlslExpression | ValueParam<number> | undefined;
             if (value === undefined) continue;
             const resolved = isRadiometric(f.role)
@@ -656,7 +736,7 @@ function generateMediumProperties(materials: PlannedMaterial[], models: string[]
                 : mediumPropertyExpr(value, f.name, formatFloat as (v: never) => string);
             lines.push(`${pad}m.${f.name} = ${resolved};`);
         }
-        if (hasModel) lines.push(`${pad}m.model = ${models.indexOf(med.model)};   // '${med.model}'`);
+        if (scatters) lines.push(`${pad}m.model = ${models.indexOf(med.model)};   // '${med.model}'`);
         if (!singleUnconditional) lines.push('    }');
     }
     lines.push('    return m;');
@@ -734,8 +814,8 @@ function grayscaleConstantMedium(med: PlannedMedium): { sigmaA: number; sigmaS: 
 function generateMediumSample(plan: RenderPlan, majorants: Map<number, MajorantSpec>): string {
     const uniformAmbientOnly = plan.program.media.present && plan.program.intersection.containment === 'none' && plan.ambientMedium >= 0;
     const withMedium = uniformAmbientOnly
-        ? plan.materials.filter((m) => m.id === plan.ambientMedium && m.medium !== null)
-        : plan.materials.filter((m) => m.medium !== null);
+        ? plan.mediumMaterials.filter((m) => m.id === plan.ambientMedium && m.medium !== null)
+        : plan.mediumMaterials.filter((m) => m.medium !== null);
     const scatteringMedia = plan.program.media.scatteringMedia;   // the Planner's record
     const wantsEmission = plan.program.media.emission;
 
@@ -859,7 +939,7 @@ function generateMediumSurvival(plan: RenderPlan): string {
         'Spectrum medium_survival(int med, Point p, Wavelengths wl) {',
     ];
     if (uniformAmbientOnly) {
-        const amb = plan.materials.find((m) => m.id === plan.ambientMedium);
+        const amb = plan.mediumMaterials.find((m) => m.id === plan.ambientMedium);
         if (amb?.medium !== null && amb !== undefined) {
             const scatters = scatteringMedia.includes(amb.id);
             if (mediumWeightsAbsorption(amb.medium, scatters)) {
@@ -875,7 +955,7 @@ function generateMediumSurvival(plan: RenderPlan): string {
             }
         }
     }
-    for (const mat of plan.materials) {
+    for (const mat of plan.mediumMaterials) {
         if (mat.medium === null) continue;
         const scatters = scatteringMedia.includes(mat.id);
         if (!mediumWeightsAbsorption(mat.medium, scatters)) continue;
@@ -1027,13 +1107,13 @@ function generateAlbedoDispatch(materials: PlannedMaterial[]): string {
 // present. Lambert-only collapses to a passthrough; a second model (dielectric)
 // is additive — it just adds `if (mat == <ids>) return <model>_<op>(...)`.
 
-function generateInteractionDispatch(materials: PlannedMaterial[], wantsEval: boolean, wantsPdf: boolean, emissionCones: Array<{ materialId: number; direction: [number, number, number]; cosDivergence: number }>, site: SpectrumSite): string {
+function generateInteractionDispatch(surface: PlannedMaterial[], emissiveMats: PlannedMaterial[], policy: RenderPlan['program']['materials'], site: SpectrumSite): string {
     // Group SURFACE material ids by model, preserving first-appearance order. 'none' materials
     // never reach this dispatch: transport's null-interface branch continues before any surface
     // op (§3.6). Continuing ops (sample/eval/pdf) also exclude terminatesOnHit models (they
     // break right after scoring emission); emission dispatches directly over emissive materials
     // so MaterialProperties never carries an emission field on continuing surface hits.
-    const surface = surfaceMaterials(materials);
+    const { surfaceEval: wantsEval, surfacePdf: wantsPdf, emissionCones = [] } = policy;
     const groupByModel = (subset: PlannedMaterial[]) => {
         const order: MaterialModel[] = [];
         const idsByModel = new Map<MaterialModel, number[]>();
@@ -1044,7 +1124,6 @@ function generateInteractionDispatch(materials: PlannedMaterial[], wantsEval: bo
         return { order, idsByModel };
     };
     const continuingGroup = groupByModel(surface.filter((m) => !modelTerminatesOnHit(m.model)));
-    const emissiveMats = surface.filter((m) => (MATERIAL_MODELS[m.model]?.capabilities.emissive ?? false) && isEmissive(m));
 
     // sample is the kernel technique's unconditional surface; eval links only from the light
     // technique, pdf only from the surface MIS weight (seam decisions).
@@ -1085,14 +1164,14 @@ function generateInteractionDispatch(materials: PlannedMaterial[], wantsEval: bo
             return typeof raw === 'object' && raw !== null && 'kind' in raw && (raw as GlslExpression).kind === 'glsl';
         });
         if (needsCoords) {
-            lines.push('    vec3 p = hit.p;');
+            lines.push(...surfaceCoordinates(policy.separateLocal, 'hit.p', 'hit.localP'));
             lines.push('    vec2 uv = hit.uv;');
         }
         const exprFor = (m: PlannedMaterial): string => {
             const base = emitSpectrum(m.values[EMISSION_KEY] as ParamValue, 'emission', emitSite);
             const cone = coneByMat.get(m.id);
             return cone
-                ? `(${base}) * step(${formatFloat(cone.cosDivergence)}, dot(wo, ${formatVec3(cone.direction)}))`
+                ? `(${base}) * step(${formatFloat(cone.cosDivergence)}, ambient_dot(wo, hit.ng, hit.p))`
                 : base;
         };
         if (emissiveMats.length === 1) {

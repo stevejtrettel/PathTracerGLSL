@@ -14,14 +14,14 @@ import { contributePixel } from './pixel.js';
 import { contributeCamera } from './camera.js';
 import { contributeEnvironment } from './environment.js';
 import { contributeAov } from './aov.js';
-import { contributeTransport } from '../../../components/transport/integrators/pt/pt.js';
+import { INTEGRATORS } from '../../../components/transport/integrators/index.js';
 import { contributeAccumulation } from './accumulation.js';
 
 export type { FeatureContribution, PlannedTexture } from './types.js';
 export type { MergedContributions } from './merge.js';
 
 /**
- * Collect every feature's contribution to the main (pathtracer) shader, IN ORDER.
+ * Collect every feature's contribution to the main shader, IN ORDER.
  *
  * The array order is the fragment-shader section order (core → intersection →
  * materials → lighting → camera → environment → aov → transport → accumulation). Since T4,
@@ -33,16 +33,17 @@ export type { MergedContributions } from './merge.js';
  * collected here.
  */
 export function collectFeatures(plan: RenderPlan, bag: DiagnosticBag): MergedContributions {
+    const { illustration } = plan.program;
+    const integrator = illustration ? INTEGRATORS.oneShot : INTEGRATORS.pt;
     const features = [
         contributeCore(plan),
         contributeIntersection(plan),
-        contributeMaterials(plan),
-        contributeLighting(plan),
-        contributePixel(plan),
+        contributeMaterials(plan, bag),
+        ...(!illustration ? [contributeLighting(plan, bag), contributePixel(plan)] : []),
         contributeCamera(plan, bag),
-        contributeEnvironment(plan, bag),
-        contributeAov(plan),
-        contributeTransport(plan.program),
+        ...(!illustration || illustration.reflection?.type === 'environment' ? [contributeEnvironment(plan, bag)] : []),
+        ...(!illustration ? [contributeAov(plan)] : []),
+        integrator(plan.program),
         contributeAccumulation(plan, bag),
     ];
     // Interface header after core (its prototypes reference core's struct types).

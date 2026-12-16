@@ -1,9 +1,9 @@
 # Exact linkage for scene data
 
-Status: agreed with the owner (Sep 24–25 2026). **Stages 1 and 2 built Sep 25 2026** (see
-CHANGELOG.md). One App-side derivation remains outside the plan: which environment sampling
-tables to build (App `envVariants`, from strategy fields) — moving it needs the procedural-sky
-bake reordered after the main renderers load.
+Stages 1 and 2 shipped on September 25, 2026. The December resource pass extends the rule
+to mesh-light tables, mesh attribute channels and environment sampling tables. The app
+loads renderers before baking a procedural sky so the linked pass inputs determine which
+tables to build.
 
 ## Decisions (Sep 25 2026)
 
@@ -54,13 +54,14 @@ selection and the object table under `unrolled` dispatch.
    materials), `meshTraversal` (BLAS nodes, also needed by containment), `instanceAccel`
    `'tlas'` vs `'linear'` (TLAS nodes), NEE with mesh emitters (mesh-light tables),
    env chart/compensation (environment CDF variants).
-   *As built:* `DataReads` covers the CWBVH, the light tree and the object table (with its
-   region→material ids); BLAS nodes, TLAS nodes and the mesh-light tables are always built;
-   the environment variants stay App-side (status line above).
+   The current `DataReads` covers the CWBVH, light tree, object table with region→material
+   ids, and mesh-light tables. Mesh BLAS and instance TLAS nodes remain allocated.
 3. The union over the scene's strategies is what gets built. `dataTenantsOf` takes that set
    and lays out only those regions — still the one layout function, called once, when the
    scene is placed (`placeScene`).
-4. Every program is generated against that one layout.
+4. Every program is generated against that one layout. After lowering, the compiler uses
+   the union of actual sampler inputs to drop entire normal and UV channels. Both share
+   the vertex index space, so this leaves all addresses in the other channels intact.
 5. The result is the renderers plus a data plan: which structures to build and where they go
    (bases and sizes). *As built,* stage 2 also puts the packing inputs in the plan — folded
    records, light-table rows, region→material ids — so the plan does carry some bytes.

@@ -7,8 +7,10 @@
 // outer rim and carved inner chamfer (~2-4 mean free paths).
 
 import type { SceneDescription, RenderStrategy } from '../../src/compiler/types.js';
-import { defineSDF } from '../../src/components/geometry/custom.js';
+import { sdfModule } from '../../src/components/geometry/custom.js';
 import { subsurfaceMedium } from '../../src/authoring/subsurface.js';
+
+const defineSDF = sdfModule(import.meta.hot);
 
 /** Serene museum-style carved jade Bi-disc standing upright in XY (aperture along Z).
  *  Formed by smooth-intersecting a plump oblate stone lens (thick 0.48 center tapering

@@ -19,10 +19,12 @@ export function generate(
     // Merge every feature's contribution once (§2.10) — the single source of truth the
     // shaders, uniform bindings, and parameter metadata are all built from.
     const merged = collectFeatures(plan, bag);
+    // A conflicting declaration has no valid shader interface to lower.
+    bag.throwIfErrors();
 
     const pictures = plan.pipeline.pictures;
     const doc = buildShaderDocContext(plan, scene.id, strategy.id);
-    const { shaders, sourceMaps: blockMaps } = buildShaders(merged, rendererId, plan.program.view.tonemap, pictures, doc);
+    const { shaders, sourceMaps: blockMaps, mainUniforms } = buildShaders(merged, rendererId, plan.program.view.tonemap, pictures, doc);
 
     // WebGL2 guarantees 4 draw buffers (MAX_DRAW_BUFFERS ≥ 4), and every picture is one of
     // them. Past the floor the engine would fail at load; reject it here with the roster.
@@ -50,19 +52,20 @@ export function generate(
                 .add();
         }
     }
-    const pipeline = buildPipeline(rendererId, plan, merged.textures);
-    // The display pass's own resources ride here, not in a feature: the main program no
-    // longer declares u_resolution (nothing in it reads the builtin — exact linkage), but
-    // the display fragment ShaderBuilder emits does (gl_FragCoord → uv). ParameterManager
-    // binds per-shader by location, so this binding is inert for the main program.
+    const pipeline = buildPipeline(rendererId, plan, merged.textures.filter(t => mainUniforms.has(t.name)));
+    // The display pass owns its bindings independently of the lowered main
+    // fragment. It needs the resolution to convert gl_FragCoord to UVs.
     const uniforms = buildUniforms([
-        ...merged.uniforms,
+        ...merged.uniforms.filter(u => mainUniforms.has(u.name)),
         { name: 'u_resolution', type: 'vec2', parameterPath: 'engine.resolution' },
         // With more than one picture the display chooses one by index — the App's display state,
         // on the reserved no-reset channel; 0 is the main picture.
         ...(pictures.length > 1 ? [{ name: 'u_picture', type: 'int' as const, parameterPath: 'renderer.picture', default: 0 }] : []),
     ]);
-    const parameters = merged.parameters;
+    // A slider can feed several bindings, including CPU transforms such as
+    // roughness → alpha. Follow parameter paths through all surviving readers.
+    const paths = new Set(uniforms.flatMap(u => u.parameters));
+    const parameters = Object.fromEntries(Object.entries(merged.parameters).filter(([path]) => paths.has(path)));
     const exportTargets = buildExportTargets(pictures);
 
     // Convert BlockMapping[] to SourceMap objects, including assembled source

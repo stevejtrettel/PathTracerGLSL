@@ -6,8 +6,10 @@
 // (octahedral importance-sampled) with shallow thin-lens depth of field.
 
 import type { SceneDescription, RenderStrategy } from '../../src/compiler/types.js';
-import { defineSDF } from '../../src/components/geometry/custom.js';
+import { sdfModule } from '../../src/components/geometry/custom.js';
 import { N_BK7 } from '../../src/authoring/opticalGlass.js';
+
+const defineSDF = sdfModule(import.meta.hot);
 
 /** Smooth Goursat quartic algebraic surface (`x⁴ + y⁴ + z⁴ - 5|p|² + c = 0`), scaled into
  *  a sphere of radius `radius` so it floats cleanly inside the glass marble.

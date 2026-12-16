@@ -1,12 +1,24 @@
 # PathTracerGLSL
 
-A WebGL2 **research path tracer** with a four-layer architecture (App → Engine → Compiler → Components) designed for swappable rendering research: exchange material models, transport techniques, and estimators from a registry, with a numeric witness suite guarding correctness.
+A WebGL2 unidirectional path tracer that compiles a scene and a rendering strategy into specialized GLSL ES 3.00. Keep the mathematics in reusable [components](src/components/README.md) and inspect the shader that actually runs.
 
-## Status
+## How specialization works
 
-All four layers are live. The **Compiler** (Analyze → Validate → Plan → Generate) emits a bespoke, function-shaped GLSL program per scene×strategy pair; **Components** (`src/components/`) is the swappable research library — materials (Lambert, smooth dielectric with the η² factor, GGX), homogeneous media (null interfaces, chromatic channel-MIS sampling, HG phase, equiangular NEE), area lights with full MIS, samplable environments (image + procedural, equirect/octahedral charts), and the generated transport loop. **Adding a material model or sampling technique is one folder + one registry line.** The measurement side is built too: `npm run witness` renders the durable GPU test registry (`tests/witnesses/` — furnace/Beer–Lambert/η² exact numbers, cross-strategy convergence gates, equal-spp noise comparisons) and every export embeds a reproducibility stamp (scene, strategy, parameters, spp, RNG salt, git hash).
+1. [Analyze and validate](src/compiler/Compiler.ts) the scene and each requested strategy. A strategy specifies the measurement, estimator and view.
+2. [Plan](src/compiler/plan/Planner.ts) the rendering algorithms for each strategy and the shared data layout for the scene. For example, [containment analysis](src/compiler/plan/containment.ts) determines when a ray needs a general region query.
+3. [Generate](src/compiler/generate/ShaderBuilder.ts) the renderer from component GLSL and scene-specific code. The [lowering passes](src/compiler/lower/README.md) then inline wrappers, remove unreachable functions and narrow structs and parameters. Source maps retain the origin of the emitted code.
 
-Still Euclidean-only: heterogeneous media and curved spaces (H³, black-hole metrics) are the road ahead — their seams are pinned in [docs/fable-compiler-contracts.md](docs/fable-compiler-contracts.md).
+In a path tracer, a pinhole camera uses pixel jitter but no lens sample. With the ideal RGB sensor, the traced radiance is already the film colour. Switch the same scene to spectral rendering and the camera and film conversion share a wavelength sample. See the [executable comparison](tests/components/colorContract.test.ts).
+
+For a deterministic illustration the compiler follows calls in the [shading GLSL](src/components/shading/README.md). A normal plot needs only geometry. Ink adds albedo, hard shadows and a reflected colour. Both use the same intersection code as the path tracer.
+
+You can keep a library of materials in a scene. The compiler checks every definition and preserves its ID. It selects [which operations to generate](docs/compiler-review.md#priority-2--specialize-the-reachable-scene-implemented) from the objects, instance prototypes and ambient medium. For example, a GGX material used only as ambient fog contributes its medium without adding a glossy surface or a roughness slider.
+
+Each renderer exposes controls for the operations it uses. Readers of a shared parameter path must agree on type and default. The first active declaration supplies the UI hints. A scattering slider remains adjustable even if its initial value is zero.
+
+The [resource pass](docs/compiler-review.md#resource-reachability) follows the final GLSL back to the data it needs. A roughness slider can drive a CPU calculation of α = max(0.001, roughness²) and send just α to the GPU. A spectral renderer can use the observer curves without loading the 12 MiB RGB coefficient atlas. When you compile several strategies together, their shared textures cover the union of their inputs.
+
+The Euclidean renderer includes surface and volume transport, heterogeneous media via delta tracking, spectral dispersion, next-event estimation and multiple importance sampling. [Hyperbolic space](src/components/ambient/README.md) supports intrinsic pinhole views of geodesic spheres, exact intersections, signed distance marching, one-shot illustration and surface path tracing. The [numeric witnesses](tests/witnesses/README.md) check rendered values against analytic predictions and compare strategies.
 
 See [docs/README.md](docs/README.md) for the documentation map and [CLAUDE.md](CLAUDE.md) for agent onboarding.
 
@@ -20,7 +32,38 @@ npx vitest run   # Structure tests + glslang static compile of every registry pa
 npm run build    # Production build
 ```
 
-Open the dev server and you'll see the scene-suite gallery: witness scenes (each card states its derived pass criterion) plus demos. Click a card to render it in the lab — orbit controls, keys 1-9 switch estimators, `r` resets accumulation.
+Open [four Hopf fibres](http://localhost:3000/lab.html?scene=hopf-ink) and press 1–4 for ink, flat colour, oriented normals and path tracing. Press **5** for a [six-line shader](demos/duotone.glsl) supplied directly by [the scene module](demos/illustrationScene.ts). See [how to write your own shader](src/components/shading/README.md).
+
+Positions use [exponential coordinates](src/components/ambient/README.md#scene-coordinates) in all three spaces. Change only `ambientSpace.type` to compare a scene using shared features. For older H³ scenes, convert raw hyperboloid positions with `fromHyperboloid`.
+
+[Compare the Cornell box side by side](http://localhost:3000/compare.html). The [shared room](demos/cornellComparison.ts) uses the same five planes, sphere centres, lamp, materials and camera in H³, E³ and S³. Move the eye or change the field of view across all three panels. Each heading opens an individual lab. Run `npm run dump:shaders -- cornell-` to inspect the generated programs.
+
+Try the [disk light comparison](http://localhost:3000/compare.html?scene=disk) in H³, E³ and S³. The ceiling disks have identical intrinsic radius and radiance. Switch between MIS, NEE and BSDF to compare how the estimates converge. See how [H³ samples area](src/components/ambient/README.md#hyperbolic-disk-lights) and [S³ samples directions](src/components/ambient/README.md#spherical-disk-lights).
+
+In the [amber glass comparison](http://localhost:3000/compare.html?scene=tinted) the same disk-lit room gains one material property, `glass.medium.sigma_a`. Transmission falls exponentially with distance traveled inside the right sphere. See the [numerical checks](tests/witnesses/README.md#absorption-in-three-geometries).
+
+Compare the [disk in fog](http://localhost:3000/compare.html?scene=fog) with the [soft beam in fog](http://localhost:3000/compare.html?scene=beam). Only the lamp changes between the rooms. Across each row only the ambient space changes.
+
+The [point light](http://localhost:3000/compare.html?scene=point) casts hard shadows in the amber room. The [spotlight](http://localhost:3000/compare.html?scene=spot) lights a cone of fog. In each row the camera, room and lamp stay fixed across H³, E³ and S³. See [how the sampler chooses one path](src/components/lights/README.md#point-and-spot-sources).
+
+Compare two painted spheres in [E³](http://localhost:3000/lab.html?scene=e3-balls), [H³](http://localhost:3000/lab.html?scene=h3-balls) and [S³](http://localhost:3000/lab.html?scene=s3-balls). [One scene](demos/texturedPairScene.ts) fixes the camera, intrinsic distances, radii, UV patterns and lamp. Compare the apparent size of the farther checkered sphere. Run `npm run dump:shaders -- 3-balls` to regenerate all three shaders.
+
+In S³, the [mirror experiment](http://localhost:3000/lab.html?scene=s3-return) adds repeated reflections of twelve lamps in one mirror. The [room of great spheres](http://localhost:3000/lab.html?scene=s3-room) uses six great 2-spheres as walls. Compare BSDF sampling (**1**), MIS (**4**) and direct lamp sampling (**5**) in the room. See [the scenes](demos/sphericalScene.ts) and [coordinate conventions](src/components/ambient/README.md#spherical-coordinates-and-rays).
+
+Open the [hyperbolic Cornell box](http://localhost:3000/lab.html?scene=h3-cornell) to compare **1** MIS, **2** direct lamp sampling, **3** BSDF-only paths and **4** local normals. The [scene](demos/hyperbolicCornellScene.ts) places silver and glass spheres tangent to a geodesic floor.
+
+Open [seven triangles at a vertex](http://localhost:3000/lab.html?scene=h3-seven) for an intrinsic view of a {3,7} tessellation in H³. Press **1** for ink, **2** for path tracing and **3** for local normals. The [scene](demos/hyperbolicScene.ts) constructs the two rings with Lorentz boosts. A [one-sphere example](src/components/ambient/README.md#start-with-one-sphere) shows how to convert Poincaré data and assemble both renderers.
+
+```ts
+import { oneShot, pathTrace } from './src/compiler/index.js';
+import duotone from './demos/duotone.glsl?raw';
+
+const camera = { type: 'pinhole', fov: 0.8 };
+const strategies = [
+    oneShot({ camera, shading: 'duotone', shaders: { duotone } }),
+    pathTrace({ camera }),
+];
+```
 
 ## Architecture
 
@@ -59,7 +102,7 @@ Open the dev server and you'll see the scene-suite gallery: witness scenes (each
 └──────────────────────────────────────────────────────┘
 ```
 
-`App` is a thin facade (~400 lines) delegating to internal managers. The engine is completely decoupled from scenes and rendering algorithms — it only executes `CompiledRenderer` objects, self-contained specifications of shaders, framebuffers, render passes, and uniform bindings.
+`App` coordinates renderer selection, interactive rendering and production jobs through internal managers. The engine is completely decoupled from scenes and rendering algorithms — it only executes `CompiledRenderer` objects, self-contained specifications of shaders, framebuffers, render passes, and uniform bindings.
 
 ## Example
 
@@ -91,7 +134,7 @@ app.start();
 
 | Key | Action |
 |-----|--------|
-| 1/2/3 | Switch between renderers |
+| 1–9 | Switch between renderers |
 | r | Reset accumulation |
 | Space | Toggle rendering |
 | Tab | Toggle parameter panel |
@@ -117,6 +160,7 @@ app.start();
 | [docs/README.md](docs/README.md) | Full documentation index |
 | [docs/fable-compiler-contracts.md](docs/fable-compiler-contracts.md) | GLSL contracts governing all compiler work (+ migration roadmap) |
 | [docs/compiler-engine-contract.md](docs/compiler-engine-contract.md) | Locked compiler-engine contract |
+| [Hand-written GLSL targets](reference/north-star/README.md) | Compare the generated path tracer with three scene-specific shaders in WebGL2 |
 | [tests/witnesses/README.md](tests/witnesses/README.md) | The GPU witness system — gate policy, adding a witness |
 
 ## Tech Stack

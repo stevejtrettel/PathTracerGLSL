@@ -3,6 +3,47 @@
 
 import type { Value, ValueParam } from '../compiler/types.js';
 
+type Inputs = Record<string, unknown>;
+
+/** Plain declaration data only. Lists are ordered, record keys are named,
+ * and a callback matches only itself, including its captured environment. */
+export function sameDeclaration(a: unknown, b: unknown): boolean {
+    if (Object.is(a, b)) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+    if (Array.isArray(a) || Array.isArray(b)) {
+        if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+        for (let i = 0; i < a.length; i++) {
+            if (!Object.hasOwn(a, i) || !Object.hasOwn(b, i) || !sameDeclaration(a[i], b[i])) return false;
+        }
+        return true;
+    }
+    if (Object.getPrototypeOf(a) !== Object.prototype || Object.getPrototypeOf(b) !== Object.prototype) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k)
+        && sameDeclaration((a as Inputs)[k], (b as Inputs)[k]));
+}
+
+export type UniformComputation = ((inputs: Inputs) => number | number[]) & {
+    /** The operation is used only for identity. Its argument types stay inside the closure. */
+    readonly calculation?: { readonly operation: object; readonly args: readonly unknown[] };
+};
+
+/** Bind a pure calculation to plain, validated scene values. Readers can share
+ * the operation only if they also supply the same arguments. The full argument
+ * tuple matters even when a GLSL name contains a short hash of the value. */
+export function sharedCalculation<A extends unknown[]>(
+    operation: (inputs: Inputs, ...args: A) => number | number[], ...args: A
+): UniformComputation {
+    const compute = (inputs: Inputs) => operation(inputs, ...args);
+    return Object.assign(compute, { calculation: { operation, args } });
+}
+
+export function sameComputation(a?: UniformComputation, b?: UniformComputation): boolean {
+    return a === b || (a?.calculation !== undefined && b?.calculation !== undefined
+        && a.calculation.operation === b.calculation.operation
+        && sameDeclaration(a.calculation.args, b.calculation.args));
+}
+
 export function isValueParam<T>(v: Value<T>): v is ValueParam<T> {
     return typeof v === 'object' && v !== null && !Array.isArray(v) && 'param' in v;
 }

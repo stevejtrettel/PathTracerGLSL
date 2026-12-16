@@ -11,9 +11,8 @@
 //   · the field is CANONICAL (origin-centred; position/rotation/scale are placement's
 //     alone — point rows are rejected here);
 //   · every declaration is CHECKED: definition-time checks live below (symbols, rows,
-//     bound resolvability), and the Validator samples the definition's own TS twin
-//     against the declared bound over each authored object's RESOLVED values, so a
-//     bound that clips is a compile error, never a silently chopped render.
+//     bound resolvability). When a TS twin is supplied, the Validator samples
+//     it against the declared bound at each object's resolved values.
 //
 // The twin is the price of honesty: the GLSL cannot run on the CPU, so the bound gate
 // needs the same math in TS. It is also what MEASURES a bound when no closed form
@@ -22,6 +21,7 @@
 import type { PrimitiveDescriptor, PrimitiveParamSpec, PrimitiveValues } from '../descriptors.js';
 import { PRIMITIVES } from './index.js';
 import { BOUND_FIELDS } from './boundCheck.js';
+import { sameDeclaration } from '../param.js';
 
 export interface SceneSDFSpec {
     /** The type name — becomes the object `type`, the GLSL symbol prefix
@@ -60,43 +60,73 @@ export interface SceneSDFSpec {
 
 const IDENT = /^[a-z][a-zA-Z0-9]*$/;
 
-const rowsKey = (params: PrimitiveParamSpec[]): string =>
-    JSON.stringify(params.map((p) => [p.name, p.kind, p.shape, p.required, p.default ?? null]));
+/** A field name is visible to all scenes using this registry. Export the returned
+ * type from one module and import it wherever the shape is used. */
+export const defineSDF = sdfModule();
 
-/**
- * Define a scene-local SDF field and register it for compilation. Returns the type
- * name, for use as the object `type` in the scene description.
- *
- * Re-defining the SAME name with the SAME glsl/rows is idempotent (module hot-reload
- * re-runs scene files); anything else — a registry name, or a different definition
- * under an existing name — throws at definition time, before a compile can confuse
- * two shapes.
- */
-export function defineSDF(spec: SceneSDFSpec): string {
+/** For hot reload, create one registrar in the defining module with
+ * `const defineSDF = sdfModule(import.meta.hot)`. Only that module's disposal
+ * releases its names. A second import can never replace live geometry. */
+export function sdfModule(lifetime?: { dispose(callback: () => void): void }): (spec: SceneSDFSpec) => string {
+    const owned = new Map<string, PrimitiveDescriptor>();
+    let disposed = false;
+    lifetime?.dispose(() => {
+        for (const [name, descriptor] of owned) {
+            if (PRIMITIVES[name] === descriptor) delete PRIMITIVES[name];
+        }
+        owned.clear();
+        disposed = true;
+    });
+    return spec => {
+        const { name } = spec;
+        if (disposed) throw new Error(`defineSDF('${name}'): defining module has been disposed`);
+        const existing = PRIMITIVES[name];
+        if (existing && existing.local !== true) {
+            throw new Error(`defineSDF('${name}'): collides with the registry primitive '${name}' — pick a distinct name`);
+        }
+        const descriptor = describeField(spec);
+        if (existing) {
+            if (owned.get(name) !== existing) {
+                throw new Error(`defineSDF('${name}'): already registered by another module. Import its type or pick a distinct name.`);
+            }
+            for (const key of ['glsl', 'params', 'marchBound', 'fieldTwin', 'stepBudget', 'refine', 'uvChart'] as const) {
+                if (!sameDeclaration(existing[key], descriptor[key])) {
+                    const field = key === 'fieldTwin' ? 'field' : key;
+                    const hint = key === 'fieldTwin' || key === 'marchBound' ? ' Callbacks must be the same function.' : '';
+                    throw new Error(`defineSDF('${name}'): ${field} differs from the registered definition. Reuse its type or pick a distinct name.${hint}`);
+                }
+            }
+            return name;
+        }
+        owned.set(name, descriptor);
+        PRIMITIVES[name] = descriptor;
+        return name;
+    };
+}
+
+function describeField(spec: SceneSDFSpec): PrimitiveDescriptor {
     const { name } = spec;
     if (!IDENT.test(name)) {
         throw new Error(`defineSDF('${name}'): name must be a lower-camel identifier (it becomes the GLSL symbol prefix and struct name)`);
     }
     const structName = name[0].toUpperCase() + name.slice(1);
 
-    const existing = PRIMITIVES[name];
-    if (existing !== undefined) {
-        if (existing.local === true && existing.glsl === spec.glsl && rowsKey(existing.params) === rowsKey(spec.params)) {
-            // Hot-reload of the defining module: same definition, refresh the closures.
-            registerLocal(spec, structName);
-            return name;
-        }
-        throw new Error(existing.local === true
-            ? `defineSDF('${name}'): a DIFFERENT scene-local field is already registered under this name — scene-local names are global to the session, pick a distinct one`
-            : `defineSDF('${name}'): collides with the registry primitive '${name}' — pick a distinct name`);
+    if (spec.stepBudget !== undefined && (!Number.isInteger(spec.stepBudget) || spec.stepBudget < 1 || spec.stepBudget > 2147483647)) {
+        throw new Error(`defineSDF('${name}'): stepBudget must be a positive GLSL int`);
+    }
+    if (spec.refine !== undefined && (!Number.isFinite(spec.refine) || spec.refine <= 0)) {
+        throw new Error(`defineSDF('${name}'): refine must be finite and positive`);
     }
 
     // --- rows (the contract-test rules, enforced at definition time) -------------
     if (spec.params.length === 0) {
         throw new Error(`defineSDF('${name}'): declare at least one parameter row (a zero-field GLSL struct is illegal — a 'size' length row is the usual minimum)`);
     }
+    const names = new Set<string>();
     for (const row of spec.params) {
         if (!IDENT.test(row.name)) throw new Error(`defineSDF('${name}'): row '${row.name}' is not a lower-camel identifier`);
+        if (names.has(row.name)) throw new Error(`defineSDF('${name}'): duplicate row '${row.name}'`);
+        names.add(row.name);
         if (row.kind === 'point') {
             throw new Error(`defineSDF('${name}'): row '${row.name}' is kind 'point' — scene-local fields are CANONICAL (fable-sdf-contract §2): author the field at the origin and place it with transform.position`);
         }
@@ -129,27 +159,21 @@ export function defineSDF(spec: SceneSDFSpec): string {
     const mb = spec.marchBound;
     if (mb !== 'unbounded') {
         const bd = PRIMITIVES[mb.type];
-        if (bd === undefined || !bd.provides.analytic || BOUND_FIELDS[mb.type] === undefined) {
+        if (!Object.hasOwn(BOUND_FIELDS, mb.type) || !bd?.provides.analytic) {
             throw new Error(`defineSDF('${name}'): marchBound type '${mb.type}' must be a registry analytic bounding primitive (${Object.keys(BOUND_FIELDS).join(', ')})`);
         }
     }
-    registerLocal(spec, structName);
-    return name;
-}
-
-function registerLocal(spec: SceneSDFSpec, _structName: string): void {
-    const d: PrimitiveDescriptor = {
+    return {
         type: spec.name,
-        params: spec.params,
+        params: structuredClone(spec.params),
         glsl: spec.glsl,
         provides: { sdf: true, analytic: false },
         similarityClosed: false,
-        marchBound: spec.marchBound,
+        marchBound: mb === 'unbounded' ? mb : { type: mb.type, values: mb.values },
         ...(spec.stepBudget !== undefined ? { stepBudget: spec.stepBudget } : {}),
         ...(spec.refine !== undefined ? { refine: spec.refine } : {}),
         ...(spec.uvChart === true ? { uvChart: true } : {}),
         local: true,
         ...(spec.field !== undefined ? { fieldTwin: spec.field } : {}),
     };
-    PRIMITIVES[spec.name] = d;
 }

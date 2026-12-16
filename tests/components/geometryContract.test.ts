@@ -123,7 +123,7 @@ describe('geometry primitive descriptors (struct + symbol contract)', () => {
             });
 
             it(`defines ${key}_uv(vec3, ${sn}) iff uvChart (fable-imagery P1)`, () => {
-                expect(new RegExp(`vec2\\s+${key}_uv\\s*\\(\\s*vec3\\s+\\w+\\s*,\\s*${sn}\\b`).test(d.glsl))
+                expect(new RegExp(`vec2\\s+${key}_uv\\s*\\(\\s*(?:Point|vec3)\\s+\\w+\\s*,\\s*${sn}\\b`).test(d.glsl))
                     .toBe(d.uvChart === true);
             });
 

@@ -61,7 +61,7 @@ describe('measurement.maxNullCrossings', () => {
         const frag = fragmentOf(fogScene(absorbing, { halfSize: 1 }), strategy('nee'));
         expect(frag).not.toMatch(/MAX_SHADOW_SEGMENTS/);
         expect(frag).toMatch(/return MAX_NULL_CROSSINGS - s\.null_crossings;/);
-        expect(frag).toMatch(/shadow_transmittance\(shadow_ray, light_p, shadow_crossings_left\(s\)\)/);
+        expect(frag).toMatch(/shadow_transmittance\(segment, shadow_crossings_left\(s\)\)/);
     });
 
     it('without null interfaces the budget is 0 and the walk keeps no counter', () => {

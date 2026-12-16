@@ -9,12 +9,13 @@
 
 import type { LightKindDescriptor } from '../../descriptors.js';
 import { unitVec3 } from '../../geometry/index.js';
+import { pointSourceSampler } from '../connection/connection.js';
 import { radiantScalar } from '../power.js';
 import lightSpotGLSL from './spot.glsl?raw';
 
 export const spotLightDescriptor: LightKindDescriptor = {
     kind: 'spot',
-    glsl: lightSpotGLSL,
+    ...pointSourceSampler(lightSpotGLSL),
     delta: true,   // not hittable: no region, LIGHT_DELTA, no pdf function
     authoredParams: [
         { name: 'position', shape: 'vec3', required: true, kind: 'point' },

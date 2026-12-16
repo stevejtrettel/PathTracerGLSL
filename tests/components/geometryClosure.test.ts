@@ -149,6 +149,51 @@ const GEOMETRY: Record<string, ShapeGeometry> = {
             return Math.abs(m - 1) < 1e-7;
         },
     },
+    tube: {
+        values: { radius: 0.8 },
+        surfacePoints: v => [[f(v, 'radius'), 2, 0], [0, -1, f(v, 'radius')]],
+        onSurface: (v, p) => Math.abs(Math.hypot(p[0], p[2])-f(v,'radius')) < 1e-7,
+    },
+    slab: {
+        values: { halfWidth: 0.8 },
+        surfacePoints: v => [-1, 1].map(k => [2, k * f(v, 'halfWidth'), 1] as V3),
+        onSurface: (v, p) => Math.abs(Math.abs(p[1])-f(v,'halfWidth')) < 1e-7,
+    },
+    shell: {
+        values: { radius: 0.7, halfWidth: 0.15 },
+        surfacePoints: v => projected('shell', v, seedSphere([0, 0, 0], 1)),
+        onSurface: (v, p) => Math.abs(fieldOf('shell', v, p)) < 1e-6,
+    },
+    roundedBox: {
+        values: { halfSize: [0.6, 0.4, 0.5], radius: 0.1 },
+        surfacePoints: v => projected('roundedBox', v, seedSphere([0, 0, 0], 1)),
+        onSurface: (v, p) => Math.abs(fieldOf('roundedBox', v, p)) < 1e-6,
+    },
+    prism: {
+        values: { inradius: 0.7, halfHeight: 0.65, sides: 5 },
+        surfacePoints: v => projected('prism', v, seedSphere([0, 0, 0], 1)),
+        onSurface: (v, p) => Math.abs(fieldOf('prism', v, p)) < 1e-6,
+    },
+    pyramid: {
+        values: { inradius: 0.7, halfHeight: 0.65, sides: 4 },
+        surfacePoints: v => projected('pyramid', v, seedSphere([0, 0, 0], 1)),
+        onSurface: (v, p) => Math.abs(fieldOf('pyramid', v, p)) < 1e-6,
+    },
+    cone: {
+        values: { halfAngle: 0.55 },
+        surfacePoints: v => projected('cone', v, seedSphere([0, 0, 0], 1)),
+        onSurface: (v, p) => Math.abs(fieldOf('cone', v, p)) < 1e-6,
+    },
+    wedge: {
+        values: { halfAngle: 0.7 },
+        surfacePoints: v => projected('wedge', v, seedSphere([0, 0, 0], 1)),
+        onSurface: (v, p) => Math.abs(fieldOf('wedge', v, p)) < 1e-6,
+    },
+    capsule: {
+        values: { radius: 0.8, halfHeight: 1.5 },
+        surfacePoints: v => [[f(v, 'radius'), 0, 0], [0, f(v, 'halfHeight') + f(v, 'radius'), 0]],
+        onSurface: (v, p) => Math.abs(fieldOf('capsule', v, p)) < 1e-7,
+    },
     cylinder: {
         values: { center: [0, 1, 0], radius: 0.8, halfHeight: 1.5 },
         surfacePoints: (v) => {

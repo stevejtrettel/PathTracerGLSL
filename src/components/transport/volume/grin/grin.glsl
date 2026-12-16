@@ -322,7 +322,7 @@ MediumSample medium_sample_grin_scatter(int med, Ray ray, float t_max, vec2 xi) 
             ms.scattered = true;
             ms.t         = s_star;
             ms.exit_p    = ambient_geodesic(ray.origin, ray.direction, s_star);
-            ms.exit_dir  = ray.direction;
+            ms.exit_dir  = ray_tangent_at(ray, ms.exit_p);
             ms.weight    = m0.sigma_s * tr / max(pdf, 1e-20);
         } else {
             Spectrum tr  = spectrum_exp(-sigma_t * t_max);

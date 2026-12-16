@@ -27,6 +27,12 @@ export const LIGHT_KINDS: Record<string, LightKindDescriptor> = {
     softbeam: softbeamLightDescriptor,         // hittable finite-divergence beam (fable-emitter-profiles v0)
 };
 
+// The census, validation and shader generator must agree on sampler availability.
+export function lightSamplerSource(kind: string, ambient: string): string | undefined {
+    const d = LIGHT_KINDS[kind];
+    return ambient === 'euclidean' ? d?.glsl : d?.intrinsic?.[ambient];
+}
+
 // radiantScalar lives in power.ts (D5: family-root shared part — occupants import it
 // there, killing the registry↔occupant ESM cycle); re-exported for external callers.
 export { radiantScalar } from './power.js';

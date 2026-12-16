@@ -5,8 +5,9 @@ Post-assembly GLSL ES 3.00 AST optimization and formatting pipeline.
 The compiler authors clean, general GLSL in `src/components/` and emits per-scene
 specializations in `src/compiler/generate/`. After feature blocks are merged,
 `lowerShaderBlocks()` parses the assembled `ShaderBlock[]` into an exact GLSL ES 3.00
-AST, iterates optimization passes to fixed point, and pretty-prints back to
-`ShaderBlock[]` so `BlockMapping` source maps remain contiguous and accurate.
+AST, iterates until no pass reports a change or twelve rounds have run, then returns the
+printed blocks and the names of surviving uniform declarations. The blocks preserve
+source provenance for `BlockMapping`.
 
 ## Module Layout
 
@@ -34,14 +35,34 @@ ast.ts
    ABI wrappers (`interaction_surface_*`, `combiner_*`, `make_ray`, `path_state_init`)
    inline away, while mathematical helpers (`lambert_*`, `dielectric_*`, `ggx_*`,
    `quad_light_*`, `hg_*`, `power_heuristic`, `ray_spawn`, `roulette`) remain named.
-2. **Never drop `uniform` declarations or modify component source files.**
-   The Compiler↔Engine uniform contract stays intact; pruning happens per compiled shader.
+2. **A uniform declaration and its binding live together.**
+   Only the uniforms and samplers explicitly managed by the main shader builder can
+   be pruned. Framebuffer inputs and other interfaces remain roots. The generator
+   links the surviving declarations to CPU bindings and texture inputs, then
+   follows every binding's parameter paths to retain derived controls.
 3. **Post-lowering comments only.**
    Comments are generated from `RenderPlan` metadata (`ShaderDocContext`) and the final
    lowered AST so every note matches the exact code that ships.
 4. **Idempotent pretty-printing.**
    `printBlocks(parseGlsl(printBlocks(ast)))` is a fixed point, and `sectionForOrigin`
    produces a single monotonic top-to-bottom section sequence.
+
+## When a rewrite is safe
+
+- A helper name identifies a candidate. Check the expressions the rewrite will
+  replace. Shadow fusion shares the length calculation and preserves the source
+  backoff. A change to a guard or query can disable fusion. Spectrum reductions
+  match the complete original loop and return expression.
+- Removing an unused call requires preserving observable effects, including
+  `discard`, global writes and output arguments. Hoisting also requires checking
+  the inputs, including globals read indirectly, against the loop's writes.
+  Calls hidden behind overloads contribute all their possible effects.
+- Unused PCG draws have a separate elision policy. Omitting one changes the
+  subsequent stream. This permission applies only to unused draws and does
+  not license moving draws out of a loop.
+
+For both positive and negative examples see [loweringMath](../../../tests/compiler/loweringMath.test.ts)
+and [loweringPurity](../../../tests/compiler/loweringPurity.test.ts).
 
 ## Adding a Pass
 

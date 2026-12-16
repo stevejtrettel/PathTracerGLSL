@@ -1,4 +1,5 @@
 import type { CompiledRenderer } from '../compiler/types.js';
+import { externalTextureIds } from '../compiler/resources.js';
 import type { Engine } from '../engine/Engine.js';
 import { BUILTIN_ASSETS } from '../components/assets.js';
 
@@ -7,9 +8,7 @@ export class BuiltinAssets {
     private data = new Map<string, Float32Array>();
 
     async upload(renderers: CompiledRenderer[], engine: Pick<Engine, 'registerDataTexture'>): Promise<void> {
-        const ids = new Set(renderers.flatMap(r => r.pipeline.passes.flatMap(p =>
-            Object.values(p.inputs?.textures ?? {}).filter(ref => ref.startsWith('extern:')).map(ref => ref.slice(7)))));
-        for (const id of ids) {
+        for (const id of externalTextureIds(renderers)) {
             const asset = BUILTIN_ASSETS.get(id);
             if (!asset) continue; // Scene/environment resources have their own provisioning routes.
             let data = this.data.get(id);

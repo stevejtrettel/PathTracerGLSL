@@ -6,10 +6,12 @@
 // declared-vs-wired validation structural rather than a pile of ad-hoc checks.
 
 import type { DiagnosticBag } from '../../../errors/core/DiagnosticBag.js';
+import { declareParameter, uniformInputs } from '../parameters.js';
+import { sameComputation, sameDeclaration } from '../../../components/param.js';
 import type { ShaderBlock } from '../ShaderIR.js';
 import type { PlannedUniform } from '../../plan/types.js';
 import type { ParameterMetadata } from '../../types.js';
-import type { FeatureContribution, PlannedTexture } from './types.js';
+import { samplerDeclaration, type FeatureContribution, type PlannedTexture } from './types.js';
 
 export interface MergedContributions {
     blocks: ShaderBlock[];
@@ -19,48 +21,78 @@ export interface MergedContributions {
     textures: PlannedTexture[];
 }
 
-/**
- * Merge contributions in order. Blocks/defines/parameters concatenate; uniforms and
- * textures dedupe by name — identical duplicates merge silently (e.g. two materials
- * sharing one `{param}`-driven uniform), conflicting duplicates (same name, different
- * type/path/source) are a compile error.
- */
+type Declaration =
+    | { kind: 'define'; value: string }
+    | { kind: 'uniform'; value: PlannedUniform }
+    | { kind: 'texture'; value: PlannedTexture }
+    | { kind: 'framebuffer sampler' | 'seam' };
+
+function uniformDifference(a: PlannedUniform, b: PlannedUniform): string | undefined {
+    if (a.type !== b.type) return `type ${a.type} vs ${b.type}`;
+    if (a.arrayLength !== b.arrayLength) return `array length ${a.arrayLength} vs ${b.arrayLength}`;
+    if (a.parameterPath !== b.parameterPath) return `path '${a.parameterPath}' vs '${b.parameterPath}'`;
+    const left = uniformInputs(a), right = uniformInputs(b);
+    if (!sameDeclaration(left, right)) return `inputs [${left.join(', ')}] vs [${right.join(', ')}]`;
+    if (!sameDeclaration(a.default, b.default)) return `default ${JSON.stringify(a.default)} vs ${JSON.stringify(b.default)}`;
+    if (!sameComputation(a.compute, b.compute)) return 'different compute functions or arguments';
+}
+
+/** One namespace for names declared by features. Only repeatable declarations
+ * with identical shader and CPU behavior may share a name. */
+function difference(a: Declaration, b: Declaration): string | undefined {
+    if (a.kind === 'define' && b.kind === 'define') {
+        if (a.value !== b.value) return `values '${a.value}' vs '${b.value}'`;
+    } else if (a.kind === 'uniform' && b.kind === 'uniform') {
+        return uniformDifference(a.value, b.value);
+    } else if (a.kind === 'texture' && b.kind === 'texture') {
+        if (a.value.source !== b.value.source) return `source '${a.value.source}' vs '${b.value.source}'`;
+        const left = samplerDeclaration(a.value), right = samplerDeclaration(b.value);
+        if (left !== right) return `sampler ${left} vs ${right}`;
+    } else {
+        return a.kind === b.kind ? `duplicate ${a.kind}` : `${a.kind} vs ${b.kind}`;
+    }
+}
+
+/** Keep block and first-declaration order. A disagreement fails in either order. */
 export function mergeContributions(
     contributions: FeatureContribution[],
     bag: DiagnosticBag,
 ): MergedContributions {
     const blocks: ShaderBlock[] = [];
-    const defines: Record<string, string> = {};
+    const defines = new Map<string, string>();
     const parameters: Record<string, ParameterMetadata> = {};
 
     const uniforms: PlannedUniform[] = [];
-    const uniformsByName = new Map<string, PlannedUniform>();
-
     const textures: PlannedTexture[] = [];
-    const texturesByName = new Map<string, PlannedTexture>();
+    const declarations = new Map<string, { owner: string; declaration: Declaration }>();
 
-    // T4 structural link check: every provided seam is unique; every required seam is
-    // provided by SOME feature. This replaces ordering discipline held by comments —
-    // a missing definition is a named compile-time diagnostic, not a GLSL error later.
-    const providedBy = new Map<string, string>();
-    for (const c of contributions) {
-        for (const p of c.provides) {
-            const prior = providedBy.get(p.name);
-            if (prior !== undefined) {
-                bag.addError(
-                    'seam-conflict',
-                    `Seam '${p.name}' provided by both '${prior}' and '${c.feature}' — one definition per seam`,
-                );
-                continue;
-            }
-            providedBy.set(p.name, c.feature);
+    function declare(name: string, owner: string, declaration: Declaration): boolean {
+        const prior = declarations.get(name);
+        if (!prior) {
+            declarations.set(name, { owner, declaration });
+            return true;
         }
+        const reason = difference(prior.declaration, declaration);
+        if (reason !== undefined) {
+            const kinds = [prior.declaration.kind, declaration.kind];
+            const code = kinds.includes('define') ? 'define-conflict'
+                : kinds.includes('uniform') ? 'uniform-conflict'
+                : kinds.includes('seam') ? 'seam-conflict' : 'texture-conflict';
+            bag.addError(code, `Conflicting declarations of '${name}' by '${prior.owner}' and '${owner}' (${reason}).`);
+        }
+        return false;
+    }
+
+    // Declare all seam providers before checking any calls. A later feature can
+    // provide a function an earlier feature needs.
+    for (const c of contributions) {
+        for (const p of c.provides) declare(p.name, c.feature, { kind: 'seam' });
     }
     const required = new Set<string>();
     for (const c of contributions) {
         for (const r of c.requires) {
             required.add(r);
-            if (!providedBy.has(r)) {
+            if (!declarations.has(r)) {
                 bag.addError(
                     'seam-missing',
                     `Feature '${c.feature}' requires seam '${r}' but no feature provides it`,
@@ -69,14 +101,8 @@ export function mergeContributions(
         }
     }
 
-    // seam-unused — the dual link check (impl-plan-exact-linkage): a provided seam no
-    // contribution requires is dead generated code, which the exact-linkage rule forbids.
-    // The enforcement that keeps the emitted program equal to its own link map: features
-    // gate emission on the Planner's seam decisions, and this check catches any gate that
-    // drifts. Component-scoped provides are exempt — they ride inside whole self-authored
-    // component files (the pinned wholesale-inclusion cost), so their presence is not
-    // individually gated. Roots (main's calls) are ordinary requires: the accumulation
-    // feature emits main() and requires pixel_sample/camera_generateRay/transport_trace.
+    // Unused generated seams indicate a drift between planning and generation.
+    // A complete component file can also include optional functions.
     for (const c of contributions) {
         for (const p of c.provides) {
             if (!p.componentScoped && !required.has(p.name)) {
@@ -86,44 +112,21 @@ export function mergeContributions(
                 );
             }
         }
-    }
-
-    for (const c of contributions) {
         blocks.push(...c.blocks);
-        Object.assign(defines, c.defines);
-        Object.assign(parameters, c.parameters);
-
-        for (const u of c.uniforms) {
-            const existing = uniformsByName.get(u.name);
-            if (existing) {
-                if (existing.type !== u.type || existing.parameterPath !== u.parameterPath) {
-                    bag.addError(
-                        'uniform-conflict',
-                        `Conflicting uniform '${u.name}': ${existing.type} ${existing.parameterPath} ` +
-                        `vs ${u.type} ${u.parameterPath}`,
-                    );
-                }
-                continue; // identical → already present
-            }
-            uniformsByName.set(u.name, u);
-            uniforms.push(u);
+        for (const [path, meta] of Object.entries(c.parameters)) declareParameter(parameters, path, meta, bag);
+        for (const [name, value] of Object.entries(c.defines)) {
+            if (declare(name, c.feature, { kind: 'define', value })) defines.set(name, value);
         }
-
-        for (const t of c.textures) {
-            const existing = texturesByName.get(t.name);
-            if (existing) {
-                if (existing.source !== t.source) {
-                    bag.addError(
-                        'texture-conflict',
-                        `Conflicting texture '${t.name}': ${existing.source} vs ${t.source}`,
-                    );
-                }
-                continue;
-            }
-            texturesByName.set(t.name, t);
-            textures.push(t);
+        for (const value of c.uniforms) {
+            if (declare(value.name, c.feature, { kind: 'uniform', value })) uniforms.push(value);
+        }
+        for (const value of c.textures) {
+            if (declare(value.name, c.feature, { kind: 'texture', value })) textures.push(value);
+        }
+        for (const name of c.framebufferInputs ?? []) {
+            declare(name, c.feature, { kind: 'framebuffer sampler' });
         }
     }
 
-    return { blocks, defines, uniforms, parameters, textures };
+    return { blocks, defines: Object.fromEntries(defines), uniforms, parameters, textures };
 }

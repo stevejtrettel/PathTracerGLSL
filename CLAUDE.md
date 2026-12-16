@@ -239,8 +239,11 @@ How a program is assembled:
   src/components/color/spectral/README.md.
 - Tooling: the witness runner, shader dumps, CI.
 
-**Not built / deferred:** curved spaces (the `ambient_*` seam exists; only Euclidean is
-registered); general spectral bindings/media, other index forms and spatially dispersive GRIN; transparent shadow rays
+- Ambient spaces include E³, H³ and S³. See [the ambient contract](src/components/ambient/README.md)
+  for primitives, sampling, coordinates and limits. The compiler specializes for the
+  scene's space. Linear ray times and constant chart normals require Euclidean geometry.
+
+**Not built / deferred:** S³ point lights, H³ and S³ meshes and media, general spectral bindings/media, other index forms and spatially dispersive GRIN; transparent shadow rays
 through glass; MIS with delta tracking; equiangular sampling of area lights; spherical-
 rectangle quad sampling; two-sided quad lights; driven light geometry; multi-material
 meshes.

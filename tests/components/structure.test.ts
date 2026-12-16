@@ -16,7 +16,7 @@ const ROOT = resolve(__dirname, '../../src/components');
 
 const FAMILIES = [
     'materials', 'lights', 'volume_scattering', 'geometry', 'intersection', 'accel', 'data', 'ambient',
-    'sampler', 'sensor', 'color', 'pixel', 'camera', 'accumulator', 'tonemap', 'env', 'transport',
+    'sampler', 'sensor', 'color', 'pixel', 'camera', 'accumulator', 'tonemap', 'env', 'transport', 'shading',
 ];
 
 // Family-root files that are NOT occupant folders (shared parts + registries + docs).
@@ -28,10 +28,12 @@ const ALLOWED_ROOT_FILES = new Set([
     'sampler_cdf.glsl',                    // env shared CDF walk
     'channels.ts', 'ledger.ts', 'pack.ts', // data substrate parts (fable-data-rail — roster/layout truth/assembly)
     'importance.ts',                       // env shared part (importance-table math — E6: mirrors the charts' Jacobians)
+    'charts.ts', 'charts.glsl',            // geometry shared chart composition and projections
     'similarity.ts',                       // geometry shared part (placement algebra — fable-transforms §2)
     'custom.ts',                           // geometry shared part (defineSDF — scene-local fields, fable-sdf-contract §5.2)
     'boundCheck.ts',                       // geometry shared part (twin-sampled bound containment — the §3 gate's core)
     'basis.ts',                            // camera shared part (CPU-computed look-at frame → uniforms)
+    'orthonormal.glsl',                    // metric products and shading frames in orthonormal coordinates
     'power.ts',                            // lights shared part (radiantScalar — kills the index↔occupant cycle, D5)
     'values.ts',                           // colour shared questions about authored spectrum values
     'spectrumKind.ts',                     // color/spectra shared spectrum-kind contract (docs/claude-spectrum-spec.md)

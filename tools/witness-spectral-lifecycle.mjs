@@ -4,14 +4,14 @@ import { chromium } from 'playwright';
 
 const base = process.argv[2] ?? 'http://127.0.0.1:3000';
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-try {
+async function checkLifecycle(scene, assets) {
     const page = await browser.newPage();
     const requests = [], logs = [];
     page.on('request', request => {
         if (request.resourceType() === 'fetch' && request.url().includes('.bin')) requests.push(request.url());
     });
     page.on('console', message => logs.push(message.text()));
-    await page.goto(`${base}/lab.html?scene=spectral-direct&witness`);
+    await page.goto(`${base}/lab.html?scene=${scene}&witness`);
     await page.waitForFunction(() => window.app !== undefined, null, { timeout: 120_000 });
     const before = await page.evaluate(async () => {
         const app = window.app;
@@ -21,7 +21,8 @@ try {
         await app.renderProduction(16);
         return Array.from(app.readExport('radiance'));
     });
-    assert.equal(requests.length, 2, 'both versioned assets fetched once');
+    assert.equal(requests.length, assets.length, 'each live asset fetched once');
+    for (const name of assets) assert(requests.some(url => url.includes(name)), `missing ${name}`);
     await page.evaluate(() => {
         window.lossExtension = window.app.getCanvas().getContext('webgl2').getExtension('WEBGL_lose_context');
         window.lossExtension.loseContext();
@@ -40,12 +41,17 @@ try {
         return Array.from(app.readExport('radiance'));
     });
     assert.deepEqual(after, before, 'restored image');
-    assert.equal(requests.length, 2, 'context restore uses retained immutable bytes');
+    assert.equal(requests.length, assets.length, 'context restore uses retained immutable bytes');
     const stamp = await page.evaluate(() => window.app.buildRenderStamp('radiance'));
     assert.equal(stamp.measurement.sensor, 'cie1931');
     assert.equal(stamp.measurement.colorModelVersion, 'jh-cie1931-d65-v1');
     assert.equal(stamp.strategy.estimator.wavelengths, 'uniform');
-    console.log('PASS assets, metadata, context restoration and exact pixels:', base);
+    await page.close();
+    console.log('PASS assets, metadata, context restoration and exact pixels', scene, assets);
+}
+try {
+    await checkLifecycle('spectral-direct', ['curves']);
+    await checkLifecycle('spectral-colored-furnace', ['curves', 'coefficients']);
 } finally {
     await browser.close();
 }

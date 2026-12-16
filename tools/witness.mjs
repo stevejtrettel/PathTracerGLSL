@@ -95,7 +95,7 @@ function hashTree(roots, exts) {
 
 function cacheKey(sceneId, strategyIdx, [W, H], spp, mode) {
     const digest = cacheCtx.digests[`${sceneId}#${strategyIdx}`];
-    if (!digest) return null;
+    if (!digest || (mode === 'variance' && !digest.variance)) return null;
     return createHash('sha256')
         .update(`${mode === 'variance' ? digest.variance : digest.base}|${cacheCtx.globalHash}|${W}x${H}|${spp}|${WITNESS_SALT}|${mode}`)
         .digest('hex');

@@ -23,9 +23,9 @@ export interface MeshTraversalDescriptor {
     nodeTexture: boolean;
     /** The nearest-hit call for one mesh wrapper — rail v2: fixed channel uniforms +
      *  the mesh's baked ledger slot; ro/rd are LOCAL-frame GLSL exprs. */
-    nearestCall(slot: { vbase: number; tbase: number; nbase: number }, opts: { smooth: boolean; triCount: number; ro: string; rd: string }): string;
+    nearestCall(slot: { vbase: number; tbase: number; nbase: number }, opts: { smooth: boolean; triCount: number; ro: string; rd: string; bound?: string }): string;
     /** The any-hit (occlusion) call: first triangle strictly before maxDist blocks. */
-    anyCall(slot: { vbase: number; tbase: number; nbase: number }, opts: { triCount: number; ro: string; rd: string }): string;
+    anyCall(slot: { vbase: number; tbase: number; nbase: number }, opts: { triCount: number; ro: string; rd: string; bound?: string }): string;
 }
 
 export const DEFAULT_MESH_TRAVERSAL = 'bvh';
@@ -33,13 +33,13 @@ export const DEFAULT_MESH_TRAVERSAL = 'bvh';
 export const MESH_TRAVERSALS: Record<string, MeshTraversalDescriptor> = {
     brute: {
         nodeTexture: false,
-        nearestCall: (s, o) => `mesh_nearest_local(u_data_vertices, u_data_indices, ${s.vbase}u, ${s.tbase}u, ${o.triCount}u, ${o.ro}, ${o.rd}, hit.t, bestTri, bestBary, gLocal)`,
-        anyCall: (s, o) => `mesh_any_local(u_data_vertices, u_data_indices, ${s.vbase}u, ${s.tbase}u, ${o.triCount}u, ${o.ro}, ${o.rd}, maxDist)`,
+        nearestCall: (s, o) => `mesh_nearest_local(u_data_vertices, u_data_indices, ${s.vbase}u, ${s.tbase}u, ${o.triCount}u, ${o.ro}, ${o.rd}, ${o.bound ?? 'hit.t'}, bestTri, bestBary, gLocal)`,
+        anyCall: (s, o) => `mesh_any_local(u_data_vertices, u_data_indices, ${s.vbase}u, ${s.tbase}u, ${o.triCount}u, ${o.ro}, ${o.rd}, ${o.bound ?? 'maxDist'})`,
     },
     bvh: {
         nodeTexture: true,
-        nearestCall: (s, o) => `mesh_nearest_bvh(u_data_vertices, u_data_indices, u_data_nodes, ${s.vbase}u, ${s.tbase}u, ${s.nbase}u, ${o.ro}, ${o.rd}, hit.t, bestTri, bestBary, gLocal)`,
-        anyCall: (s, o) => `mesh_any_bvh(u_data_vertices, u_data_indices, u_data_nodes, ${s.vbase}u, ${s.tbase}u, ${s.nbase}u, ${o.ro}, ${o.rd}, maxDist)`,
+        nearestCall: (s, o) => `mesh_nearest_bvh(u_data_vertices, u_data_indices, u_data_nodes, ${s.vbase}u, ${s.tbase}u, ${s.nbase}u, ${o.ro}, ${o.rd}, ${o.bound ?? 'hit.t'}, bestTri, bestBary, gLocal)`,
+        anyCall: (s, o) => `mesh_any_bvh(u_data_vertices, u_data_indices, u_data_nodes, ${s.vbase}u, ${s.tbase}u, ${s.nbase}u, ${o.ro}, ${o.rd}, ${o.bound ?? 'maxDist'})`,
     },
 };
 

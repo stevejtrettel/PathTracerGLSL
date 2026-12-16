@@ -18,8 +18,10 @@
 //            because the clip cell, not the surface, owns the bound — menger's argument.
 
 import type { SceneDescription, RenderStrategy } from '../src/compiler/types.js';
-import { defineSDF } from '../src/components/geometry/custom.js';
+import { sdfModule } from '../src/components/geometry/custom.js';
 import { tangle } from '../tests/witnesses/scenes/customFieldWitness.js';
+
+const defineSDF = sdfModule(import.meta.hot);
 
 export const gyroid = defineSDF({
     name: 'gyroid',

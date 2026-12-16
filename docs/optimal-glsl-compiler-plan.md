@@ -1,5 +1,8 @@
 # Optimal GLSL Compiler Plan
 
+For the current three-scene experiment, see the [hand-written shaders and comparison runner](../reference/north-star/README.md).
+These are fresh targets for today's witnesses. The v2 numbers below belong to the original study.
+
 **Goal:** For any `(SceneDescription, RenderStrategy)`, emit GLSL ES 3.00 that is as concise,
 readable, and fast as hand-written scene-specialized code — without deleting or weakening
 any capability in `src/components/` or `src/glsl/`.

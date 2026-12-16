@@ -143,15 +143,17 @@ export class RendererManager {
         presetIds: string[],
         presets: Record<string, StrategyPreset> = {}
     ): Promise<void> {
-        const strategies = presetIds.map(id => {
+        await this.initialize({ scene, strategies: RendererManager.resolvePresets(presetIds, presets) });
+    }
+
+    static resolvePresets(presetIds: string[], presets: Record<string, StrategyPreset>): RenderStrategy[] {
+        return presetIds.map(id => {
             const preset = presets[id];
             if (!preset) {
                 throw new Error(`Unknown strategy preset: ${id}`);
             }
             return preset.strategy;
         });
-
-        await this.initialize({ scene, strategies });
     }
 
     /**

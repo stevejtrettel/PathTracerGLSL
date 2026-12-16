@@ -21,6 +21,152 @@ lab), but nothing here imports from `compiler/scenes/`.
 - `scenes/` — the fixtures: scene + strategy definitions, with their derivations in
   comments (why 0.4, why RR is off, what a failure implicates).
 
+## Two-point aiming
+
+`npm run witness -- aim-h3 aim-e3 aim-s3` exercises the
+[ambient connection queries](scenes/aim.ts) in an illustration shader.
+The camera sees the end of a leg of length 2. The target is 0.7 units
+along a perpendicular axis from the camera. The right triangle gives
+the expected distance from the hit to the target. In S³ that distance
+exceeds π/2, so using arcsin of the transverse scale would fail.
+
+Red measures travel and green measures J. Blue sums nonnegative errors
+in the endpoint, the length of the initial direction and reversal of the
+arrival tangent. Both S³ arcs reach the same target. The singular tests
+use coincident points in E³ and H³ and antipodes in S³. They check that
+the direction and spreading vanish while the distance is retained.
+
+## Point and spot connections
+
+Run `npm run witness -- --no-cache spot-aim-h3 point-arcs-s3 point-fog-s3`.
+The [three fixtures](scenes/pointConnections.ts) check both NEE and MIS.
+
+* `spot-aim-h3` uses a right triangle with legs x and y. The direction
+  from the lamp to the receiver is proportional to (sinh x, −cosh x sinh y, 0)
+  in the lamp frame. The cone is narrow enough that using the reversed
+  receiver tangent gives black. With intensity π the expected Lambertian
+  result is sinh x cosh y / sinh³ d, where cosh d = cosh x cosh y.
+* `point-arcs-s3` draws one of three sources uniformly and one of two
+  incoming directions uniformly. One combination gives red on the short
+  arc and another gives green on the long arc. A reversed blue spot
+  should contribute nothing. With intensity π sin² d the nonzero samples
+  have value 6 in the corresponding channel, so the mean is (1, 1, 0).
+* `point-fog-s3` places the lamp π/2 from every point on the camera ray.
+  With intensity 4π, unit J and isotropic phase, the source factor is one.
+  For a collision at depth t, the distance to leave the fog of radius r
+  is u = acos(cos r / cos t) in either direction. Integrate
+  σ exp(−σ(t + u)) from the eye to the black stop. A crossing budget of
+  one allows only the short path. Three crossings also allow the long path
+  to traverse a diameter of an absorbing ball at the lamp's antipode.
+  The expected RGB result then equals the integral times (2, 1.5, 1.25).
+
+## Spherical geometry
+
+`npm run witness -- s3-arcs s3-marched s3-pole s3-glass` measures short and long
+ray lengths separately from endpoint distance, an equatorial camera, the
+holonomy of an octant, incidence at the antipode and two glass crossings.
+See [the derivations and scenes](scenes/spherical.ts).
+
+Run the one-bounce [disk checks](scenes/spherical.ts) with
+
+```sh
+npm run witness -- s3-disk-short s3-disk-long s3-disk-blocked s3-disk-back \
+  s3-disk-wide s3-disk-tilted s3-disk-antipode s3-disk-self s3-disk-self-blocked
+```
+
+For an axial disk the spherical right triangle gives tan α = tan(r)/sin(d).
+The Lambertian response is proportional to sin²(α). The tilted disk uses
+an independent projected-rim integral. The wide disk sees only the central
+cap along a long arc because the opposite part of the disk blocks the rest.
+The last two fixtures view the back of a scattering emitter. Its own light
+returns after a full lap unless a blocker surrounds the antipode. Both
+checks are necessary since an erroneous zero-length hit can also reproduce
+the unobstructed radiance.
+
+## Absorption in three geometries
+
+The [absorption fixtures](scenes/absorption.ts) measure linear RGB in the
+accumulation buffer. Run all 34 checks with
+
+```sh
+npm run witness -- --no-cache absorb-matched-h3 absorb-matched-e3 absorb-matched-s3 \
+  absorb-glass-h3 absorb-glass-e3 absorb-glass-s3 \
+  absorb-light-h3 absorb-light-e3 absorb-light-s3 absorb-light-ambient absorb-light-null
+```
+
+* A unit white lamp shines through a ball of radius ¼. With matching
+  indices and σₐ = (0, 2 ln 2, 4 ln 2), the diameter gives (1, ½, ¼).
+  Starting at the centre gives (1, 1/√2, ½). The latter also catches
+  signed-zero errors in the spherical intersection.
+* Move the camera 0.15 sideways from the centre and transport its
+  direction along that displacement. The length L inside the ball is
+  the other leg of a right triangle with hypotenuse 0.25. In H³,
+  cosh L = cosh(0.25)/cosh(0.15). In S³ replace cosh with cos. In E³,
+  L = 0.2. The tolerance distinguishes the three predictions.
+* At index 1.5 the normal-incidence Fresnel reflectance is 0.04.
+  Only two transmissions can reach the lamp in two bounces, so the
+  diameter result is multiplied by 0.96². The red channel measures
+  that factor independently of absorption.
+* A white receiver and a calibrated light share the absorbing region.
+  In E³ and H³ the camera path measures 0.05 and the point light is
+  0.1 from the receiver. In S³ the illuminated face of an equatorial
+  disk is 3π/2 away along every sampled ray. The coefficients in each
+  test give (1, ½, ¼) over the two legs together. The E³ controls repeat
+  the measurement with a uniform exterior and with a null boundary
+  enclosing the final 0.04. The 0.002 shadow backoff affects visibility
+  alone. Applying it to absorption makes the short-path tests fail.
+
+## Media and soft beams
+
+Run the [volume fixtures](scenes/intrinsicMedia.ts) and the
+[aperture fixtures](scenes/intrinsicBeam.ts) with
+
+```sh
+npm run witness -- null-crossings-h3 null-crossings-e3 null-crossings-s3 \
+  backscatter-h3 backscatter-e3 backscatter-s3 glow-ball-h3 glow-ball-e3 glow-ball-s3 \
+  aperture-h3 aperture-e3 aperture-s3 aperture-long
+```
+
+* **Null crossings** measure (1, ½, ¼) through a filter. The eye and
+  direct connection share a crossing budget. Reducing it by one must
+  produce black for all three estimators. In S³ an extra filter at the
+  antipode makes the 3π/2 connection cross the branch threshold.
+* **Backscatter** isolates one collision on a translated camera ray.
+  Independent quadrature integrates Beer attenuation on both legs,
+  the per-channel scattering coefficient and the Henyey–Greenstein
+  phase function over travel and the solid angle of the rear disk.
+* **Glowing balls** measure integrated emission over a diameter L.
+  With no bounces the result is ε(1−exp(−σL))/σ, or εL at σ = 0.
+  Ignoring scattering uses σₐ. Including it uses σₐ + σₛ and checks
+  the tracking estimator against that same expression.
+* **Aperture cutoff** measures a white Lambertian receiver at axial
+  distance d = 0.75 from a beam of half-angle δ = 0.33. For a ray at
+  the emission cutoff the right triangle gives sin δ = |C(d)| sin α,
+  where α is the view angle and C is cosh, 1 or cos. The aperture
+  extends beyond that cutoff. Integrating cos θ / π over the visible
+  cap gives sin²α, including for the S³ long connection. Direct light
+  sampling, MIS and path sampling must each agree with this value.
+  The S³ camera position also tests self-intersection at the pole.
+
+## Hyperbolic geometry
+
+`npm run witness -- h3-exact h3-marched h3-glass h3-point h3-sphere h3-far` checks both intersection
+backends against hyperbolic distance, a transported normal, the angular defect
+of a right triangle and a diffuse bounce into a white sky. A single on-axis
+pixel checks transmission through both surfaces of a sphere, a finite shadow
+query and reflection back past the camera. Calibrated point and sphere lights
+check NEE and MIS. The far scene exercises a plane ten units away and a
+sphere registered through its emissive material at the same distance. See the
+[geodesic construction](scenes/hyperbolic.ts).
+
+Run `npm run witness -- h3-disk-front h3-disk-back h3-disk-blocked h3-disk-pair h3-disk-tilted h3-disk-small`
+to compare NEE, MIS and BSDF-only paths. The [disk fixtures](scenes/hyperbolic.ts)
+use the Lambertian integral over a cap for an axial disk and the projected
+rim area for a tilted disk. Scaling the whole setup by 0.05 probes the local
+Euclidean limit. The pair has complementary colours, unequal selection
+weights and a common sideways boost. The back face and the occluded disk
+must each contribute zero.
+
 ## Colour primitive checks
 
 `npm run witness:color` runs the shipped colour GLSL directly in headless Chromium/SwiftShader,

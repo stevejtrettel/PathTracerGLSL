@@ -5,6 +5,7 @@ import type { RenderPlan, PlannedUniform, PlannedPicture } from '../plan/types.j
 import { pictureBuffer, bufferRef } from '../plan/pictures.js';
 import type { PlannedTexture } from './features/types.js';
 import type { UniformBinding } from '../types.js';
+import { uniformInputs } from './parameters.js';
 
 /** A pass's engine id, from its planned role. */
 function passId(role: string): string {
@@ -55,7 +56,7 @@ export function buildUniforms(uniforms: PlannedUniform[]): UniformBinding[] {
             uniform: u.name,
             // Multi-path uniforms (driven placement: one vec4 ← several params) list
             // every path so ParameterManager re-computes on ANY of them changing.
-            parameters: u.parameterPaths ?? [u.parameterPath],
+            parameters: uniformInputs(u),
             type: u.type as UniformBinding['type'],
             // A uniform may be a transform of its parameter(s) (e.g. u_tanFov = tan(fov/2)).
             compute: u.compute ?? ((params) => params[u.parameterPath] ?? u.default),

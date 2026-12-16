@@ -9,10 +9,6 @@ describe('light kind GLSL contract (struct-alignment batch — the _light_ infix
     for (const [kind, d] of Object.entries(LIGHT_KINDS)) {
         const sn = kind[0].toUpperCase() + kind.slice(1) + 'Light';
         describe(kind, () => {
-            it(`glsl does NOT declare struct ${sn} (generated from the rows — A1)`, () => {
-                expect(new RegExp(`struct\\s+${sn}\\s*\\{`).test(d.glsl)).toBe(false);
-            });
-
             it('rows without a role declare a kind (drives the generated typedef + future Value<T> rules)', () => {
                 for (const p of d.params) {
                     if (p.role === undefined) expect(p.kind, `${kind}.${p.name}`).toBeDefined();
@@ -29,13 +25,18 @@ describe('light kind GLSL contract (struct-alignment batch — the _light_ infix
                 });
             });
 
-            it(`provides LightSample ${kind}_light_sample(${sn}, Point, vec2)`, () => {
-                expect(new RegExp(`LightSample\\s+${kind}_light_sample\\s*\\(\\s*${sn}\\b`).test(d.glsl)).toBe(true);
-            });
-
-            it(`provides float ${kind}_light_pdf(${sn}, ...) iff hittable (the adjacent §6.1 mirror)`, () => {
-                expect(new RegExp(`float\\s+${kind}_light_pdf\\s*\\(\\s*${sn}\\b`).test(d.glsl)).toBe(!d.delta);
-            });
+            for (const [ambient, source] of Object.entries({ euclidean: d.glsl, ...d.intrinsic })) {
+                it(`${ambient} uses the generated ${sn}`, () => {
+                    expect(source).not.toMatch(new RegExp(`struct\\s+${sn}\\s*\\{`));
+                });
+                it(`${ambient} provides the ${kind} sampler`, () => {
+                    expect(source).toMatch(new RegExp(`LightSample\\s+${kind}_light_sample\\s*\\(\\s*${sn}\\b`));
+                });
+                it(`${ambient} supplies a matching PDF exactly for hittable lights`, () => {
+                    const pdf = new RegExp(`float\\s+${kind}_light_pdf\\s*\\(\\s*${sn}\\b`);
+                    expect(pdf.test(source)).toBe(!d.delta);
+                });
+            }
         });
     }
 });

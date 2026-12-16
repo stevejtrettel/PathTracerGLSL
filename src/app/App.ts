@@ -4,7 +4,8 @@ import { COLOR_MODELS, resolveWavelengthSampler } from '../components/color/inde
 import { BuiltinAssets } from './BuiltinAssets.js';
 import { Compiler } from '../compiler/Compiler.js';
 import { compileEnvironmentBake, envTableSize, DEFAULT_ENV_TABLE_SIZE } from '../compiler/EnvironmentBake.js';
-import { envVariantSuffix } from '../compiler/generate/features/environment.js';
+import { sceneResources, releaseUnusedTextures, type EnvironmentTable } from './sceneResources.js';
+import { measureEnvWeight } from '../components/env/importance.js';
 import { resampleEquirectToOctahedral } from '../components/env/octahedral/octahedral.js';
 import { ENV_EXTERN_NAMES } from '../components/env/index.js';
 import { packSceneData } from './sceneData.js';
@@ -162,90 +163,67 @@ export class App {
 
     // -- Initialization --
 
-    // Compile all strategies and optionally load environment HDR
     async initialize(config: AppConfig): Promise<void> {
-        // T4: a procedural environment bakes its table(s) BEFORE the main renderers exist —
-        // no selection state to restore, and the CDF externs are registered before any
-        // pass could bind them. Run-once semantics live HERE; the engine just renders.
-        // T5: one table per (chart, compensation) VARIANT the strategies use — keys 1-9
-        // switch strategies live, so all variants must coexist in the registry.
-        if (config.scene?.environment?.type === 'procedural') {
-            try {
-                this._bakeProceduralEnvironment(config.scene, envVariants(config.strategies));
-            } catch (error: any) {
-                this._showErrorOverlay(error);
-                throw error;
-            }
-        }
-
-        // Compile (and validate) first: it is fast, and it decides which scene-data structures
-        // the renderers read. Only then build and upload that data — the expensive step — so
-        // a bad scene fails in milliseconds with its diagnostics, before any packing. The data
-        // textures must be registered before the first FRAME (the executor binds externs per
-        // pass and hard-errors on a missing one); loading renderers does not bind them.
         try {
             await this.rendererManager.initialize(config);
-            await this.builtinAssets.upload(this.rendererManager.getCompiledRenderers(), this.engine);
+            await this._uploadSceneResources(config);
         } catch (error: any) {
             this._showErrorOverlay(error);
             throw error;
         }
-
-        if (config.scene !== undefined) {
-            try {
-                await this._uploadSceneGeometry(this.rendererManager.getSceneData()!);
-            } catch (error: any) {
-                this._showErrorOverlay(error);
-                throw error;
-            }
-        }
-
-        // Scene-driven environment load (env-as-light T2): an `image` environment's textures
-        // must be in the extern registry BEFORE the first frame — the executor hard-errors on
-        // a missing extern (never a silent unit-0 sample), so initialize awaits the load.
         this.config = config;
-        await this._loadImageEnvironment(config);
-        // The first image is rendered with the values as initialized.
         this.imageParameters = this.parameterStore.serialize();
     }
 
-    /** Load an `image` environment (or an explicit config.environmentHDR): the radiance map,
-     *  the default sampling tables, and the (chart, compensation) variants the strategies use.
-     *  The table sizes and total weight measured here (`env.size`, `env.sizeOct`,
-     *  `env.totalWeight`) go to the engine directly, not through the ParameterStore: the store
-     *  holds what the user chose, which a session restores, and these describe the loaded
-     *  map, so a restore must neither remove nor overwrite them. Every caller resets
-     *  accumulation after loading (or loads before the first frame). */
-    private async _loadImageEnvironment(config: AppConfig): Promise<void> {
-        const sceneEnv = config.scene?.environment;
-        const hdrPath = config.environmentHDR ?? (sceneEnv?.type === 'image' ? sceneEnv.url : undefined);
-        if (!hdrPath) return;
-        try {
-            // The loader registers env_map + the DEFAULT tables (equirect, uncompensated).
-            const env = await this.engine.loadEnvironmentHDR(hdrPath, ENV_EXTERN_NAMES);
-            this.engine.setParameter('env.size', [env.width, env.height]);
-            this.engine.setParameter('env.totalWeight', env.totalWeight);
-
-            // T5: build the non-default (chart, compensation) variants the strategies use.
-            let octaRgb: Float32Array | null = null;
-            const octaN = DEFAULT_ENV_TABLE_SIZE[1];
-            for (const { chart, compensation } of envVariants(config.strategies)) {
-                const suffix = envVariantSuffix(chart, compensation);
-                if (suffix === '') continue;   // default already built by the loader
-                let rgb = env.data, w = env.width, h = env.height;
-                if (chart === 'octahedral') {
-                    octaRgb ??= resampleEquirectToOctahedral(env.data, env.width, env.height, octaN);
-                    rgb = octaRgb; w = octaN; h = octaN;
-                    this.engine.setParameter('env.sizeOct', [octaN, octaN]);
-                }
-                this.engine.registerEnvironmentTable(rgb, w, h, {
-                    names: { map: ENV_EXTERN_NAMES.map, cond: `${ENV_EXTERN_NAMES.cond}${suffix}`, marg: `${ENV_EXTERN_NAMES.marg}${suffix}` },
-                    chart, compensation,
-                });
+    /** The installed renderers share a scene. Include earlier strategies retained
+     * by an incremental initialize, and use the same upload plan after context loss. */
+    private async _uploadSceneResources(config: AppConfig): Promise<void> {
+        const renderers = this.rendererManager.getCompiledRenderers();
+        const resources = sceneResources(renderers, config.environmentHDR);
+        await this.builtinAssets.upload(renderers, this.engine);
+        const sceneData = this.rendererManager.getSceneData();
+        if (sceneData !== null) await this._uploadSceneGeometry(sceneData);
+        if (config.scene.environment?.type === 'procedural' && resources.tables.length > 0) {
+            // Running the table bake temporarily selects its own renderer.
+            const active = this.engine.getActiveRendererId();
+            try {
+                this._bakeProceduralEnvironment(config.scene, resources.tables);
+            } finally {
+                if (active !== null) this.engine.selectRenderer(active);
             }
-        } catch (error) {
-            console.error(`Failed to load HDR environment: ${hdrPath}`, error);
-            throw error;
+        }
+        await this._loadImageEnvironment(config, resources);
+        releaseUnusedTextures(this.engine.getTextureRegistry(), resources.textures);
+    }
+
+    /** A reflection may read the map without sampling it. Conversely, a
+     * sampler can depend on map luminance through a CPU-derived probability. */
+    private async _loadImageEnvironment(config: AppConfig, resources: ReturnType<typeof sceneResources>): Promise<void> {
+        const sceneEnv = config.scene.environment;
+        const hdrPath = config.environmentHDR ?? (sceneEnv?.type === 'image' ? sceneEnv.url : undefined);
+        if (!hdrPath || !resources.image) return;
+
+        const env = await this.engine.loadEnvironmentImage(hdrPath, ENV_EXTERN_NAMES.map);
+        this.engine.setParameter('env.size', [env.width, env.height]);
+        let totalWeight: number | undefined;
+        let octaRgb: Float32Array | undefined;
+        const octaN = DEFAULT_ENV_TABLE_SIZE[1];
+        for (const table of resources.tables) {
+            let { data, width, height } = env;
+            if (table.chart === 'octahedral') {
+                octaRgb ??= resampleEquirectToOctahedral(data, width, height, octaN);
+                data = octaRgb;
+                width = height = octaN;
+                this.engine.setParameter('env.sizeOct', [width, height]);
+            }
+            const result = this.engine.registerEnvironmentTable(data, width, height, table);
+            if (table.names.cond === ENV_EXTERN_NAMES.cond) totalWeight = result.totalWeight;
+        }
+        // Light selection measures the original map even if the only proposal
+        // is compensated or uses a different chart. Never substitute its mass.
+        if (resources.measureWeight) {
+            totalWeight ??= measureEnvWeight(env.data, env.width, env.height);
+            this.engine.setParameter('env.totalWeight', totalWeight);
         }
     }
 
@@ -265,17 +243,7 @@ export class App {
         // rendering in the awaits below (see refuseWhileRestoring).
         this.restoring = true;
         try {
-            const active = this.engine.getActiveRendererId();
-            if (config.scene?.environment?.type === 'procedural') {
-                // The bake loads, renders and unloads its own tiny renderer, which moves the
-                // engine's selection — re-select the active renderer afterwards.
-                this._bakeProceduralEnvironment(config.scene, envVariants(config.strategies));
-                if (active !== null) this.engine.selectRenderer(active);
-            }
-            const sceneData = this.rendererManager.getSceneData();
-            if (sceneData !== null) await this._uploadSceneGeometry(sceneData);
-            await this.builtinAssets.upload(this.rendererManager.getCompiledRenderers(), this.engine);
-            await this._loadImageEnvironment(config);
+            await this._uploadSceneResources(config);
             this.parameterStore.resendAll();
             this.coordinator.resetAccumulation('WebGL context restored');
             console.log('Scene data, environment and parameters restored after WebGL context loss');
@@ -309,13 +277,8 @@ export class App {
         }
     }
 
-    /**
-     * T4/T5 bake: for each CHART the strategies use, compile the tiny bake renderer, render
-     * ONE frame, read the table back, and build every (chart, compensation) variant's CDFs
-     * from it. The engine executes perfectly ordinary pipelines; run-once semantics and
-     * variant knowledge belong to the app.
-     */
-    private _bakeProceduralEnvironment(scene: SceneDescription, variants: Array<{ chart: string; compensation: boolean }>): void {
+    /** Bake once per chart. Plain and compensated CDFs share the same radiance samples. */
+    private _bakeProceduralEnvironment(scene: SceneDescription, variants: EnvironmentTable[]): void {
         const env = scene.environment as Extract<SceneDescription['environment'], { type: 'procedural' }>;
         const charts = [...new Set(variants.map((v) => v.chart))];
 
@@ -324,8 +287,7 @@ export class App {
             if (!bake) return;
             const [w, h] = envTableSize(env, chart);
 
-            // loadRenderers (bulk) rather than loadRenderer: it selects and moves the engine
-            // to 'running', which renderFrame's state guard requires. Main renderers re-run it.
+            // Bulk loading also selects the bake renderer and enables renderFrame.
             this.engine.loadRenderers([bake]);
             try {
                 this.engine.renderFrame();
@@ -338,29 +300,22 @@ export class App {
                     rgb[3 * i + 2] = rgba[4 * i + 2];
                 }
                 for (const v of variants.filter((v) => v.chart === chart)) {
-                    const suffix = envVariantSuffix(v.chart, v.compensation);
-                    const { totalWeight } = this.engine.registerEnvironmentTable(rgb, w, h, {
-                        names: { map: ENV_EXTERN_NAMES.map, cond: `${ENV_EXTERN_NAMES.cond}${suffix}`, marg: `${ENV_EXTERN_NAMES.marg}${suffix}` },
-                        chart: v.chart, compensation: v.compensation,
-                    });
+                    const { totalWeight } = this.engine.registerEnvironmentTable(rgb, w, h, v);
                     console.log(`Baked procedural environment [${v.chart}${v.compensation ? '+comp' : ''}]: ${w}×${h}, totalWeight ${totalWeight.toFixed(3)}`);
                 }
-                this.engine.setParameter(chart === 'octahedral' ? 'env.sizeOct' : 'env.size', [w, h]);   // measured, like _loadImageEnvironment's
+                this.engine.setParameter(chart === 'octahedral' ? 'env.sizeOct' : 'env.size', [w, h]);
             } finally {
                 this.engine.unloadRenderer(bake.id);
             }
         }
     }
 
-    // (see envVariants at module scope below the class)
-
     async initializeWithPresets(
         scene: SceneDescription,
         presetIds: string[],
         presets: Record<string, StrategyPreset> = {}
     ): Promise<void> {
-        await this.rendererManager.initializeWithPresets(scene, presetIds, presets);
-        await this.builtinAssets.upload(this.rendererManager.getCompiledRenderers(), this.engine);
+        await this.initialize({ scene, strategies: RendererManager.resolvePresets(presetIds, presets) });
     }
 
     /**
@@ -387,8 +342,9 @@ export class App {
             throw error;
         }
         try {
-            await this.builtinAssets.upload(this.rendererManager.getCompiledRenderers(), this.engine);
-            await this._uploadSceneGeometry(this.rendererManager.getSceneData()!);
+            const config = scene ? { ...this.config!, scene } : this.config!;
+            await this._uploadSceneResources(config);
+            this.config = config;
         } catch (error: any) {
             this._showErrorOverlay(error);
             throw error;
@@ -441,7 +397,7 @@ export class App {
         // Recorded only once the load succeeds: a context restore reloads config's map, so a
         // failed path recorded here would make every later restore fail.
         const config = { ...this.config, environmentHDR: path };
-        await this._loadImageEnvironment(config);
+        await this._loadImageEnvironment(config, sceneResources(this.rendererManager.getCompiledRenderers(), path));
         this.config = config;
         this.clearAccumulation();
     }
@@ -946,22 +902,6 @@ export class App {
     }
 }
 
-
-/**
- * The distinct (chart, compensation) env-table variants a strategy set needs (T5).
- * Live strategy switching (keys 1-9) means every variant's tables must be registered
- * up front; missing-extern binds are hard errors by design.
- */
-function envVariants(strategies: RenderStrategy[] | undefined): Array<{ chart: string; compensation: boolean }> {
-    const seen = new Map<string, { chart: string; compensation: boolean }>();
-    for (const st of strategies ?? []) {
-        const chart = st.estimator.envSampler ?? 'equirect';
-        const compensation = st.estimator.envCompensation ?? false;
-        seen.set(`${chart}|${compensation}`, { chart, compensation });
-    }
-    if (seen.size === 0) seen.set('equirect|false', { chart: 'equirect', compensation: false });
-    return [...seen.values()];
-}
 
 /** Parameters the App measures from the loaded environment and gives to the engine directly
  *  (_loadImageEnvironment, _bakeProceduralEnvironment). Never session state. */

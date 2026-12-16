@@ -5,8 +5,13 @@
 // translation+scale but NOT rotation: constant rotations take the rigid-residual
 // analytic arm, instanced placements the frame tier).
 
+import { charted } from '../charts.js';
+import chart from './uv.glsl?raw';
 import type { PrimitiveDescriptor } from '../../descriptors.js';
 import boxGLSL from './box.glsl?raw';
+
+import hyperbolic from './hyperbolic.glsl?raw';
+import spherical from './spherical.glsl?raw';
 
 export const boxDescriptor: PrimitiveDescriptor = {
     type: 'box',
@@ -14,7 +19,8 @@ export const boxDescriptor: PrimitiveDescriptor = {
         { name: 'center', kind: 'point', shape: 'vec3', required: false, default: [0, 0, 0] },
         { name: 'halfSize', kind: 'length', shape: 'vec3', required: true, constraint: { kind: 'positive' } },
     ],
-    glsl: boxGLSL,
+    ...charted(boxGLSL, hyperbolic, spherical, chart),
+    intrinsicSdfOnly: true,
     provides: { sdf: true, analytic: true },
     // The march bound (impl-plan-sdf-as-shape §2.2): its own analytic form bounds it
     // exactly, so a marched arm is confined to precisely this shape's interval.

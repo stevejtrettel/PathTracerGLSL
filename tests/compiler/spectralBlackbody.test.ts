@@ -57,9 +57,16 @@ describe('blackbody renderer bindings', () => {
     }
     const sharedTemperature = () => {
         const scene = blackbodyFixture('point', { blackbody: { kelvin: { param: 'lamp.kelvin', default: 3200 }, scale: 4 } });
+        // The second consumer is an actual surface, alongside the point light.
+        scene.objects.push({ type: 'sphere', parameters: { center: [0, 2, 0], radius: 0.5 }, material: 'lamp' });
         scene.materials.lamp.emission = { blackbody: { kelvin: { param: 'lamp.kelvin', default: 3200 }, scale: 1 } };
         return scene;
     };
+    it.each(['rgb', 'spectral'] as const)('rejects conflicting live temperatures across emitters and lights in %s', color => {
+        const scene = sharedTemperature();
+        scene.materials.lamp.emission = { blackbody: { kelvin: { param: 'lamp.kelvin', default: 4000 } } };
+        expect(() => compiler.compile(scene, strategy(color, 'power'))).toThrow(/lamp\.kelvin.*(4000.*3200|3200.*4000)/);
+    });
     it('shares temperature without merging intensity: spectral', () => {
         const renderer = compiler.compile(sharedTemperature(), strategy('spectral', 'power'));
         const bindings = renderer.uniforms.filter(u => u.uniform === 'u_lamp_kelvin_blackbody');

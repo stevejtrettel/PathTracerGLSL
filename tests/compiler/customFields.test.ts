@@ -11,7 +11,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { Compiler } from '../../src/compiler/Compiler.js';
-import { defineSDF } from '../../src/components/geometry/custom.js';
+import { defineSDF, sdfModule } from '../../src/components/geometry/custom.js';
 import { PRIMITIVES } from '../../src/components/geometry/index.js';
 import type { SceneDescription, RenderStrategy } from '../../src/compiler/types.js';
 import { customFieldsScene, customFieldsStrategy } from '../../demos/customFieldsScene.js';
@@ -59,10 +59,68 @@ describe('defineSDF — definition-time gates', () => {
         expect(PRIMITIVES.testball?.provides).toEqual({ sdf: true, analytic: false });
     });
 
-    it('is idempotent for an identical re-definition (hot reload), rejects a different one', () => {
-        expect(defineSDF(ballSpec('testball'))).toBe('testball');
-        const changed = { ...ballSpec('testball'), glsl: ballSpec('testball').glsl + '\n// changed' };
-        expect(() => defineSDF(changed)).toThrow(/DIFFERENT scene-local field/);
+    it('reuses a declaration with the same callbacks and rejects different GLSL', () => {
+        const spec = ballSpec('sharedBall');
+        defineSDF(spec);
+        const original = PRIMITIVES.sharedBall;
+        expect(defineSDF({ ...spec, params: structuredClone(spec.params) })).toBe(spec.name);
+        expect(PRIMITIVES.sharedBall).toBe(original);
+        expect(() => defineSDF({ ...spec, glsl: spec.glsl + '\n// changed' })).toThrow(/glsl/i);
+    });
+
+    it('cannot replace an earlier scene’s bound with a different capture of the same function', () => {
+        const spec = ballSpec('captureBall');
+        defineSDF(spec);
+        const { marchBound } = ballSpec(spec.name, 0.9);
+        expect(() => defineSDF({ ...spec, marchBound })).toThrow(/captureBall.*marchBound/);
+        expect(() => compiler.compile(sceneWith(spec.name), strategy)).not.toThrow();
+    });
+
+    it('releases only the defining module’s names on hot reload', () => {
+        let dispose!: () => void;
+        const register = sdfModule({ dispose: callback => { dispose = callback; } });
+        const first = ballSpec('reloadBall');
+        register(first);
+        register(ballSpec('reloadOther'));
+        expect(() => defineSDF(first)).toThrow(/another module/);
+        expect(() => register(ballSpec('sphere'))).toThrow(/registry primitive/);
+        dispose();
+        expect(PRIMITIVES.reloadOther).toBeUndefined();
+        expect(PRIMITIVES.sphere).toBeDefined();
+        expect(() => register(first)).toThrow(/disposed/);
+        const replacement = ballSpec('reloadBall');
+        defineSDF(replacement);
+        dispose();
+        expect(PRIMITIVES.reloadBall.fieldTwin).toBe(replacement.field);
+    });
+
+    it('checks the entire field contract on every registration', () => {
+        const spec = ballSpec('contractBall');
+        defineSDF(spec);
+        expect(() => defineSDF({ ...spec, field: undefined })).toThrow(/field/);
+        expect(() => defineSDF({ ...spec, refine: 3 })).toThrow(/refine/);
+        expect(() => defineSDF({ ...spec, stepBudget: 8 })).toThrow(/stepBudget/);
+        expect(() => defineSDF({ ...spec, uvChart: true })).toThrow(/uvChart/);
+        expect(() => defineSDF({ ...spec, marchBound: 'unbounded' })).toThrow(/marchBound/);
+        expect(() => defineSDF({ ...spec, marchBound: { ...spec.marchBound, type: 'disk' } })).toThrow(/bounding primitive/);
+        const params = [{ ...spec.params[0], constraint: { kind: 'positive' as const } }];
+        expect(() => defineSDF({ ...spec, params })).toThrow(/params/);
+    });
+
+    it('keeps a snapshot of the rows and the bound even when the author edits the spec', () => {
+        const spec = ballSpec('snapshotBall');
+        defineSDF(spec);
+        spec.params[0].name = 'other';
+        spec.marchBound.values = () => ({ radius: 0.01 });
+        expect(() => compiler.compile(sceneWith(spec.name), strategy)).not.toThrow();
+    });
+
+    it('rejects duplicate rows and invalid numerical march controls at definition time', () => {
+        const spec = ballSpec('badMarch');
+        expect(() => defineSDF({ ...spec, params: [...spec.params, ...spec.params] })).toThrow(/duplicate.*size/i);
+        for (const stepBudget of [0, 1.5, Infinity]) expect(() => defineSDF({ ...spec, stepBudget })).toThrow(/stepBudget/);
+        for (const refine of [0, NaN, Infinity]) expect(() => defineSDF({ ...spec, refine })).toThrow(/refine/);
+        expect(PRIMITIVES.badMarch).toBeUndefined();
     });
 
     it('rejects a registry-colliding name', () => {

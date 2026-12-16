@@ -44,7 +44,10 @@ import { formatFloat } from '../../../glsl-format.js';
 export function contributeTransport(program: ProgramDescription): FeatureContribution {
     const f = flags(program);
 
-    const blocks: ShaderBlock[] = [lightQueryFns(f), pathState(f)];
+    const requires = [...walkRequires(f, program), ...kernelRequires(f), ...lightRequires(f), ...equiangularRequires(f)];
+    // Emit and advertise the constructor from the same explicit list of consumers.
+    const mediumQuery = requires.includes('light_query_medium');
+    const blocks: ShaderBlock[] = [lightQueryFns(f, mediumQuery), pathState(f)];
     // MIS math (β=2 power heuristic) — transport family property: its only callers are
     // the combiner-emitted weights, so it precedes them (definition-before-use keeps it
     // out of the interface header: an internal helper, not a cross-feature seam).
@@ -82,9 +85,9 @@ export function contributeTransport(program: ProgramDescription): FeatureContrib
         provides: [
             { name: 'transport_trace', signature: `Radiance transport_trace(${traceParams(program)})` },
             { name: 'light_query_surface', signature: 'LightQuery light_query_surface(int mat, Hit hit)' },
-            { name: 'light_query_medium', signature: 'LightQuery light_query_medium(Point p)' },
+            ...(mediumQuery ? [{ name: 'light_query_medium', signature: 'LightQuery light_query_medium(Point p)' }] : []),
         ],
-        requires: [...walkRequires(f, program), ...kernelRequires(f), ...lightRequires(f), ...equiangularRequires(f)],
+        requires,
     };
 }
 
@@ -101,6 +104,8 @@ function walkRequires(f: Flags, p: ProgramDescription): string[] {
     if (f.media) req.push('material_has_medium', 'medium_sample');
     if (f.cameraMediumProbe) req.push('scene_region_at');
     if (f.scattering) req.push('scene_medium_properties');
+    // The GRIN exit records a delta event even in a medium without scattering.
+    if (f.deflecting) req.push('light_query_medium');
     // The interior rule's survival source (docs/fable-subsurface.md §6) — required exactly
     // where the rule is emitted, so seam-unused stays honest.
     if (f.rr && f.weightedAbsorption) req.push('medium_survival');
@@ -124,7 +129,7 @@ function walkRequires(f: Flags, p: ProgramDescription): string[] {
 // entirely when the scene has no such material.
 // ============================================================================
 
-function lightQueryFns(f: Flags): ShaderBlock {
+function lightQueryFns(f: Flags, mediumQuery: boolean): ShaderBlock {
     const sided = f.twoSided
         ? 'material_two_sided(mat)'
         : 'false';
@@ -135,9 +140,11 @@ function lightQueryFns(f: Flags): ShaderBlock {
             'LightQuery light_query_surface(int mat, Hit hit) {',
             `    return LightQuery(hit.p, hit.frame.n, ${sided});`,
             '}',
-            'LightQuery light_query_medium(Point p) {',
-            '    return LightQuery(p, vec3(0.0), false);   // no orientation at a medium event',
-            '}',
+            ...(mediumQuery ? [
+                'LightQuery light_query_medium(Point p) {',
+                '    return LightQuery(p, vec3(0.0), false);   // no orientation at a medium event',
+                '}',
+            ] : []),
         ].join('\n'),
     };
 }
@@ -415,7 +422,7 @@ function walk(p: ProgramDescription, f: Flags): ShaderBlock {
             '        // A crossing past measurement.maxNullCrossings leaves the measured set: the path ends.',
             '        if (is_null_interface(mat)) {',
             '            s.current_medium = hit.region_to;',
-            '            s.ray = ray_spawn(hit, s.ray.direction);',
+            '            s.ray = ray_spawn(hit, ray_tangent_at(s.ray, hit.p));',
             '            s.null_crossings++;',
             '            if (s.null_crossings > MAX_NULL_CROSSINGS) break;',
             '            bounce--;',
@@ -431,8 +438,8 @@ function walk(p: ProgramDescription, f: Flags): ShaderBlock {
         // averaged AOV is its surface value times the camera-ray transmittance; a path a medium
         // ended arrives with throughput 0. Before the budget break, so maxBounces 0 has AOVs too.
         lines.push(
-            '        MaterialProperties props = scene_material_properties(mat, hit.p, hit.uv, hit.element, hit.wl);',
-            '        Direction wo = -s.ray.direction;',
+            '        MaterialProperties props = scene_material_properties(mat, hit.localP, hit.p, hit.uv, hit.element, hit.wl);',
+            '        Direction wo = -ray_tangent_at(s.ray, hit.p);',
             '        if (bounce == 0) {',
             ...aovs.map((name) => `            aov_${name} = ${name}_aov(mat, hit, wo, props, s.throughput);`),
             '        }',
@@ -443,11 +450,11 @@ function walk(p: ProgramDescription, f: Flags): ShaderBlock {
         );
     } else {
         lines.push(
-            '        Direction wo = -s.ray.direction;',
+            '        Direction wo = -ray_tangent_at(s.ray, hit.p);',
             '        kernel_score_emitter_hit(s, hit, wo);   // settle last bounce\'s deferred estimate',
             ...(f.terminatesOnHit ? ['        if (material_terminates(mat)) break;   // pure emitter/absorber: no scatter, skip NEE & continuation'] : []),
             `        if (bounce == ${N}) break;   // budget reached: emission is the last term counted`,
-            '        MaterialProperties props = scene_material_properties(mat, hit.p, hit.uv, hit.element, hit.wl);',
+            '        MaterialProperties props = scene_material_properties(mat, hit.localP, hit.p, hit.uv, hit.element, hit.wl);',
         );
     }
     if (f.dispersion) lines.push('        if (surface_uses_dispersion(mat, hit.region_from, hit.region_to)) collapse_wavelengths(s);');

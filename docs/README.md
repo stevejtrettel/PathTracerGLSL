@@ -1,6 +1,26 @@
 # Path Tracer Documentation
 
+[Compiler review](compiler-review.md) covers mathematical correctness, material specialization, resource reachability and [component composition](compiler-review.md#component-composition). Try [writing a shader](../src/components/shading/README.md) or [adding a field](../src/components/geometry/README.md#defining-a-field-in-a-scene-module).
+
+[Two-week review plan](finish-plan.md) — compiler correctness, estimator checks, runtime polish and the WebGPU handoff.
+
 ## Reference
+
+[Geometry and light transport](claude-geometry-light-audit.md) reviews ray
+spreading, light sampling, MIS and visibility across E³, H³ and S³.
+
+[Surface coordinates](claude-surface-coordinates.md) explains local `p`, shared
+`worldP`, and the UVs on each shape. [Image and normal maps](claude-image-textures.md)
+is a design proposal.
+
+[Materials and textures across E³, H³ and S³](claude-material-texture-audit.md)
+covers shared models, coordinate conventions, lighting limits and measured UV issues.
+
+[Build a geometric scene](impl-plan-geometric-constructions.md#building-a-scene-today)
+with points, geodesic segments, oriented frames and groups in E³, H³ or S³.
+
+[Ambient geometry](../src/components/ambient/README.md) covers the E³, H³ and S³
+implementation, compiler decisions, equations, limits and numerical checks.
 
 | Document | Description |
 |----------|-------------|

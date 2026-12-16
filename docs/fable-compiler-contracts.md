@@ -286,7 +286,7 @@ No Disney code in the shader if no material uses Disney. A material model plugin
 
 ### 3.4 `MaterialProperties` is generated per scene — PINNED
 
-The archive tried three times to stabilize a universal `MaterialProperties` struct (fields drifted: `light_id`, `sigma_*`, `flags` in and out). We end the churn structurally: **the struct is emitted by the Generator as the union of fields declared by the material models actually present**. A Lambert-only scene gets `{albedo, emission}`; adding one dielectric object adds `{ior, transmittance}` for that scene only. (Note: unlike the archive design, `light_id` is *not* a material field — light identity is geometric and lives on regions via `light_of(region_id)`, §6.2. Two objects sharing one emissive material are two distinct lights.) The property-resolution machinery (constants baked, `Value<T>` → uniforms, procedural GLSL expressions inlined into `scene_material_properties(int mat, vec3 p, vec2 uv, int element, Wavelengths wl)`) is unchanged from the current design.
+The archive tried three times to stabilize a universal `MaterialProperties` struct (fields drifted: `light_id`, `sigma_*`, `flags` in and out). We end the churn structurally: **the struct is emitted by the Generator as the union of fields declared by the material models actually present**. A Lambert-only scene gets `{albedo, emission}`; adding one dielectric object adds `{ior, transmittance}` for that scene only. (Note: unlike the archive design, `light_id` is *not* a material field — light identity is geometric and lives on regions via `light_of(region_id)`, §6.2. Two objects sharing one emissive material are two distinct lights.) Constants bake, driven properties use uniforms and procedural expressions inline into `scene_material_properties(int id, vec3 localP, Point position, vec2 uv, int element, Wavelengths wl)`. The [surface coordinate contract](claude-surface-coordinates.md) defines `p` in the rigid object frame, `worldP` at the scene origin and `uv` on the surface. Emission uses the same coordinates.
 
 ### 3.5 Medium interface
 
@@ -333,6 +333,7 @@ struct Hit {
                         // in curved space, built from parallel-transported tangents (§5)
     int   region_from;  // region on the incoming side (-1 = ambient)
     int   region_to;    // region on the far side
+    vec3  localP;       // intrinsic log in rigid object axes, if requested
     vec2  uv;
 };
 ```
@@ -491,10 +492,10 @@ when the scene needs it is precisely this compiler's philosophy.
 const uint LIGHT_DELTA = 1u;   // point/directional: not hittable by BSDF rays, excluded from BSDF-side MIS
 
 struct LightSample {
-    Direction wi;         // toward the light, world space (unit)
+    Direction wi;         // unit tangent toward the light at the query point
     float     distance;   // to the sampled point (MAX_DIST, the far clip, for environment and directional)
     Spectrum  radiance;   // incident radiance from the sample, *without* visibility
-    float     pdf;        // total pdf: selection × per-light, in SOLID ANGLE measure
+    float     pdf;        // selection × per-light (discrete for delta, solid angle otherwise)
     uint      flags;
     int       light_id;
 };
@@ -509,7 +510,18 @@ float lighting_pdf(Point p, Direction wi, int light_id, Hit light_hit);
 // = selection_pdf(light_id) × per-light solid-angle pdf from the hit geometry
 ```
 
-**Measure conventions (adopted from the archive's verified MULTI_LIGHT_SAMPLING work):** area lights convert to solid-angle pdf (`pdf_A · d²/cosθ_light`), radiance carries no distance falloff; delta lights set `LIGHT_DELTA`, fold falloff (`intensity/d²`) into `radiance`, and carry only the selection probability in `pdf`. Light selection uses a compile-time power-weighted CDF. The `lighting_get_light(id)` accessor abstraction (samplers agnostic to const-vs-uniform storage) is carried forward for `Value<T>`-driven light parameters.
+**Measure conventions.** Hittable lights return a solid-angle density.
+For an area draw on a given path the conversion is `pdf_A · J / |cosθ_light|`
+with J the transverse area per steradian. Radiance carries no spreading
+factor in that case. Delta lights set `LIGHT_DELTA` and return a discrete
+probability. Point and spot sources fold `intensity/J` and any angular
+falloff into `radiance`. The conditional mass is 1 for a unique path and
+½ for either of the two first arrivals in S³. The dispatcher multiplies
+the conditional mass or density by the light selection probability.
+Zero spreading invalidates a point or spot draw.
+
+The default light selector uses a power-weighted CDF. Light accessors
+hide constant versus uniform storage from the samplers.
 
 ### 6.2 The unified light registry — adopted from archive
 

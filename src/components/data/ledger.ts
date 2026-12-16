@@ -63,10 +63,8 @@ export interface DataTenants {
     /** Samplable mesh emitters, keyed by MESH ordinal (fable-mesh-lights) — the
      *  dataTenantsOf adapter is the ONE predicate that builds this list. */
     meshLights: ReadonlyArray<{ meshOrdinal: number; vertexCount: number; triCount: number }>;
-    /** The scene TABLE (fable-object-tables — Stage B): leaf-list + analytic-record
-     *  regions in `records`, the scene TLAS in `nodes`. Allocated whenever eligible
-     *  objects exist (strategy-independent — 'unrolled' programs simply never read
-     *  them, the always-upload precedent). null = no eligible objects. */
+    /** Table dispatch uses leaf and analytic records plus a scene TLAS.
+     *  No table is needed if all programs use unrolled dispatch. */
     sceneTable: { leafCount: number; analyticTexels: number } | null;
     /** The LIGHT tree (fable-light-bvh §5): the table rows + bit trails in `records`,
      *  the tree nodes in `nodes`. Allocated whenever the light roster is non-empty and
@@ -127,10 +125,8 @@ export function planDataLayout(t: DataTenants): DataLayout {
         tr += m.triCount;
         n += nodeTexelBound(m.triCount);
     }
-    // ORDER: every always-built region comes before every optional one (CWBVH, object table,
-    // light tree, region→material ids — each present only when some program reads it). So a
-    // program that reads no optional structure gets the same offsets whatever the scene's
-    // other renderers need; adding an optional structure never moves an always-built region.
+    // Reserve geometry and placements first. Adding mesh-light tables, a wide BVH,
+    // object tables or a light tree leaves these base addresses unchanged.
     let nq = 0;
     const batches: BatchSlot[] = [];
     for (const b of t.batches) {

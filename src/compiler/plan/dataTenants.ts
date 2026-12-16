@@ -1,21 +1,17 @@
-// compiler/plan/dataTenants.ts — THE scene→ledger adapter (fable-data-rail §4/§7).
-//
-// One function turns a SceneDescription into the ledger's tenant counts — called by the
-// Planner (to bake region bases) AND the App (to pack payloads), so the two sides feed
-// planDataLayout identical inputs by construction. Lives compiler-side because it needs
-// compiler predicates (the samplable-emitter test); the ledger itself stays pure in
-// components/data. Geometry-slot convention (encoded HERE, nowhere else): standalone
-// meshes in sceneMeshes order, THEN mesh prototypes in batch-ordinal order.
+// The planner assigns regions once for all strategies. The app packs their
+// payloads at those same addresses. Geometry slots begin with standalone
+// meshes in scene order, followed by mesh prototypes in batch order.
 
 import type { SceneDescription, ObjectDescription, MeshObject, PrimitiveObject, InstancedObject, ValueParam, BlackbodyValue, DataReads, LightEmission, RenderStrategy } from '../types.js';
-import type { ProgramDescription } from './types.js';
+import type { ProgramDescription, ScenePlan } from './types.js';
+import { readsIdentifier } from '../lower/parser.js';
 import { resolveColorProperty } from './values.js';
 import { isMeshObject, isPrimitiveObject, hasConstantNonzeroEmission, isGlslExpression } from '../types.js';
-import { isDrivenTransform, isIdentityRotation, similarityFromTransform } from '../../components/geometry/similarity.js';
-import { PRIMITIVES, paramsRecordFloats, primitiveIsBounded, resolveBackend, classifyPlacement } from '../../components/geometry/index.js';
-import { LIGHT_KINDS, DEFAULT_LIGHT_SELECTION } from '../../components/lights/index.js';
+import { isDrivenTransform, isIdentityRotation, isIdentityTranslation, similarityFromTransform } from '../../components/geometry/similarity.js';
+import { PRIMITIVES, orderedPrimitiveTypes, paramsRecordFloats, primitiveIsBounded, resolveBackend, classifyPlacement } from '../../components/geometry/index.js';
+import { lightSamplerSource, LIGHT_KINDS, DEFAULT_LIGHT_SELECTION } from '../../components/lights/index.js';
 import { lightTableLayout } from '../../components/lights/table.js';
-import { MATERIAL_MODELS, EMISSION_KEY } from '../../components/materials/index.js';
+import { MATERIAL_MODELS, albedoRows, EMISSION_KEY } from '../../components/materials/index.js';
 import { sceneMeshes } from '../../components/intersection/mesh/mesh.js';
 import { sceneInstanceBatches, instanceAttributeRows, placementCount } from '../../components/intersection/instancing/instancing.js';
 import { cwbvhNodeTexelBound } from '../../components/accel/cwbvh/cwbvh.js';
@@ -24,10 +20,11 @@ import type { DataTenants } from '../../components/data/ledger.js';
 
 /** Which optional data structures a program reads — read off its decisions, which are the
  *  only thing that determines it. Each flag names the one decision that consumes it. */
-export function dataReadsOf(program: ProgramDescription): DataReads {
+export function dataReadsOf(program: ProgramDescription, scene: ScenePlan): DataReads {
     return {
         cwbvh: program.intersection.classes.instanced && program.intersection.instanceAccel === 'cwbvh',
         lightTree: program.estimator.lighting?.selection === 'bvh',
+        meshLights: program.estimator.lighting !== null && scene.lights.some(l => l.mesh !== undefined),
         sceneTable: program.intersection.objectDispatch === 'table',
     };
 }
@@ -37,33 +34,40 @@ export function unionDataReads(reads: readonly DataReads[]): DataReads {
     return {
         cwbvh: reads.some((r) => r.cwbvh),
         lightTree: reads.some((r) => r.lightTree),
+        meshLights: reads.some(r => r.meshLights),
         sceneTable: reads.some((r) => r.sceneTable),
     };
 }
 
-/** Does material `name` read Hit.uv? — i.e. is it a PROCEDURAL material: the checker model
- *  (readsUv capability) OR any material carrying a GLSL formula (fable-imagery P2 expression
- *  materials). COARSE by choice (owner Jul 21): a formula reading only `p` counts too, matching
- *  the materialsReadUv gate — correctness-safe, slightly over-eager. THE ONE "reads uv" notion,
- *  shared by the chart-EMISSION gate (materialsReadUv) and the rotation-tracking gate
- *  (keepsLocalFrame), so a uv-formula on a ROTATED shape can never silently fall back to an
- *  axis-aligned chart. Precise per-formula uv-detection is the noted follow-up. */
-export function materialReadsUv(name: string, scene: SceneDescription): boolean {
-    const mat = scene.materials[name];
-    if (mat === undefined) return false;
-    return (MATERIAL_MODELS[mat.model ?? '']?.capabilities.readsUv ?? false)
-        || Object.values(mat).some(isGlslExpression);
+export interface FrameDemand { uv?: boolean; local?: boolean }
+
+function readsInput(value: unknown, input: string): boolean {
+    return isGlslExpression(value) && typeof value.source === 'string' && readsIdentifier(value.source, input);
 }
 
-/** A PATTERNED + rotated analytic shape keeps its own LOCAL frame (fable-imagery P1b): its
- *  material reads Hit.uv and it carries a rotation, so it is NOT folded (the chart needs the
- *  frame the fold would dissolve). Like a driven object it therefore cannot be TABLED (records
- *  assume folded params) and stays in the unrolled wrapper arm. THE ONE predicate both the
- *  table adapter (exclude) and the Planner (retain the similarity) read — so the two decisions
- *  cannot drift. */
-export function keepsLocalFrame(obj: PrimitiveObject, scene: SceneDescription): boolean {
-    if (PRIMITIVES[obj.type]?.uvChart !== true) return false;
-    return materialReadsUv(obj.material, scene) && !isIdentityRotation(similarityFromTransform(obj.transform).rotation);
+export function materialReadsLocal(name: string, scene: SceneDescription): boolean {
+    const mat = scene.materials[name];
+    return !!mat && Object.values(mat).some(v => readsInput(v, 'p'));
+}
+
+export function materialReadsUv(name: string, scene: SceneDescription, albedoOnly = false): boolean {
+    const mat = scene.materials[name];
+    const model = mat?.model && MATERIAL_MODELS[mat.model];
+    if (!model) return false;
+    if (model.capabilities.readsUv) return true;
+    const rows = albedoOnly ? albedoRows(mat) : model.properties;
+    return rows.some(row => readsInput(mat[row.source], 'uv'));
+}
+
+/** Folding a plane loses translations along the plane. A centered chart can
+ * recover its origin from the folded point row, but still needs its axes. */
+export function keepsLocalFrame(obj: PrimitiveObject, scene: SceneDescription, shader: FrameDemand = {}): boolean {
+    const d = PRIMITIVES[obj.type];
+    const local = shader.local || materialReadsLocal(obj.material, scene);
+    if (!local && (!d?.uvChart || (!shader.uv && !materialReadsUv(obj.material, scene)))) return false;
+    const g = similarityFromTransform(obj.transform);
+    return !isIdentityRotation(g.rotation)
+        || (!isIdentityTranslation(g.translation) && (local || !d.params.some(p => p.kind === 'point')));
 }
 
 /** One scene-TLAS leaf (canonical pre-TLAS order; the App reorders by the tree). */
@@ -85,7 +89,7 @@ export interface SceneTable {
      *  scene.objects ( ≡ the region id the Planner assigns). */
     analytic: Array<{ sceneIndex: number; type: string; solid: boolean }>;
     solidCount: number;
-    /** Primitive kind → the record header's kind code (registry order over present kinds). */
+    /** Primitive kind → the record header's kind code over present kinds. */
     kindCodes: Map<string, number>;
     /** Boxed-SDF table objects (fable-sdf-accel T2), record slots AFTER the analytic
      *  block in the same region (slot = analytic.length + i). Rotation is ALLOWED here
@@ -126,7 +130,7 @@ export function batchPlacementRecordOf(b: InstancedObject, scene: SceneDescripti
     // frame — the bound test and the march both live there — so it takes the frame tier.
     if (resolveBackend(b.prototype.type, b.prototype.backend) === 'sdf') return 'frame';
     if (paramsRecordFloats(b.prototype.type) === null) return 'frame';
-    return materialReadsUv(b.prototype.material, scene) ? 'frame' : 'params';
+    return materialReadsUv(b.prototype.material, scene) || materialReadsLocal(b.prototype.material, scene) ? 'frame' : 'params';
 }
 
 /** The ONE samplable-mesh-emitter predicate (fable-mesh-lights): shared by the ledger's
@@ -146,16 +150,18 @@ export function regionLightKind(type: string): string | undefined {
 
 /** The census's SHAPE leg: object `o` can be sampled as a light, whatever its material. An
  *  analytic primitive qualifies when the light registry builds a light from its shape
- *  (regionLightKind), its placement is constant, and it keeps no local frame; a mesh
+ *  (regionLightKind), its placement is constant, and the sampler can resolve world geometry. A mesh
  *  qualifies when its placement is constant. The census adds the material leg; the
  *  Validator asks about the shape alone to explain why it rejects a sampleAsLight request or
  *  a phantom light. */
 export function isSamplableEmitterShape(o: ObjectDescription, scene: SceneDescription): boolean {
-    if (isMeshObject(o)) return !isDrivenTransform(o.transform);
+    const ambient = scene.ambientSpace.type;
+    if (isMeshObject(o)) return ambient === 'euclidean' && !isDrivenTransform(o.transform);
     if (!isPrimitiveObject(o)) return false;
-    return regionLightKind(o.type) !== undefined
+    const kind = regionLightKind(o.type);
+    return kind !== undefined && lightSamplerSource(kind, ambient) !== undefined
         && resolveBackend(o.type, o.backend) === 'analytic'
-        && !isDrivenTransform(o.transform) && !keepsLocalFrame(o, scene);
+        && !isDrivenTransform(o.transform);
 }
 
 /** A scene object that enters the light registry as a samplable emitter. */
@@ -306,7 +312,7 @@ export function regionCountOf(scene: SceneDescription): number {
 /** The scene's data tenants, laid out for exactly the optional structures in `reads` (the
  *  union of what the scene's programs read — `unionDataReads`). The Planner and the App must
  *  pass the SAME reads, so the offsets the Planner bakes are where the App packs. */
-export function dataTenantsOf(scene: SceneDescription, reads: DataReads): SceneDataTenants {
+export function dataTenantsOf(scene: SceneDescription, reads: DataReads, tableFrames: FrameDemand = {}): SceneDataTenants {
     const meshes = sceneMeshes(scene.objects);
     const batches = sceneInstanceBatches(scene.objects);
 
@@ -337,10 +343,11 @@ export function dataTenantsOf(scene: SceneDescription, reads: DataReads): SceneD
         };
     });
 
-    const meshLights = meshes
+    const meshLights = reads.meshLights ? meshes
         .map((m, i) => ({ m, i }))
         .filter(({ m }) => meshIsSamplableEmitter(scene, m))
-        .map(({ m, i }) => ({ meshOrdinal: i, vertexCount: m.positions.length / 3, triCount: m.indices.length / 3 }));
+        .map(({ m, i }) => ({ meshOrdinal: i, vertexCount: m.positions.length / 3, triCount: m.indices.length / 3 }))
+        : [];
 
     // ── The scene TABLE (fable-object-tables): eligible = bounded, CONSTANT-placement
     // analytic objects + constant meshes + every batch. Driven/unbounded objects stay in
@@ -350,7 +357,7 @@ export function dataTenantsOf(scene: SceneDescription, reads: DataReads): SceneD
     const analyticEligible: Array<{ sceneIndex: number; type: string; solid: boolean }> = [];
     scene.objects.forEach((o, i) => {
         if (!isPrimitiveObject(o)) return;
-        if (isDrivenTransform(o.transform) || keepsLocalFrame(o, scene)) return;   // not folded → residual, never tabled
+        if (isDrivenTransform(o.transform) || keepsLocalFrame(o, scene, tableFrames)) return;   // not folded → residual, never tabled
         if (resolveBackend(o.type, o.backend) !== 'analytic') return;
         const d = PRIMITIVES[o.type];
         if (!primitiveIsBounded(o.type)) return;   // unbounded (plane) → residual (derived bounds count — primitiveIsBounded)
@@ -365,8 +372,8 @@ export function dataTenantsOf(scene: SceneDescription, reads: DataReads): SceneD
     });
     const analytic = [...analyticEligible.filter((a) => a.solid), ...analyticEligible.filter((a) => !a.solid)];
     const kindCodes = new Map<string, number>();
-    for (const t of Object.keys(PRIMITIVES)) {
-        if (analytic.some((a) => a.type === t)) kindCodes.set(t, kindCodes.size);
+    for (const type of orderedPrimitiveTypes(analytic.map(a => a.type))) {
+        kindCodes.set(type, kindCodes.size);
     }
     // ── Boxed-SDF leaves (fable-sdf-accel / impl-plan-sdf-accel T2): eligible =
     // bounded, CONSTANT-placement, frame-free SDF-backend objects — ROTATION allowed
@@ -376,7 +383,7 @@ export function dataTenantsOf(scene: SceneDescription, reads: DataReads): SceneD
     const sdfEligible: Array<{ sceneIndex: number; type: string; solid: boolean }> = [];
     scene.objects.forEach((o, i) => {
         if (!isPrimitiveObject(o)) return;
-        if (isDrivenTransform(o.transform) || keepsLocalFrame(o, scene)) return;
+        if (isDrivenTransform(o.transform) || keepsLocalFrame(o, scene, tableFrames)) return;
         if (resolveBackend(o.type, o.backend) !== 'sdf') return;
         const d = PRIMITIVES[o.type];
         if (!primitiveIsBounded(o.type)) return;   // unbounded (plane) → residual (derived bounds count — primitiveIsBounded)
@@ -395,8 +402,8 @@ export function dataTenantsOf(scene: SceneDescription, reads: DataReads): SceneD
     });
     const sdf = [...sdfEligible.filter((s) => s.solid), ...sdfEligible.filter((s) => !s.solid)];
     const sdfKindCodes = new Map<string, number>();
-    for (const t of Object.keys(PRIMITIVES)) {
-        if (sdf.some((s) => s.type === t)) sdfKindCodes.set(t, kindCodes.size + sdfKindCodes.size);
+    for (const type of orderedPrimitiveTypes(sdf.map(s => s.type))) {
+        sdfKindCodes.set(type, kindCodes.size + sdfKindCodes.size);
     }
     const leaves: SceneTableLeaf[] = [
         ...analytic.map((_, slot) => ({ kind: LEAF_ANALYTIC, ref: slot })),

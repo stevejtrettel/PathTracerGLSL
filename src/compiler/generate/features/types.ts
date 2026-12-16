@@ -24,6 +24,12 @@ export interface PlannedTexture {
     precision?: 'highp';
 }
 
+/** The precision is part of the type we link and emit. Integer samplers always use highp. */
+export function samplerDeclaration(t: PlannedTexture): string {
+    const precision = t.samplerType === 'usampler2D' || t.precision === 'highp' ? 'highp ' : '';
+    return precision + (t.samplerType ?? 'sampler2D');
+}
+
 /**
  * A cross-feature GLSL seam this feature's blocks DEFINE (impl-plan-decision-hoist T4).
  * Declared seams are forward-declared in the generated interface header — declaration
@@ -51,8 +57,10 @@ export interface FeatureContribution {
     uniforms: PlannedUniform[];
     /** UI/behavior metadata for parameter-driven uniforms, keyed by param path. */
     parameters: Record<string, ParameterMetadata>;
-    /** External textures (unused until the environment feature lands). */
+    /** External textures, declared and bound from this list. */
     textures: PlannedTexture[];
+    /** Samplers declared in the feature's blocks and wired by the framebuffer plan. */
+    framebufferInputs?: string[];
     /** Cross-feature seams this feature's blocks define (T4). */
     provides: ProvidedSeam[];
     /** Names of seams this feature's blocks call but do not define — merge validates

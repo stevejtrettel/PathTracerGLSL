@@ -7,6 +7,8 @@ import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
 import { Compiler } from '../../src/compiler/Compiler.js';
 import { packSceneData } from '../../src/app/sceneData.js';
+import { externalTextureIds } from '../../src/compiler/resources.js';
+import { DATA_CHANNELS, channelExtern, NODESQ_EXTERN } from '../../src/components/data/channels.js';
 import { witnessSuite } from '../witnesses/index.js';
 import { demoSuite } from '../../demos/index.js';
 import { isAsyncSceneEntry, type SceneSuiteEntry } from '../witnesses/types.js';
@@ -29,8 +31,14 @@ describe('scene-data textures (byte fingerprints)', () => {
     const compiler = new Compiler();
     for (const [key, entry] of Object.entries(suite)) {
         it(key, async () => {
-            const { sceneData } = compiler.compileScene(entry.scene, entry.strategies);
-            expect(fingerprintOf(await packSceneData(sceneData))).toMatchSnapshot();
+            const { sceneData, renderers } = compiler.compileScene(entry.scene, entry.strategies);
+            const packed = await packSceneData(sceneData);
+            const inputs = externalTextureIds(renderers);
+            for (const c of DATA_CHANNELS) {
+                expect(!!packed?.channels[c], c).toBe(inputs.has(channelExtern(c)));
+            }
+            expect(!!packed?.nodesq).toBe(inputs.has(NODESQ_EXTERN));
+            expect(fingerprintOf(packed)).toMatchSnapshot();
         }, 60_000);
     }
 });

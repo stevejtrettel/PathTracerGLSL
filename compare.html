@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cornell box · Geometry comparison</title>
+  <style>
+    :root { color-scheme: dark; font: 14px/1.5 system-ui, sans-serif; color: #eff1f3; background: #101316; }
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; padding: clamp(14px, 3vw, 44px); max-width: 1700px; }
+    a { color: #b0c8dc; text-decoration: none; }
+    a:hover { text-decoration: underline; color: white; }
+    header, .bar, .controls, figcaption, label { display: flex; align-items: center; gap: 12px; }
+    header, .bar, figcaption { justify-content: space-between; }
+    header { flex-wrap: wrap; border-bottom: 1px solid #30363b; padding-bottom: 14px; }
+    #status, output, small { color: #afbdc9; font: 13px ui-monospace, monospace; }
+    h1 { font-size: clamp(24px, 3vw, 36px); letter-spacing: -.035em; margin: 0; font-weight: 560; }
+    .bar { margin: 20px 0; flex-wrap: wrap; }
+    button, select { color: #c1cbd4; background: #1b2025; font: inherit; cursor: pointer; padding: 7px 13px; border: 1px solid #343b42; border-radius: 6px; }
+    button:hover { color: white; border-color: #8094a6; }
+    button[aria-pressed=true] { color: #0b1a23; background: #b3d7f4; border-color: #b3d7f4; }
+    button:disabled { opacity: .5; cursor: default; }
+    #gallery { margin: 0 0 18px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border: 0; padding: 0; }
+    #gallery select { max-width: 210px; }
+    #gallery label { flex: none; }
+    #gallery [role=alert] { color: #ffb9a3; }
+    [hidden] { display: none !important; }
+    #methods { display: flex; gap: 5px; }
+    #views { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: clamp(6px, 1.4vw, 24px); }
+    figure { margin: 0; }
+    canvas { width: 100%; aspect-ratio: 1; display: block; background: #1b2025; border-radius: 5px; }
+    figcaption { margin-bottom: 9px; gap: 3px; flex-wrap: wrap; }
+    figcaption a { color: #e3eaf0; font-size: clamp(13px, 1.5vw, 18px); font-weight: 550; }
+    .controls { flex-wrap: wrap; margin: 22px 0 0; padding: 16px 0; border-block: 1px solid #30363b; }
+    label { flex: 1 1 220px; margin-right: 12px; color: #d3dce4; }
+    input { flex: 1; width: 80px; accent-color: #acd4f3; }
+    output { min-width: 4ch; }
+    #credit { font-size: 12px; }
+    p { color: #aab6c1; max-width: 78ch; }
+    @media (max-width: 600px) {
+      button { padding: 6px 9px; }
+      figcaption { flex-direction: column; align-items: start; }
+      #status, small { font-size: 11px; }
+      .controls { margin-top: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <header><a href="./#compare-geometries">← Scene suite</a><nav><a href="compare.html">Cornell box</a> · <a href="?scene=disk">Disk light</a> · <a href="?scene=tinted">Amber glass</a> · <a href="?scene=fog">Fog</a> · <a href="?scene=beam">Soft beam</a> · <a href="?scene=point">Point light</a> · <a href="?scene=spot">Spotlight</a> · <a href="?scene=tiles">Tiled box</a> · <a href="?scene=materials">Materials</a> · <a href="?scene=triangle">Geodesic triangle</a> · <a href="?scene=shapes">Shapes and mesh</a> · <a href="?scene=solids">Solids and disk</a> · <a href="?scene=meshes">Mesh gallery</a></nav><span id="status">Compiling shaders…</span></header>
+  <main>
+    <div class="bar">
+      <h1>Cornell box</h1>
+      <div id="methods" role="group" aria-label="Renderer">
+        <button data-id="mis" aria-pressed="true">MIS</button>
+        <button data-id="nee" aria-pressed="false">NEE</button>
+        <button data-id="bsdf" aria-pressed="false">BSDF</button>
+        <button data-id="normal" aria-pressed="false">Normals</button>
+      </div>
+    </div>
+    <fieldset hidden id="gallery" aria-label="Mesh gallery" disabled>
+      <label>Model <select id="model"></select></label>
+      <button id="openObj">Open OBJ…</button>
+      <input hidden type="file" id="obj" accept=".obj">
+      <label>Intrinsic radius <select id="radius">
+        <option>0.24</option><option selected>0.42</option><option>0.60</option>
+      </select></label>
+      <label>Position <select id="position">
+        <option value="origin">Origin</option><option value="left">Left 0.2</option>
+        <option value="right">Right 0.2</option><option value="back">Back 0.45</option>
+      </select></label>
+      <label>Rotate Y <select id="turn">
+        <option value="0">0°</option><option value="45">45°</option>
+        <option value="90">90°</option><option value="180">180°</option>
+      </select></label>
+      <small id="triangles"></small>
+      <span role="alert"></span>
+    </fieldset>
+    <div id="views"></div>
+    <div class="controls">
+      <label hidden id="orbit">Orbit <input id="yaw" type="range" min="-180" max="180" value="0"><output for="yaw"></output></label>
+      <label>Eye distance <input id="distance" type="range" min="0.55" max="1.5" step="0.01"><output for="distance"></output></label>
+      <label>Field of view <input id="fov" type="range" min="45" max="110"><output for="fov"></output></label>
+      <button id="reset">Reset view</button>
+      <button id="pause">Pause</button>
+    </div>
+    <p id="description">Watch the back wall as you move the camera. Each room has the same wall offsets, sphere coordinates and lamp. Curvature changes the apparent sizes and the gap beneath each sphere.</p>
+    <p hidden id="credit">Stanford Bunny courtesy of the <a href="https://graphics.stanford.edu/data/3Dscanrep/">Stanford Computer Graphics Laboratory</a>. Commercial use requires permission.</p>
+  </main>
+  <script type="module" src="pages/compare.ts"></script>
+</body>
+</html>

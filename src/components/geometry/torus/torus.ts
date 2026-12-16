@@ -5,6 +5,9 @@
 import type { PrimitiveDescriptor } from '../../descriptors.js';
 import torusGLSL from './torus.glsl?raw';
 
+import hyperbolic from './hyperbolic.glsl?raw';
+import spherical from './spherical.glsl?raw';
+
 export const torusDescriptor: PrimitiveDescriptor = {
     type: 'torus',
     // CANONICAL (fable-sdf-contract §2): origin-centred, ring about Y — position and
@@ -15,6 +18,8 @@ export const torusDescriptor: PrimitiveDescriptor = {
         { name: 'tubeRadius', kind: 'length', shape: 'number', required: true, constraint: { kind: 'positive' } },
     ],
     glsl: torusGLSL,
+    intrinsic: { hyperbolic, spherical },
+    intrinsicSdfOnly: true,
     provides: { sdf: true, analytic: false },
     // The bound: a cylinder of radius R+r and half-height r, which is the TIGHT one —
     // the torus touches it on the rim and on both flat faces (the "bound is reached"

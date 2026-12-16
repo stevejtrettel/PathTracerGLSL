@@ -122,7 +122,7 @@ describe('Phase 6 North Star seam collapse & hot-path tightening', () => {
         const igmEntry = witnessSuite['instance-glass-mesh'];
         const igmFrag = fragOf(igmEntry.scene, igmEntry.strategies[0]);
         const stFn = igmFrag.slice(igmFrag.indexOf('Spectrum shadow_transmittance('), igmFrag.indexOf('struct QuadLight'));
-        expect(stFn).toContain('scene_intersect_any(shadow_ray, dist)');
+        expect(stFn).toContain('scene_intersect_any(segment.ray, dist)');
         expect(stFn).not.toContain('for (int crossed');
 
         // 4. Opaque light-BVH: constant-false LightQuery.two_sided propagated and dropped.
