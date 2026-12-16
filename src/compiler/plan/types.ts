@@ -375,6 +375,8 @@ export interface PlannedPrimitiveObject {
      *  'march' → `<type>_sdf_intersect` inside the shape's declared bound. Resolved by
      *  the Planner from the primitive's `provides` + any authored `backend:` pin. */
     intersect: 'closed-form' | 'march';
+    /** The local search volume, resolved in the scene metric before codegen. */
+    marchBound?: 'self' | 'unbounded' | { type: string; parameters: Record<string, number | number[]> };
     /** Present when the object keeps a LOCAL frame (parameters are then canonical/unfolded
      *  and the generated arm conjugates the ray into the rigid frame): a DrivenPlacement for
      *  {param} transforms (§6), OR a constant Similarity retained for a PATTERNED + rotated

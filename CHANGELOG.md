@@ -4,6 +4,74 @@ What was built, fixed, and measured, newest first. This is the project's history
 code works now, read [CLAUDE.md](CLAUDE.md), the docs it points to, and the code itself. When
 you finish a batch of work, add a dated entry here — not to CLAUDE.md.
 
+## 2026-12-16 — Vertex bounds for curved solids
+
+Boxes, rounded boxes, prisms and pyramids now derive their enclosing balls
+from [projective vertices](src/components/accel/README.md#intrinsic-per-object-bounds)
+at scene construction. The planner folds the scale before evaluating the
+radius. Moving or rotating a fixed-size solid preserves the bound. A live
+size or an H³ corner at or beyond infinity keeps the full search range.
+The four shapes need no new uniforms.
+
+Two H³ precision fixes came from comparing against full-range marching.
+A [cube with open corners](tests/witnesses/scenes/hyperbolic.ts) exposed a
+WebGL implementation of asinh that lost the sign of large negative plane
+levels. Signed plane distances now use odd symmetry. Rounded boxes measure
+distance in the frame of the closest point to avoid cancellation far away.
+
+Across 404 existing synchronous scenes, only shapes, solids and tiles in
+H³ and S³ and triangle in H³ changed compiled output. Seven async scenes
+were excluded. At 272 × 272, the four grids and two galleries in each
+space agreed with the previous hit masks and object IDs except for one
+spurious H³ rounded-box hit at distance 27.48. All boxes were within
+1.89 of the camera. A backstop at distance 2 and a repeat with bounds
+disabled confirmed the correction. Travel on shared hits changed by at
+most 0.000235.
+
+In a 36-box first-hit test on Apple M5 via ANGLE Metal, median warm frame
+times went from 1.20 to 0.30 ms in H³ and 1.92 to 0.25 ms in S³ (seven
+batches of 24 frames). Fragment source grew by 7,859 and 7,724 characters.
+Median CPU compilation across seven runs went from 11.2 to 11.8 ms and
+9.8 to 11.5 ms respectively. Timings on the smaller galleries varied
+considerably between runs.
+
+Type checking, the production build, 6,489 tests and 31 targeted WebGL
+checks passed. Separate WebGL probes covered 16 finite shadow queries
+and resizing a cube through the H³ ideal-corner threshold.
+
+## 2026-12-16 — Per-geometry bounds for marched shapes
+
+Each intrinsic field now declares its own [march bound](docs/fable-sdf-contract.md#bounds-by-metric--december-2026).
+Capsules, shells, tori and capped cylinders use [enclosing balls](src/components/accel/README.md#intrinsic-per-object-bounds)
+in H³ and S³. The planner resolves the bound in the field's frame for both
+nearest and shadow queries. The Euclidean torus keeps its cylinder.
+Boxes, rounded boxes, prisms and pyramids still use full-range curved
+marches. Scene tables remain Euclidean.
+
+The first version started the march at ball entry and changed grazing
+pixels. The final version uses entry to reject a segment and exit to
+limit travel, preserving the original start. In S³ a ray starting inside
+can return, so its enclosing interval covers a circuit. The new
+[WebGL witness](tests/witnesses/scenes/capsuleReturn.ts) verifies the
+return hit and two shadow endpoints on either side of it.
+
+Across 403 existing synchronous scenes, only the H³ and S³ triangle,
+shapes and solids scenes changed compiled output. Seven async scenes
+were excluded. In 272 × 272 comparisons against full-range marching,
+both galleries and four six-by-six grids per space matched hit masks and
+object IDs. The largest travel difference was 0.000223.
+
+On Apple M5 via ANGLE Metal, a separate 36-capsule first-hit test took
+1.65 → 0.32 ms per frame in H³ and 2.30 → 0.27 ms in S³. Fragment source
+grew by 7,293 and 7,220 characters. CPU scene compilation took 16.2 → 19.6
+and 15.9 → 19.0 ms respectively. These are medians across three paired
+trials at 272 × 272, using seven compiles and seven warm batches of 24
+frames per trial. First-frame timing varied considerably. Small gallery
+scenes saw much smaller changes.
+
+Type checking, the production build, 6,467 tests and 27 targeted WebGL
+checks passed.
+
 ## 2026-12-16 — Delta-only lighting and hyperbolic mesh rejection
 
 The [planner](src/compiler/plan/Planner.ts) compiles MIS to NEE when only

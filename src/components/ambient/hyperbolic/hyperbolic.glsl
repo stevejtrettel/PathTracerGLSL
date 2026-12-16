@@ -7,6 +7,13 @@ float h3_time(Point x) {
     return sqrt(1.0 + dot(x, x));
 }
 
+// A unit plane normal gives level = sinh(signed distance). Some WebGL
+// implementations evaluate asinh(x) via log(x + sqrt(1+x²)), which can
+// lose even the sign for large negative levels along an escaping ray.
+float h3_plane_distance(float level) {
+    return sign(level) * asinh(abs(level));
+}
+
 // Apply B(x) to a local hyperboloid point whose time coordinate is known.
 Point h3_boost(Point x, vec4 local) {
     return local.xyz + x * (local.w + dot(x, local.xyz) / (1.0 + h3_time(x)));

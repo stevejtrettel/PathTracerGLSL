@@ -77,6 +77,15 @@ describe('geometry primitive descriptors (struct + symbol contract)', () => {
             it(`declares marchBound iff provides.sdf`, () => {
                 expect(d.marchBound !== undefined, `${key}: provides.sdf ⇒ declare marchBound ('self' | 'unbounded' | { type, values })`)
                     .toBe(d.provides.sdf);
+                for (const [space, variant] of Object.entries(d.intrinsic ?? {})) {
+                    const b = variant.marchBound;
+                    expect(b !== undefined, `${key} in ${space}`).toBe(d.provides.sdf);
+                    if (!b || b === 'unbounded') continue;
+                    const target = b === 'self' ? key : b.type;
+                    const op = b === 'self' ? 'interval' : 'bound_interval';
+                    const source = PRIMITIVES[target]?.intrinsic?.[space]?.glsl;
+                    expect(source, `${key} in ${space} needs a ${target} ${op}`).toContain(`bool ${target}_${op}(`);
+                }
             });
 
             // The marching intersect and the gradient normal are GENERATED from the

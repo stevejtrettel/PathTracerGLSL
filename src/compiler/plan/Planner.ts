@@ -17,7 +17,10 @@ import { lightTableLayout } from '../../components/lights/table.js';
 import { meshWorldArea } from '../../components/lights/mesh/mesh.js';
 import { tonemapModel } from '../../components/tonemap/index.js';
 import { VOLUME_SCATTERING_MODELS } from '../../components/volume_scattering/index.js';
-import { PRIMITIVES, primitive, primitiveBounds, canonicalizePrimitiveParameters, classifyPlacement, foldPlacementIntoParameters, derivedFold, resolveBackend } from '../../components/geometry/index.js';
+import {
+    PRIMITIVES, primitive, primitiveBounds, marchBoundFor, resolvePrimitiveValues,
+    canonicalizePrimitiveParameters, classifyPlacement, foldPlacementIntoParameters, derivedFold, resolveBackend,
+} from '../../components/geometry/index.js';
 import {
     IDENTITY_QUAT,
     isDrivenTransform,
@@ -132,6 +135,21 @@ function embedPoints(scene: SceneDescription, values: Record<string, unknown>, r
     }
 }
 
+/** Bound and field share the same local frame. Map the resolved lengths before
+ * embedding points so even a bound's default centre uses the ambient point type. */
+function planMarchBound(scene: SceneDescription, type: string, values: ScenePrimitiveObject['parameters'], liveScale = false) {
+    const bound = marchBoundFor(type, scene.ambientSpace.type);
+    if (bound === 'self' || bound === 'unbounded') return bound;
+    const local = 'staticValues' in bound
+        ? (liveScale ? 'unbounded' : bound.staticValues(values))
+        : bound.values(values);
+    if (local === 'unbounded') return local;
+    const target = primitive(bound.type);
+    const parameters = resolvePrimitiveValues(target, local);
+    if (!liveScale) embedPoints(scene, parameters, target.params);
+    return { type: bound.type, parameters };
+}
+
 /** The same canonical placement decision serves material and direct shader readers.
  * A shader's extra frame is private to its unrolled program, never packed in shared data. */
 function planPrimitive(scene: SceneDescription, obj: PrimitiveObject, index: number, materialId: number,
@@ -148,6 +166,8 @@ function planPrimitive(scene: SceneDescription, obj: PrimitiveObject, index: num
         const parameters = scale === 1 ? local : derivedFold(d, local, {
             scale, rotation: IDENTITY_QUAT, translation: [0, 0, 0],
         });
+        const march = backend === 'sdf' || d.intrinsicSdfOnly;
+        const marchBound = march ? planMarchBound(scene, type, parameters, frame?.liveScale) : undefined;
         if (!frame?.liveScale) embedPoints(scene, parameters, d.params);
         let pose = frame;
         if (pose && !pose.live && type === 'sphere' && !shader.uv && !shader.local
@@ -155,13 +175,14 @@ function planPrimitive(scene: SceneDescription, obj: PrimitiveObject, index: num
             parameters.center = framePoint(pose, parameters.center as number[]);
             pose = undefined;
         }
-        return { ...base, intersect: backend === 'sdf' || d.intrinsicSdfOnly ? 'march' : 'closed-form',
-            parameters, ...(pose ? { intrinsicPose: pose } : {}) };
+        return { ...base, intersect: march ? 'march' : 'closed-form',
+            parameters, marchBound, ...(pose ? { intrinsicPose: pose } : {}) };
     }
     const driven = isDrivenTransform(transform);
     const retain = !driven && keepsLocalFrame(obj, scene, shader);
     if (backend === 'sdf') {
-        return { ...base, intersect: 'march', ...resolveSDFPlacement(type, obj.parameters, transform, index, retain) };
+        const local = resolveSDFPlacement(type, obj.parameters, transform, index, retain);
+        return { ...base, intersect: 'march', ...local, marchBound: planMarchBound(scene, type, local.parameters) };
     }
     if (driven || retain) {
         return { ...base, intersect: 'closed-form', parameters: canonicalizePrimitiveParameters(type, obj.parameters),

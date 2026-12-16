@@ -92,6 +92,16 @@ returns after a full lap unless a blocker surrounds the antipode. Both
 checks are necessary since an erroneous zero-length hit can also reproduce
 the unobstructed radiance.
 
+## Spherical bounding ball
+
+Run `npm run witness -- --no-cache s3-capsule-return`. The
+[capsule](scenes/capsuleReturn.ts) has half-height 0.145 along Y and radius
+0.09. On the outward Z ray the disk at 0.15 lies inside the ball of radius
+0.235. From a camera at 0.16 the first surface is at 2π − 0.25. From the
+disk the hit is at 2π − 0.24, between the two shadow endpoints. The light
+intensities cancel the spherical spreading and Lambertian factor so the
+mean should be unit red with no green.
+
 ## Absorption in three geometries
 
 The [absorption fixtures](scenes/absorption.ts) measure linear RGB in the
@@ -167,6 +177,10 @@ query and reflection back past the camera. Calibrated point and sphere lights
 check NEE and MIS. The far scene exercises a plane ten units away and a
 sphere registered through its emissive material at the same distance. See the
 [geodesic construction](scenes/hyperbolic.ts).
+
+Run `npm run witness -- h3-open-box` to test a cube whose corners extend
+beyond the Klein ball. An axial ray hits its face at 0.75. A diagonal ray
+escapes, testing signed plane distance at large negative levels.
 
 Run `npm run witness -- h3-disk-front h3-disk-back h3-disk-blocked h3-disk-pair h3-disk-tilted h3-disk-small`
 to compare NEE, MIS and BSDF-only paths. The [disk fixtures](scenes/hyperbolic.ts)

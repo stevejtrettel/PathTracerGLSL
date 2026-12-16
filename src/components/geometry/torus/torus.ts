@@ -2,11 +2,17 @@
 // (impl-plan-sdf-as-shape §2.2, the case the machinery was built for and the
 // containment vitest was written to exercise for real rather than synthetically).
 
-import type { PrimitiveDescriptor } from '../../descriptors.js';
+import type { MarchBound, PrimitiveDescriptor } from '../../descriptors.js';
 import torusGLSL from './torus.glsl?raw';
 
 import hyperbolic from './hyperbolic.glsl?raw';
 import spherical from './spherical.glsl?raw';
+
+// Each point of the generating circle is ringRadius from the origin.
+const torusBall: MarchBound = {
+    type: 'sphere',
+    values: v => ({ radius: Number(v.ringRadius) + Number(v.tubeRadius) }),
+};
 
 export const torusDescriptor: PrimitiveDescriptor = {
     type: 'torus',
@@ -18,7 +24,10 @@ export const torusDescriptor: PrimitiveDescriptor = {
         { name: 'tubeRadius', kind: 'length', shape: 'number', required: true, constraint: { kind: 'positive' } },
     ],
     glsl: torusGLSL,
-    intrinsic: { hyperbolic, spherical },
+    intrinsic: {
+        hyperbolic: { glsl: hyperbolic, marchBound: torusBall },
+        spherical: { glsl: spherical, marchBound: torusBall },
+    },
     intrinsicSdfOnly: true,
     provides: { sdf: true, analytic: false },
     // The bound: a cylinder of radius R+r and half-height r, which is the TIGHT one —

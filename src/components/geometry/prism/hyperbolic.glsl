@@ -11,5 +11,5 @@ vec2 prism_levels(Point p, Prism s) {
 
 float prism_sdf(Point p, Prism s) {
     vec2 d = prism_levels(p, s);
-    return asinh(max(d.x, d.y));
+    return h3_plane_distance(max(d.x, d.y));
 }

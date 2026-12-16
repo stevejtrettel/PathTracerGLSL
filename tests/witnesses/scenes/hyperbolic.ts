@@ -223,6 +223,36 @@ export function hyperbolicDisk(route: 'front' | 'back' | 'blocked' | 'pair' | 't
     };
 }
 
+// In the Klein ball the faces are at ±tanh(0.75), beyond the endpoint
+// (1,1,1)/√3 of the diagonal. The signed field must stay negative along
+// that entire ray, even when the hyperboloid coordinates grow very large.
+export const hyperbolicOpenBox: SceneSuiteEntry = {
+    scene: {
+        id: 'h3-open-box', name: 'Hyperbolic cube with open corners',
+        ambientSpace: { type: 'hyperbolic' },
+        objects: [{ type: 'box', parameters: { halfSize: [0.75, 0.75, 0.75] }, material: 'paint' }],
+        materials: { paint: { model: 'lambert', albedo: paint } },
+        lights: [],
+    },
+    strategies: [
+        { id: 'face', target: [1, 0, 0] },
+        { id: 'corner', target: [0.5, 0.5, 0.5] },
+    ].map(({ id, target }) => oneShot({
+        id, camera: { type: 'pinhole', position: [0, 0, 0], target: target as Vec3, fov: 0.00001 },
+        shading: 'range', background: [0, 0, 0],
+        shaders: { range: 'vec3 range_shade(Hit hit, Direction view) { return vec3(hit.t); }' },
+    })),
+    exercises: 'Look from the centre of a hyperbolic cube towards a face and through an open corner.',
+    expected: 'The face is 0.75 units away. The diagonal escapes to the black background.',
+    witness: {
+        size: [5, 5], spp: 1,
+        checks: [
+            { kind: 'mean', picture: 'illustration', strategy: 0, value: 0.75, tol: 0.0005, label: 'Face distance' },
+            { kind: 'mean', picture: 'illustration', strategy: 1, value: 0, tol: 0.0001, label: 'No phantom wall at infinity' },
+        ],
+    },
+};
+
 // tanh(10) rounds to 1 in float32. One view measures an axial hit at t=10.
 // The other looks down -z at the same calibrated patch as h3-sphere, lit
 // from distance 10 by an emissive object instead of an explicit light.

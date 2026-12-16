@@ -6,6 +6,8 @@
 // analytic arm, instanced placements the frame tier).
 
 import { charted } from '../charts.js';
+import { gnomonic, klein, vertexBall } from '../sphere/projective.js';
+import { boxCornerNorm } from './corner.js';
 import chart from './uv.glsl?raw';
 import type { PrimitiveDescriptor } from '../../descriptors.js';
 import boxGLSL from './box.glsl?raw';
@@ -19,7 +21,10 @@ export const boxDescriptor: PrimitiveDescriptor = {
         { name: 'center', kind: 'point', shape: 'vec3', required: false, default: [0, 0, 0] },
         { name: 'halfSize', kind: 'length', shape: 'vec3', required: true, constraint: { kind: 'positive' } },
     ],
-    ...charted(boxGLSL, hyperbolic, spherical, chart),
+    ...charted(boxGLSL, chart, {
+        hyperbolic: { glsl: hyperbolic, marchBound: vertexBall(klein, boxCornerNorm) },
+        spherical: { glsl: spherical, marchBound: vertexBall(gnomonic, boxCornerNorm) },
+    }),
     intrinsicSdfOnly: true,
     provides: { sdf: true, analytic: true },
     // The march bound (impl-plan-sdf-as-shape §2.2): its own analytic form bounds it

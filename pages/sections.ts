@@ -65,7 +65,8 @@ export const gallerySections: GallerySection[] = [
     {
         title: 'Spherical space',
         blurb: 'S³, great circles, glass and images beyond the antipode',
-        entries: [e('s3-room'), e('s3-return'), e('s3-arcs', 's3-marched'), e('s3-pole'), e('s3-mesh-pose', 's3-mesh-shadow'), e('s3-slab-pose'), e('s3-glass'),
+        entries: [e('s3-room'), e('s3-return'), e('s3-arcs', 's3-marched'), e('s3-capsule-return'), e('s3-pole'),
+            e('s3-mesh-pose', 's3-mesh-shadow'), e('s3-slab-pose'), e('s3-glass'),
             e('s3-lamp-short', 's3-lamp-long', 's3-lamp-blocked', 's3-lamp-antipode', 's3-lamp-rim', 's3-lamp-self'),
             e('s3-disk-short', 's3-disk-long', 's3-disk-blocked', 's3-disk-back', 's3-disk-wide',
                 's3-disk-tilted', 's3-disk-antipode', 's3-disk-self', 's3-disk-self-blocked')],
@@ -75,7 +76,7 @@ export const gallerySections: GallerySection[] = [
         blurb: 'intrinsic views in H³, geodesic spheres, parallel transport and glass',
         entries: [e('h3-cornell'), e('h3-seven'), e('h3-exact', 'h3-marched'), e('h3-glass'), e('h3-point', 'h3-sphere'),
             e('h3-disk-front', 'h3-disk-tilted', 'h3-disk-pair', 'h3-disk-back', 'h3-disk-blocked', 'h3-disk-small'),
-            e('h3-far'), e('h3-mesh-pose', 'h3-mesh-shadow'), e('h3-slab-pose')],
+            e('h3-far'), e('h3-open-box'), e('h3-mesh-pose', 'h3-mesh-shadow'), e('h3-slab-pose')],
     },
     {
         title: 'Photorealistic showcase',

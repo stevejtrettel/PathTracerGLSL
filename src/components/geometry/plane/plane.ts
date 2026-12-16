@@ -29,7 +29,10 @@ export const planeDescriptor: PrimitiveDescriptor = {
         { name: 'normal', kind: 'direction', shape: 'vec3', required: true, constraint: { kind: 'min-length', value: 1e-8 } },
         { name: 'offset', kind: 'length', shape: 'number', required: false, default: 0.0 },
     ],
-    ...charted(planeGLSL, hyperbolic, spherical, chart),
+    ...charted(planeGLSL, chart, {
+        hyperbolic: { glsl: hyperbolic },
+        spherical: { glsl: spherical },
+    }),
     provides: { sdf: false, analytic: true },
     thin: true,
     similarityClosed: true,   // orientation lives in the normal row (coupled fold below)

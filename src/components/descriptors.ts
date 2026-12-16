@@ -326,6 +326,26 @@ export interface VolumeScatteringModelDescriptor {
 /** Authored parameter values as they appear in the scene description. */
 export type PrimitiveValues = Record<string, number | number[]>;
 
+/** A primitive enclosing the field, in the same local frame. */
+export type MarchBound = 'self' | 'unbounded' | {
+    type: string;
+    values(v: PrimitiveValues): PrimitiveValues;
+};
+
+/** The enclosure depends nonlinearly on dimensions. Resolve after folding
+ * scale, or keep the full range if scale is live or no finite bound exists. */
+export interface StaticMarchBound {
+    type: string;
+    staticValues(v: PrimitiveValues): PrimitiveValues | 'unbounded';
+}
+
+/** Each curved implementation owns its containment claim. An SDF must
+ * declare a bound even when it can only offer the full search range. */
+export interface IntrinsicPrimitive {
+    glsl: string;
+    marchBound?: MarchBound | StaticMarchBound;
+}
+
 /** Geometric kind of a parameter — how it transforms under a similarity g = (R, t, s).
  *  ONE declaration from which BOTH derivations flow (T1–T5, owner-approved):
  *    point → g·p (rotate, scale, translate)   vector → sR·v (no translation)
@@ -403,8 +423,8 @@ export interface PrimitiveDescriptor {
     glsl: string;
     /** Intrinsic implementations use the same rows and backend signatures.
      * A marched variant supplies a metric normal or opts into geodesic taps. */
-    intrinsic?: Readonly<Record<string, string>>;
-    /** Curved variants provide a field only. March in arc length without Euclidean bounds. */
+    intrinsic?: Readonly<Record<string, IntrinsicPrimitive>>;
+    /** Curved variants provide a field only. March in arc length. */
     intrinsicSdfOnly?: boolean;
     /** Declared occupant surface — declare-and-verify, both directions (the contract
      *  test checks symbols exist iff declared). sdf also serves analytic containment
@@ -438,26 +458,17 @@ export interface PrimitiveDescriptor {
      *  impl-plan-tlas). Absent = UNBOUNDED (e.g. plane): cannot be an instance prototype
      *  (Validator-rejected). Finite analytic primitives (sphere/quad/disk) declare it. */
     bounds?(values: PrimitiveValues): AABB;
-    /** THE MARCH BOUND (impl-plan-sdf-as-shape §2.2, owner-decided Aug 10 2026): the
-     *  ANALYTIC OBJECT that bounds this shape's surface, so a marched intersect runs
-     *  only over the interval where the ray is inside it. Required of every primitive
-     *  with `provides.sdf` — never inferred, and a missing declaration is a compile
-     *  error naming the shape (§2.3):
+    /** Euclidean search volume (impl-plan-sdf-as-shape §2.2). Required for
+     *  provides.sdf. Each intrinsic implementation declares its own marchBound.
      *
-     *    'self'       — the shape's own analytic form bounds it exactly (sphere, box,
-     *                   cylinder: the marched arm is confined to precisely the shape).
-     *    'unbounded'  — no bound exists (plane). Always visited; the march runs over
-     *                   [near, running nearest].
-     *    { type, values } — a DIFFERENT analytic primitive, with its parameters
-     *                   computed from THIS shape's moduli: a torus (R, r) bounds with
-     *                   a sphere of radius R + r, or a box of half-extent
-     *                   (R + r, r, R + r). A sphere bound is rotation-invariant, so a
-     *                   shape that declares one needs no refitting under placement.
+     *  'self' uses the shape's analytic interval. 'unbounded' searches the
+     *  available range. A different analytic primitive gets its parameters
+     *  from the shape's resolved local dimensions. For example, a torus
+     *  uses a cylinder in E³ and a sphere in H³ and S³.
      *
-     *  The bound must CONTAIN the surface: too loose only costs march steps, too tight
-     *  silently clips geometry — which is why the field-containment vitest samples each
-     *  shape's field against its declared bound. */
-    marchBound?: 'self' | 'unbounded' | { type: string; values(v: PrimitiveValues): PrimitiveValues };
+     *  A loose enclosure costs steps. An undersized one silently clips
+     *  geometry, so the containment tests exercise each declaration. */
+    marchBound?: MarchBound;
     /** Per-shape march step budget (fable-sdf-contract §3): the loop bound of the
      *  GENERATED `<type>_sdf_intersect`. ABSENT = the global MAX_MARCH_STEPS
      *  (glsl/core/march.glsl). A fractal that needs more, or a cheap smooth shape

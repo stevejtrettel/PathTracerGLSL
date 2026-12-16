@@ -180,12 +180,13 @@ hand-writes marching code:
    the contract test fails an occupant that hand-writes either. Per-shape declared
    knobs: `stepBudget` (loop bound; default `MAX_MARCH_STEPS`) and `refine` (hit
    refinement for conservative estimates — fable-sdf-contract §4; absent = no cost).
-5. `marchBound` — `'self'`, `'unbounded'`, or a DIFFERENT primitive with its parameters
-   derived from this shape's moduli. Never inferred: a marchable shape that declares
-   nothing fails the contract test naming itself. A bound that is too loose only costs
-   march steps; one that is too tight silently clips geometry, which is why
-   `marchBound.test.ts` samples the field against the declared bound. A cross-type
-   bound also SUPPLIES the AABB — `bounds()` is derived from it, never restated.
+5. Each marchable implementation declares `marchBound` in its own metric.
+   Use `'self'`, `'unbounded'`, or a different primitive with its parameters
+   derived from the field's dimensions. The [SDF contract](../../../docs/fable-sdf-contract.md#bounds-by-metric--december-2026)
+   explains `values` and `staticValues` for linear and nonlinear scaling.
+   An undersized enclosure silently clips geometry, so check containment
+   in `marchBound.test.ts`. In E³ the enclosing primitive also supplies
+   the AABB used by `bounds()`.
 6. A TS field twin in `tests/components/fieldTwins.ts` — the CPU side of both gates
    (containment above, and the placement-fold contract, whose "surface points" for a
    field-defined shape are found by Newton-projecting onto its zero set).

@@ -78,7 +78,7 @@ Each fact is genuinely underivable from an opaque field; each has a gate.
 | fact | meaning | default | gate |
 |---|---|---|---|
 | `params` rows + kinds | the moduli; kinds (`length`/`scalar`/…) drive scaling + folds | — (existing) | contract tests (existing) |
-| `marchBound` | a bounding PRIMITIVE as a function of the rows (`'self'` / `{type, values}` / `'unbounded'`) | required for marched shapes (existing) | **containment sampling**: the field twin's negative points must lie inside the declared bound; the synthetic must-fail arm stays |
+| `marchBound` | a bounding primitive as a function of the rows (`'self'` / `{type, values}` / intrinsic `{type, staticValues}` / `'unbounded'`) | required for each marchable implementation in its own metric | containment sampling and interval linkage in that metric |
 | `bounds()` AABB | world box for TLAS/instancing | **DERIVED from `marchBound`** for cross-type bounds — the bound primitive's own `bounds()` at the mapped values. Hand-written only in the self-bounded base case. Menger/apollonian restating their `marchBound` numbers verbatim, and bottle sharing them by hand, is exactly the drift hazard bottle.ts already names | derived-equals-current test at migration |
 | `lipschitz` | ~~a global step divisor~~ **DELETED (Aug 11 hygiene, owner-ordered)**: zero occupants ever declared it — real fields bake their safety factor IN-FIELD, where it can depend on the parameters (the gyroid's `2.5k`), and the value/gradient authoring form needs no global divisor at all. `refine` (§4) is the estimate-quality fact that earned its place | — | — |
 | `refine` | hit-refinement conservatism factor (§4): worst-case ratio of true surface distance to the estimate near the surface. Declared ⇒ accepted hits are sign-bracketed to the true crossing; absent ⇒ no polish, no cost | none | the ring-banding class it exists for is eye-checked (the field-glass witness gates its estimator consequences) |
@@ -86,18 +86,42 @@ Each fact is genuinely underivable from an opaque field; each has a gate.
 | `stepBudget` | NEW. Per-shape max march steps — a fractal wants 512, a torus wants 64. `MAX_MARCH_STEPS` becomes the default, not the law | global | perf witness rows |
 | `uvChart` | opt-in chart (existing) | off | existing |
 
-**CONTRACT PIN — declaration functions receive RESOLVED values.** This is already
-documented at `descriptors.ts` §"resolved values" and is VIOLATED today: the
-generator calls `marchBound.values(obj.parameters)` raw
-(`intersection.ts` sdfObjectArm), and the Planner's driven and retained-frame paths
-only canonicalize, never resolve. A driven bottle with `thickness`/`smoothJoin`/
-`rounded` left to defaults gets NaN through `bottleExtent` → `cylinder_interval`
-returns false → **the object silently disappears**. The constant path escapes only
-because folding resolves as a side effect; torus/menger/knob escape only via
-defensive `?? [0,0,0]` lines that paper over the violation. Fix: resolve ONCE in
-the Planner so `PlannedObject.parameters` are always resolved; delete the
-defensive defaults; make `marchBound.test.ts` feed UNRESOLVED input (today it
-resolves first, so it structurally cannot catch this).
+### Bounds by metric · December 2026
+
+The [descriptor](../src/components/descriptors.ts) declares the Euclidean
+`marchBound` at the top level. Each `intrinsic[space]` pairs its own GLSL
+with its own declaration. A missing declaration on a marchable implementation
+is an error. Use `'unbounded'` explicitly to search the full available range.
+Euclidean `bounds()` and scene-table boxes remain separate.
+
+Declaration functions receive **resolved** canonical values. For a different
+enclosing primitive the [planner](../src/compiler/plan/Planner.ts) applies
+the bound's defaults and embeds its local points alongside the field's points.
+Both use the same ray in the same rigid frame. Constant scale is already in
+the lengths. With live scale both constructors apply the current scale. Only
+use `values` when scaling the bound parameters preserves containment for
+every allowed scale.
+
+For a nonlinear intrinsic enclosure, declare `{ type, staticValues }`.
+The planner calls `staticValues` after folding a fixed scale. It returns
+the local parameters of the enclosure, or `'unbounded'` when this particular
+object has no usable enclosure. For example, two H³ boxes in the same
+scene may have finite and ideal corners respectively. A live position or
+rotation preserves the ball. A live scale takes the full range because
+the initial radius cannot simply be multiplied by that scale. The planned
+bound determines shader dependencies and both nearest-hit and shadow calls.
+
+For a queried ray segment, an enclosing interval must cover **every** visit
+to the bounding volume. A miss may discard the object. A loose interval may
+include empty space. The first surface crossing suffices for a self-bound
+analytic sphere. Its first exit can precede a hit on an enclosed object in S³.
+Curved cross-type bounds therefore supply `<type>_bound_interval` alongside
+the first-chord `<type>_interval`. The entry rejects intervals beyond the
+query limit. The exit limits the march. Keeping the existing march start
+preserves the sample sequence near silhouettes.
+
+See [acceleration by space](../src/components/accel/README.md#acceleration-by-space)
+for the geometric proofs and the current limits.
 
 ## 4. The derived surface (generated, never authored)
 

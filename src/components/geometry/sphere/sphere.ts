@@ -22,7 +22,10 @@ export const sphereDescriptor: PrimitiveDescriptor = {
         { name: 'radius', kind: 'length', shape: 'number', required: true, constraint: { kind: 'positive' } },
     ],
     glsl: sphereGLSL,
-    intrinsic: { hyperbolic, spherical },
+    intrinsic: {
+        hyperbolic: { glsl: hyperbolic, marchBound: 'self' },
+        spherical: { glsl: spherical, marchBound: 'self' },
+    },
     provides: { sdf: true, analytic: true },
     // The march bound (impl-plan-sdf-as-shape §2.2): its own analytic form bounds it
     // exactly, so a marched arm is confined to precisely this shape's interval.

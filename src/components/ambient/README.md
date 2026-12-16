@@ -370,7 +370,9 @@ lengths against the same `hit.t`. Search bounds belong to the query.
   coordinates and the CPU computes the shader origin and frame from them.
 - [Primitive descriptors](../descriptors.ts) declare the available analytic
   and SDF backends. An `intrinsicSdfOnly` shape uses a geodesic march
-  and generated gradient in curved spaces. The [intersection generator](../../compiler/generate/features/intersection.ts)
+  and generated gradient in curved spaces. Each curved implementation declares
+  its [own bound](../accel/README.md#intrinsic-per-object-bounds). The space
+  supplies the travel cap for field searches. The [intersection generator](../../compiler/generate/features/intersection.ts)
   selects the implementation. Its `analyticFacts` function limits linear ray
   shortcuts and constant normals to Euclidean geometry.
 - [Light descriptors](../lights/index.ts) supply samplers and matching PDFs.

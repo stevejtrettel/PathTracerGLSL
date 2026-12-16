@@ -51,7 +51,57 @@ can use a triangle tree even when the scene has only one object.
 | Whole mesh rejection | Root box in BVH traversal | Pivot ball in the mesh chart before traversal |
 | Small scenes | Unrolled object queries | Unrolled object queries |
 | Many objects | Optional object records and scene BVH | Scene tables unavailable |
-| Marched shapes | Declared analytic intervals or table leaf boxes where bounded | Intrinsic fields without an analytic interval still march the search range |
+| Marched shapes | Declared analytic intervals or table leaf boxes where bounded | Per-object balls for eight families of solids where finite and supported |
+
+### Intrinsic per-object bounds
+
+The [SDF contract](../../../docs/fable-sdf-contract.md#bounds-by-metric--december-2026)
+lets each implementation declare a bounding primitive. Four enclosures
+follow from the triangle inequality in the local frame.
+
+| Field | Ball radius | Path from the centre |
+|---|---|---|
+| Capsule | half-height + radius | Along the axis segment, then to the surface |
+| Shell | radius + half-width | Radially to the outer wall |
+| Torus | ring radius + tube radius | To the generating circle, then across the tube |
+| Capped cylinder | half-height + radius | To the perpendicular foot between the caps, then to the wall |
+
+For **boxes, rounded boxes, prisms and pyramids** the planner computes a
+[vertex bound](../geometry/sphere/projective.ts) at fixed scale. In the local
+projective chart x/w, plane inequalities are affine. A convex polytope's
+largest norm occurs at a vertex, and the chart norm increases with distance.
+The S³ plane inequalities confine these inner polytopes to w > 0.
+
+Write T and C for tanh and cosh in H³, tan and cos in S³. For the polygonal
+solids let h be the half-height, a the inradius and n the side count.
+
+| Solid | Largest chart norm q |
+|---|---|
+| [Box](../geometry/box/corner.ts) | norm of the three T(halfSize) components |
+| [Prism](../geometry/prism/prism.ts) | hypot(T(h), T(a) / cos(π/n)) |
+| [Pyramid](../geometry/pyramid/pyramid.ts) | hypot(T(h), T(a) / (C(h) cos(π/n))) |
+
+The prism measures a at mid-height. The pyramid measures it in the
+base plane, so the side offset at the base includes the factor 1/C(h).
+The apex has the same absolute axial coordinate and zero transverse radius.
+Convert q back with atanh in H³ or atan in S³. For a rounded box add the
+rounding distance **after** this conversion.
+
+An H³ vertex at or beyond q = 1, including one that rounds to 1 in
+float32, disables the enclosure. As q approaches 1 even a finite ball
+can be very loose. The existing H³ rounded-box construction still requires
+finite inner corners. For all four solids live scale keeps the full range.
+Live translations and rotations of fixed dimensions retain their bounds.
+
+The [H³ ball](../geometry/sphere/hyperbolic.glsl) gives one forward chord.
+The [S³ ball](../geometry/sphere/spherical.glsl) gives one arc for a radius
+below π/2. Cutting the circle at an interior origin can split that arc in
+two. Keep the full circuit in this case and for larger balls, capped by
+the actual query length. Both tests include the marcher's acceptance band
+and floating-point uncertainty. See the [return witness](../../../tests/witnesses/scenes/capsuleReturn.ts).
+
+These are local tests on individual objects. They leave the number of
+generated object queries unchanged.
 
 The [current dispatch policy](../intersection/index.ts) selects tables by
 default at nine marched objects in E³. That threshold came from shader

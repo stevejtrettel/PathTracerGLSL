@@ -22,7 +22,7 @@ import { formatFloat, formatMat3, formatVec3, formatVec4 } from '../../../compon
 import { emitIndex } from '../color.js';
 import { modelTransmission, modelIndexRow } from '../../../components/materials/index.js';
 import {
-    PRIMITIVES,
+    marchBoundFor,
     orderedPrimitiveTypes,
     primitive,
     structName,
@@ -141,29 +141,22 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
         ...plan.instanceBatches.flatMap((b) =>
             b.prototype.backend === 'primitive' && b.prototype.intersect === 'march' ? [b.prototype.shapeType] : []),
     ]);
-    // A MARCH BOUND is an analytic object of a possibly DIFFERENT primitive (a torus
-    // bounds with a cylinder — impl-plan-sdf-as-shape §2.2), and the marched arm calls
-    // that primitive's `<type>_interval` over its struct. So the present set is closed
-    // under the bound relation for the types whose arms CALL the interval — the
-    // residual (unrolled) and instanced arms. A TABLED marched type's interval is the
-    // TLAS node box (impl-plan-sdf-accel T4), so its bound type is NOT dragged in
-    // (fable-sdf-contract B5 trimmed the previous everyone-closure). The fixpoint
-    // stands: a two-step bound chain must not be a link error discovered on the GPU.
+    // Only unrolled objects and instance prototypes call a bound's interval
+    // function. A table leaf already has its interval from the scene tree.
     const ambient = plan.program.measurement.ambient;
-    const intervalSeeds = new Set<string>([
-        ...plan.objects.filter((o) => o.intersect === 'march' && !(tableMode && o.tabled === true)).map((o) => o.type),
-        ...plan.instanceBatches.flatMap((b) =>
-            b.prototype.backend === 'primitive' && b.prototype.intersect === 'march' ? [b.prototype.shapeType] : []),
-    ]);
-    for (let grew = true; grew;) {
-        grew = false;
-        for (const type of [...intervalSeeds]) {
-            if (ambient !== 'euclidean' && PRIMITIVES[type]?.intrinsicSdfOnly) continue;
-            const mb = PRIMITIVES[type]?.marchBound;
-            if (mb === undefined || mb === 'self' || mb === 'unbounded') continue;
-            if (!presentTypes.has(mb.type)) { presentTypes.add(mb.type); grew = true; }
-            if (!intervalSeeds.has(mb.type)) { intervalSeeds.add(mb.type); grew = true; }
-        }
+    const intervalTypes = new Set<string>();
+    for (const o of plan.objects) {
+        if (tableMode && o.tabled) continue;
+        if (typeof o.marchBound === 'object') intervalTypes.add(o.marchBound.type);
+    }
+    for (const { prototype } of plan.instanceBatches) {
+        if (prototype.backend === 'primitive' && prototype.intersect === 'march') intervalTypes.add(prototype.shapeType);
+    }
+    // Set iteration also visits types introduced by a bound in this loop.
+    for (const type of intervalTypes) {
+        presentTypes.add(type);
+        const bound = marchBoundFor(type, ambient);
+        if (typeof bound === 'object') intervalTypes.add(bound.type);
     }
     const present = orderedPrimitiveTypes(presentTypes).map(primitive);
     // Marching tolerances BEFORE the generated march block: march_epsilon()/
@@ -189,7 +182,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
     }
     for (const d of present) {
         const file = ambient === 'euclidean' ? d.type : ambient;
-        const source = ambient === 'euclidean' ? d.glsl : d.intrinsic?.[ambient];
+        const source = ambient === 'euclidean' ? d.glsl : d.intrinsic?.[ambient]?.glsl;
         if (!source) throw new Error(`Missing ${ambient} implementation of '${d.type}'`);
         blocks.push({ origin: `components/geometry/${d.type}/${file}.glsl`, source });
     }
@@ -613,21 +606,23 @@ function marchedOrIntrinsicArm(obj: PlannedPrimitiveObject, ids: Map<number, str
         ];
     };
 
-    // The bound restriction: the ray interval of the DECLARED analytic bound, clamped
-    // by the running nearest / the light distance. An 'unbounded' shape (plane) skips
-    // the test and marches the open interval — always visited, by its own declaration.
-    const intrinsicField = ambient !== 'euclidean' && d.intrinsicSdfOnly;
-    const mb = !marched || intrinsicField ? 'unbounded' : d.marchBound;
+    // Limit the field search by the running nearest hit or the shadow endpoint.
+    const cap = d.intrinsicSdfOnly && AMBIENT_SPACES[ambient].marchLimit;
+    const stop = cap ? `min(${far}, ${cap})` : far;
+    const mb = obj.marchBound;
     if (mb === undefined || mb === 'unbounded') {
-        // One great circle exhausts S³. In H³ keep cosh(t) and squared norms finite.
-        const stop = intrinsicField ? `min(${far}, ${ambient === 'spherical' ? 'TWO_PI' : '32.0'})` : far;
         for (const l of body('0.0', stop)) lines.push(`        ${l}`);
     } else {
         const bt = mb === 'self' ? d.type : mb.type;
-        const bref = mb === 'self' ? ref : emitCtor(primitive(mb.type), mb.values(obj.parameters), pl.scale, ambient);
+        const bref = mb === 'self' ? ref : emitCtor(primitive(mb.type), mb.parameters, pl.scale, ambient);
+        // Keep the intrinsic field's original sample sequence on a possible
+        // hit. Restarting at a new bound's entry changes grazing decisions.
+        const enclosing = ambient !== 'euclidean' && mb !== 'self';
+        const interval = enclosing ? `${bt}_bound_interval` : `${bt}_interval`;
+        const overlaps = enclosing ? ` && b0 <= ${stop}` : '';
         lines.push(`        float b0, b1;`);
-        lines.push(`        if (${bt}_interval(${rayRef}, ${bref}, b0, b1)) {`);
-        for (const l of body('b0', `min(b1, ${far})`)) lines.push(`            ${l}`);
+        lines.push(`        if (${interval}(${rayRef}, ${bref}, b0, b1)${overlaps}) {`);
+        for (const l of body(enclosing ? '0.0' : 'b0', `min(b1, ${stop})`)) lines.push(`            ${l}`);
         lines.push(`        }`);
     }
     lines.push('    }');

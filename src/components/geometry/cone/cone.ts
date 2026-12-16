@@ -10,7 +10,10 @@ export const coneDescriptor: PrimitiveDescriptor = {
     params: [
         { name: 'halfAngle', kind: 'angle', shape: 'number', required: true, constraint: { kind: 'positive' } },
     ],
-    ...charted(glsl, hyperbolic, spherical, chart),
+    ...charted(glsl, chart, {
+        hyperbolic: { glsl: hyperbolic, marchBound: 'unbounded' },
+        spherical: { glsl: spherical, marchBound: 'unbounded' },
+    }),
     intrinsicSdfOnly: true,
     provides: { sdf: true, analytic: false },
     marchBound: 'unbounded',

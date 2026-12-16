@@ -6,11 +6,18 @@
 
 import { charted } from '../charts.js';
 import chart from './uv.glsl?raw';
-import type { PrimitiveDescriptor } from '../../descriptors.js';
+import type { MarchBound, PrimitiveDescriptor } from '../../descriptors.js';
 import cylinderGLSL from './cylinder.glsl?raw';
 
 import hyperbolic from './hyperbolic.glsl?raw';
 import spherical from './spherical.glsl?raw';
+
+// The perpendicular foot on the axis lies between the caps. Follow the
+// axis to that foot, then travel at most radius to the wall.
+const cylinderBall: MarchBound = {
+    type: 'sphere',
+    values: v => ({ center: v.center, radius: Number(v.radius) + Number(v.halfHeight) }),
+};
 
 export const cylinderDescriptor: PrimitiveDescriptor = {
     type: 'cylinder',
@@ -19,7 +26,10 @@ export const cylinderDescriptor: PrimitiveDescriptor = {
         { name: 'radius', kind: 'length', shape: 'number', required: true, constraint: { kind: 'positive' } },
         { name: 'halfHeight', kind: 'length', shape: 'number', required: true, constraint: { kind: 'positive' } },
     ],
-    ...charted(cylinderGLSL, hyperbolic, spherical, chart),
+    ...charted(cylinderGLSL, chart, {
+        hyperbolic: { glsl: hyperbolic, marchBound: cylinderBall },
+        spherical: { glsl: spherical, marchBound: cylinderBall },
+    }),
     intrinsicSdfOnly: true,
     provides: { sdf: true, analytic: true },
     // The march bound (impl-plan-sdf-as-shape §2.2): its own analytic form bounds it

@@ -26,6 +26,8 @@ export interface AmbientDescriptor {
     glsl: string;
     /** GLSL representation is independent of whether a CPU conversion is needed. */
     pointType: 'vec3' | 'vec4';
+    /** GLSL travel cap for an intrinsic field search, in geodesic distance. */
+    marchLimit?: string;
     /** Solve the two-point problem. Where present, ambient_other_aim
      *  derives the other first arrival from the short one. */
     aim: { origin: string; source: string; hasOther?: true };
@@ -61,6 +63,7 @@ export const AMBIENT_SPACES: Record<string, AmbientDescriptor> = {
         relativePosition: (x, y) => [y[0] - x[0], y[1] - x[1], y[2] - x[2]],
     },
     spherical: {
+        marchLimit: 'TWO_PI', // One circuit exhausts the great circle.
         type: 'spherical', placement: sphericalPlacement, glsl: sphericalGLSL, pointType: 'vec4', embedPoint: sphericalPoint,
         aim: { origin: 'components/ambient/spherical/aim.glsl', source: sphericalAim, hasOther: true },
         shadowSegment: sphericalSegment, relativePosition: sphericalRelative,
@@ -69,6 +72,7 @@ export const AMBIENT_SPACES: Record<string, AmbientDescriptor> = {
         transportFromOrigin: sphericalTransportFromOrigin,
     },
     hyperbolic: {
+        marchLimit: '32.0', // Keep cosh(t) and squared norms finite.
         type: 'hyperbolic', placement: hyperbolicPlacement, glsl: hyperbolicGLSL, pointType: 'vec3',
         aim: unique, shadowSegment: hyperbolicSegment,
         crossingSegment: endpoint,

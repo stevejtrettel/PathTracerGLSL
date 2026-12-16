@@ -43,6 +43,21 @@ bool sphere_intersect(Ray ray, Sphere s, out float t) {
     return t > 0.0;
 }
 
+// A small ball cuts a great circle in one arc. Cutting that arc at an
+// interior origin splits it in two, so the enclosing interval is a full
+// circuit. Large balls can contain the whole circle without any roots.
+bool sphere_bound_interval(Ray ray, Sphere s, out float t0, out float t1) {
+    float radius = s.radius + MARCH_EPSILON_MAX + FP_UNCERTAINTY_REL;
+    if (radius >= 0.5 * PI) {
+        t0 = 0.0;
+        t1 = TWO_PI;
+        return true;
+    }
+    if (!sphere_interval(ray, Sphere(s.center, radius), t0, t1)) return false;
+    if (t0 == 0.0) t1 = TWO_PI;
+    return true;
+}
+
 vec2 sphere_uv(Point p, Sphere s) {
     vec3 d = ambient_direction_to(s.center, p);
     return chart_sphere(d);

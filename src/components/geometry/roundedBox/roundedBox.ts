@@ -1,4 +1,6 @@
 import { charted } from '../charts.js';
+import { boxCornerNorm } from '../box/corner.js';
+import { gnomonic, klein, vertexBall } from '../sphere/projective.js';
 import chart from './uv.glsl?raw';
 import type { PrimitiveDescriptor } from '../../descriptors.js';
 import glsl from './roundedBox.glsl?raw';
@@ -12,7 +14,10 @@ export const roundedBoxDescriptor: PrimitiveDescriptor = {
         { name: 'halfSize', kind: 'length', shape: 'vec3', required: true, constraint: { kind: 'positive' } },
         { name: 'radius', kind: 'length', shape: 'number', required: true, constraint: { kind: 'positive' } },
     ],
-    ...charted(glsl, projection + hyperbolic, projection + spherical, chart),
+    ...charted(glsl, chart, {
+        hyperbolic: { glsl: projection + hyperbolic, marchBound: vertexBall(klein, boxCornerNorm, v => Number(v.radius)) },
+        spherical: { glsl: projection + spherical, marchBound: vertexBall(gnomonic, boxCornerNorm, v => Number(v.radius)) },
+    }),
     intrinsicSdfOnly: true,
     provides: { sdf: true, analytic: false },
     marchBound: {

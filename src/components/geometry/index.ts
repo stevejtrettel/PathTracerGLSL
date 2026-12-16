@@ -104,6 +104,14 @@ export function primitive(type: string): PrimitiveDescriptor {
     return d;
 }
 
+/** Never borrow a containment claim from another metric. */
+export function marchBoundFor(type: string, ambient: string) {
+    const d = primitive(type);
+    const bound = ambient === 'euclidean' ? d.marchBound : d.intrinsic?.[ambient]?.marchBound;
+    if (!bound) throw new Error(`Missing ${ambient} march bound for '${type}'`);
+    return bound;
+}
+
 /** GLSL struct name — the capitalized type ('sphere' → 'Sphere'). */
 export function structName(d: PrimitiveDescriptor): string {
     return d.type[0].toUpperCase() + d.type.slice(1);

@@ -26,8 +26,9 @@ import { spectralGaussianSuite } from './scenes/spectralGaussian.js';
 import { spectralGrinSuite } from './scenes/spectralGrin.js';
 import { illustrationWitness } from './scenes/illustration.js';
 import { primitivePose } from './scenes/primitivePose.js';
+import { capsuleReturn } from './scenes/capsuleReturn.js';
 import { meshPose, meshShadow } from './scenes/meshPose.js';
-import { hyperbolicDisk, hyperbolicFar, hyperbolicGlass, hyperbolicLight, hyperbolicWitness } from './scenes/hyperbolic.js';
+import { hyperbolicDisk, hyperbolicFar, hyperbolicGlass, hyperbolicLight, hyperbolicOpenBox, hyperbolicWitness } from './scenes/hyperbolic.js';
 import { spectralEmissionSuite } from './scenes/spectralEmission.js';
 import { spectralExpressionsSuite } from './scenes/spectralExpressions.js';
 import { spectralLiveSuite } from './scenes/spectralLive.js';
@@ -206,6 +207,7 @@ export const witnessSuite: Record<string, SceneSuiteEntry> = {
     's3-disk-self-blocked': sphericalDisk('self-blocked'),
     's3-arcs': sphericalArcs('analytic'),
     's3-marched': sphericalArcs('sdf'),
+    's3-capsule-return': capsuleReturn,
     's3-pole': sphericalPole,
     's3-glass': sphericalGlass,
     'h3-slab-pose': primitivePose('hyperbolic'),
@@ -218,6 +220,7 @@ export const witnessSuite: Record<string, SceneSuiteEntry> = {
     'h3-marched': hyperbolicWitness('sdf'),
     'h3-glass': hyperbolicGlass,
     'h3-far': hyperbolicFar,
+    'h3-open-box': hyperbolicOpenBox,
     'h3-point': hyperbolicLight('point'),
     'h3-sphere': hyperbolicLight('sphere'),
     'h3-disk-front': hyperbolicDisk('front'),

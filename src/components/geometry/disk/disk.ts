@@ -38,7 +38,10 @@ export const diskDescriptor: PrimitiveDescriptor = {
         { name: 'normal', kind: 'direction', shape: 'vec3', required: false, default: [0, 1, 0], constraint: { kind: 'min-length', value: 1e-8 } },
     ],
     glsl: diskGLSL,
-    intrinsic: { hyperbolic, spherical },
+    intrinsic: {
+        hyperbolic: { glsl: hyperbolic },
+        spherical: { glsl: spherical },
+    },
     provides: { sdf: false, analytic: true },
     similarityClosed: true,   // orientation lives in the normal row; rotation about it is a symmetry
     uvChart: true,            // polar (r/R, θ/2π) — disk_uv (fable-imagery P1)

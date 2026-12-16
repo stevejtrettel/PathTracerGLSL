@@ -51,6 +51,18 @@ bool sphere_interval(Ray ray, Sphere s, out float t0, out float t1) {
     return true;
 }
 
+bool sphere_bound_interval(Ray ray, Sphere s, out float t0, out float t1) {
+    // Include the marcher's acceptance band and the positional uncertainty
+    // of the two hyperboloid points. Keep exp(2r) below 2^128 in float32.
+    float radius = s.radius + MARCH_EPSILON_MAX + fp_uncertainty(ray.origin) + fp_uncertainty(s.center);
+    if (radius >= 64.0 * log(2.0)) {
+        t0 = 0.0;
+        t1 = MAX_DIST;
+        return true;
+    }
+    return sphere_interval(ray, Sphere(s.center, radius), t0, t1);
+}
+
 vec2 sphere_uv(Point p, Sphere s) {
     vec3 d = ambient_direction_to(s.center, p);
     return chart_sphere(d);

@@ -14,5 +14,5 @@ vec2 pyramid_levels(Point p, Pyramid s) {
 
 float pyramid_sdf(Point p, Pyramid s) {
     vec2 d = pyramid_levels(p, s);
-    return asinh(max(d.x, d.y));
+    return h3_plane_distance(max(d.x, d.y));
 }

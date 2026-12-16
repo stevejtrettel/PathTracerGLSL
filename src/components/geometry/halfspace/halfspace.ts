@@ -19,7 +19,10 @@ export const halfspaceDescriptor: PrimitiveDescriptor = {
         { name: 'normal', kind: 'direction', shape: 'vec3', required: true, constraint: { kind: 'min-length', value: 1e-8 } },
         { name: 'offset', kind: 'length', shape: 'number', required: false, default: 0.0 },
     ],
-    ...charted(halfspaceGLSL, hyperbolic, spherical, chart),
+    ...charted(halfspaceGLSL, chart, {
+        hyperbolic: { glsl: hyperbolic, marchBound: 'unbounded' },
+        spherical: { glsl: spherical, marchBound: 'unbounded' },
+    }),
     intrinsicSdfOnly: true,
     provides: { sdf: true, analytic: true },
     marchBound: 'unbounded',

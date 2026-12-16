@@ -11,7 +11,10 @@ export const tubeDescriptor: PrimitiveDescriptor = {
     params: [
         { name: 'radius', kind: 'length', shape: 'number', required: true, constraint: { kind: 'positive' } },
     ],
-    ...charted(glsl, hyperbolic, spherical, chart),
+    ...charted(glsl, chart, {
+        hyperbolic: { glsl: hyperbolic, marchBound: 'unbounded' },
+        spherical: { glsl: spherical, marchBound: 'unbounded' },
+    }),
     intrinsicSdfOnly: true,
     provides: { sdf: true, analytic: false },
     marchBound: 'unbounded',

@@ -88,6 +88,92 @@ function escapedProbes(shapeType: string, values: PrimitiveValues, boundType: st
     return { interior, escaped, worst };
 }
 
+// Sample the construction, independently of the ambient GLSL. Starting a
+// distance a along the skeleton, travel b at angle theta to its outward
+// radius. The metric cosine law gives distance from the bound centre.
+for (const space of ['hyperbolic', 'spherical'] as const) {
+    const spherical = space === 'spherical';
+    const cos = spherical ? Math.cos : Math.cosh, sin = spherical ? Math.sin : Math.sinh;
+    const inverse = spherical ? Math.acos : Math.acosh;
+    for (const [type, d] of Object.entries(PRIMITIVES)) {
+        const bound = d.intrinsic?.[space]?.marchBound;
+        if (typeof bound !== 'object' || 'staticValues' in bound) continue;
+        it(`${space} ${type} contains its generating surfaces in its declared ball`, () => {
+            const v = resolvePrimitiveValues(d, SAMPLES[type]);
+            const ball = bound.values(v);
+            expect(bound.type).toBe('sphere');
+            expect(ball.center ?? [0, 0, 0]).toEqual(v.center ?? [0, 0, 0]);
+            const distances: number[] = [];
+            function sample(a: number, b: number, theta: number) {
+                const radial = sin(a) * sin(b) * Math.cos(theta);
+                distances.push(inverse(cos(a) * cos(b) + (spherical ? -radial : radial)));
+            }
+            for (let i = 0; i <= 32; ++i) {
+                const u = i / 32;
+                switch (type) {
+                    case 'shell': sample(Number(v.radius), Number(v.halfWidth), u * Math.PI); break;
+                    case 'torus': sample(Number(v.ringRadius), Number(v.tubeRadius), u * Math.PI); break;
+                    case 'capsule':
+                        sample(Number(v.halfHeight), Number(v.radius), u * Math.PI / 2);
+                        sample(u * Number(v.halfHeight), Number(v.radius), Math.PI / 2);
+                        break;
+                    case 'cylinder':
+                        sample(Number(v.halfHeight), u * Number(v.radius), Math.PI / 2);
+                        sample(u * Number(v.halfHeight), Number(v.radius), Math.PI / 2);
+                        break;
+                    default: throw new Error(`Missing intrinsic containment probes for ${type}`);
+                }
+            }
+            expect(Math.max(...distances)).toBeLessThanOrEqual(Number(ball.radius) + 1e-12);
+        });
+    }
+}
+
+// Recover a contact point from the *embedded* supporting planes at a
+// proposed radius. Each plane fixes one coordinate given w = cos_K(d).
+// In particular, a pyramid's base radius is measured in its own plane.
+for (const space of ['hyperbolic', 'spherical'] as const) describe(space + ' vertex balls', () => {
+    const sin = space === 'spherical' ? Math.sin : Math.sinh;
+    const cos = space === 'spherical' ? Math.cos : Math.cosh;
+    function ballFor(type: string, values: PrimitiveValues) {
+        const d = PRIMITIVES[type];
+        const bound = d.intrinsic![space].marchBound;
+        if (typeof bound !== 'object' || !('staticValues' in bound)) throw new Error(type);
+        const ball = bound.staticValues(resolvePrimitiveValues(d, values));
+        if (ball === 'unbounded') throw new Error(type + ' requires a finite ball for this fixture');
+        expect(bound.type).toBe('sphere');
+        return ball;
+    }
+
+    for (const type of ['box', 'roundedBox']) {
+        it(type + ' touches a corner after accounting for the rounding distance', () => {
+            const halfSize = [0.18, 0.37, 0.43];
+            const radius = type === 'box' ? 0 : 0.24;
+            const v: PrimitiveValues = type === 'box' ? { halfSize, center: [0.3, -0.6, 0.1] } : { halfSize, radius };
+            const ball = ballFor(type, v);
+            expect(ball.center).toEqual(v.center ?? [0, 0, 0]);
+            const d = Number(ball.radius) - radius;
+            const vertex = halfSize.map(h => cos(d) * sin(h) / cos(h));
+            expect(Math.hypot(...vertex)).toBeCloseTo(sin(d), 12);
+        });
+    }
+
+    for (const type of ['prism', 'pyramid']) {
+        it(type + ' touches the base vertices for odd, even and default side counts', () => {
+            for (const sides of [3, 4, 7, 16]) {
+                const h = 0.45, a = 0.3;
+                const v = { halfHeight: h, inradius: a, ...(sides === 4 ? {} : { sides }) };
+                const d = Number(ballFor(type, v).radius);
+                const y = -cos(d) * sin(h) / cos(h);
+                const radial = Math.sqrt(sin(d) ** 2 - y ** 2);
+                const support = radial * Math.cos(Math.PI / sides);
+                const w = type === 'prism' ? cos(d) : cos(d) / cos(h);
+                expect(support * cos(a)).toBeCloseTo(w * sin(a), 12);
+            }
+        });
+    }
+});
+
 describe('march bounds contain their shapes', () => {
     for (const [key, d] of Object.entries(PRIMITIVES)) {
         if (d.local === true) continue;   // scene-local fields: the Validator runs this gate per authored object

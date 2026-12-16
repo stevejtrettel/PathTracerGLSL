@@ -386,6 +386,8 @@ exports[`scene-data textures (byte fingerprints) > h3-mesh-shadow 1`] = `
 }
 `;
 
+exports[`scene-data textures (byte fingerprints) > h3-open-box 1`] = `null`;
+
 exports[`scene-data textures (byte fingerprints) > h3-point 1`] = `null`;
 
 exports[`scene-data textures (byte fingerprints) > h3-seven 1`] = `null`;
@@ -837,6 +839,8 @@ exports[`scene-data textures (byte fingerprints) > rough-smooth-limit 1`] = `nul
 exports[`scene-data textures (byte fingerprints) > s3-arcs 1`] = `null`;
 
 exports[`scene-data textures (byte fingerprints) > s3-balls 1`] = `null`;
+
+exports[`scene-data textures (byte fingerprints) > s3-capsule-return 1`] = `null`;
 
 exports[`scene-data textures (byte fingerprints) > s3-disk-antipode 1`] = `null`;
 
