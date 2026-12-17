@@ -8,17 +8,17 @@
 //             interaction_surface_sample/_emission, material_is_emissive,
 //             environment_radiance, scene_material_properties, material_of.
 
-void kernel_score_miss(inout PathState s) {
+void kernel_score_miss(inout PathState s, int bounce) {
     // Deferred scoring, boundary case: the sample escaped to the environment.
-    s.radiance += s.throughput * combiner_w_env(s) * environment_radiance(s.ray.direction, s.ray.wl);
+    s.radiance += s.throughput * combiner_w_env(s, bounce) * environment_radiance(s.ray.direction, s.ray.wl);
 }
 
-void kernel_score_emitter_hit(inout PathState s, Hit hit, Direction wo) {
+void kernel_score_emitter_hit(inout PathState s, Hit hit, Direction wo, int bounce) {
     // Deferred scoring: emission keys on region_to (§6.2 — you receive emission from
     // the region ahead, NOT the owner; they differ at exits).
     int mat_emit = material_of(hit.region_to);
     if (!material_is_emissive(mat_emit, hit.region_to)) return;
-    s.radiance += s.throughput * combiner_w_emitter(s, hit) * interaction_surface_emission(mat_emit, wo, hit);
+    s.radiance += s.throughput * combiner_w_emitter(s, hit, bounce) * interaction_surface_emission(mat_emit, wo, hit);
 }
 
 bool kernel_sample_continuation(inout PathState s, Hit hit, int mat, Direction wo, MaterialProperties props, out InteractionSample bs) {

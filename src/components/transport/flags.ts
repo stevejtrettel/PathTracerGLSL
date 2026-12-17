@@ -53,6 +53,11 @@ export function flags(p: ProgramDescription) {
         envSelectLive: p.environmentSelectionLive,
         emitters: p.emitters.samplable,
         emittersPdf: p.emitters.lightingPdf,
+        /** Some light is a delta emitter (point/spot/directional/beam). */
+        deltaLights: p.emitters.deltaLights === true,
+        /** Some non-camera event can be delta (delta BSDF lobe or GRIN deflection); when
+         *  false, post-delta status equals `bounce == 0` and PathState omits prev_was_delta. */
+        deltaEvents: p.materials.deltaLobes === true || p.media.deflecting,
         rr: p.estimator.russianRoulette,
         /** T2's medium placement (impl-plan-equiangular): per-segment equiangular vs
          *  at-the-scatter-vertex. Only ever true when nee ∧ scattering. */

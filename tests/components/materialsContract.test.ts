@@ -64,5 +64,10 @@ describe('material model GLSL symbols (<id>_eval/_sample/_pdf/_emission)', () =>
             expect(new RegExp(`float\\s+${id}_pdf\\s*\\(`).test(d.glsl), `${id}_pdf`).toBe(true);
             expect(new RegExp(`Spectrum\\s+${id}_emission\\s*\\(`).test(d.glsl), `${id}_emission`).toBe(true);
         });
+
+        it(`${id} deltaLobes capability matches LOBE_DELTA usage in GLSL`, () => {
+            const stripped = d.glsl.split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+            expect(d.capabilities.deltaLobes === true).toBe(/\bLOBE_DELTA\b/.test(stripped));
+        });
     }
 });

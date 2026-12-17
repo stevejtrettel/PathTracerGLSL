@@ -15,9 +15,10 @@ import kernelPhaseGLSL from './kernel_phase.glsl?raw';
  *  T1 cannot score where it samples (the MIS weight is a function of the path EDGE,
  *  whose far endpoint doesn't exist yet) — these fields carry the record forward. */
 export function kernelStateFields(f: Flags): string[] {
-    const fields = [
-        '    bool prev_was_delta;     // kernel\'s record: camera "bounce" counts as delta (§6.2)',
-    ];
+    const fields: string[] = [];
+    if (f.deltaEvents) {
+        fields.push('    bool prev_was_delta;     // kernel\'s record: camera "bounce" counts as delta (§6.2)');
+    }
     if (f.mis) {
         fields.push(
             '    float prev_bsdf_pdf;     // kernel\'s record, MIS: the BSDF side of the power heuristic',
@@ -30,7 +31,8 @@ export function kernelStateFields(f: Flags): string[] {
 
 /** Init lines for the record (inside path_state_init). */
 export function kernelStateInit(f: Flags): string[] {
-    const lines = ['    s.prev_was_delta = true;'];
+    const lines: string[] = [];
+    if (f.deltaEvents) lines.push('    s.prev_was_delta = true;');
     if (f.mis) {
         lines.push('    s.prev_bsdf_pdf = 0.0;', '    s.prev_query = LightQuery(ray.origin, vec3(0.0), false);');
     }
@@ -45,8 +47,8 @@ export function kernelRecordFn(f: Flags): ShaderBlock {
         '// The query arrives from the SAME generated constructor the NEE call used at',
         '// this vertex — stored-context replay (fable-light-bvh §3.2 v1.5).',
         'void kernel_record(inout PathState s, float pdf, LightQuery q, bool is_delta) {',
-        '    s.prev_was_delta = is_delta;',
     ];
+    if (f.deltaEvents) lines.push('    s.prev_was_delta = is_delta;');
     if (f.mis) {
         lines.push('    s.prev_bsdf_pdf = pdf;', '    s.prev_query = q;');
     }

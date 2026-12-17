@@ -16,6 +16,7 @@ export const dielectricDescriptor: MaterialModelDescriptor = {
     albedo: { row: 'transmittance' },   // 1 for clear glass, the tint for tinted glass
     capabilities: {
         nonDeltaLobes: false,   // pure delta: eval ≡ 0, NEE skips (the generated guard)
+        deltaLobes: true,
         transmission: true,
         // Support is the SPHERE (the transmission branch scatters to the far side), but
         // the lobes are DELTA, so NEE never runs here and the two-sided query never

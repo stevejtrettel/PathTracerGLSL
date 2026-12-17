@@ -125,10 +125,12 @@ export interface MaterialModelDescriptor {
      *  transmittance (1 for clear glass), as OIDN's documentation recommends. */
     albedo: { row: string } | { fn: string };
     capabilities: {
-        /** Has lobes NEE can sample (false = pure delta: eval ≡ 0, shadow rays wasted).
-         *  Feeds material_has_nondelta_lobes directly. (Polarity flipped vs
-         *  module-anatomy §2's `deltaLobes` sketch for clarity — same fact.) */
+        /** Has lobes NEE can sample (false = pure delta or pure absorber/emitter: eval ≡ 0,
+         *  shadow rays wasted). Feeds material_has_nondelta_lobes directly. */
         nonDeltaLobes: boolean;
+        /** Sampler can emit a LOBE_DELTA event (e.g. smooth mirror/dielectric, or
+         *  rough_dielectric's index-matched pass-through). Default false. */
+        deltaLobes?: boolean;
         /** CROSSES THE INTERFACE: ior region-table exists, transport tracks eta_scale,
          *  current_medium switches, the thin-surface warning and the instance-batch
          *  exclusion apply. Deliberately NOT the same fact as `support` — see below. */

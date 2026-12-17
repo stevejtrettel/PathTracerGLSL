@@ -20,11 +20,11 @@
 
 // MARCH_CLEARANCE — the marched tier's self-intersection clearance: 2× the marcher's
 // acceptance cap (MARCH_EPSILON_MAX, march.glsl). Read by: marched hit fills (Hit.eps),
-// the generated march's restart floor, and the dispatcher's conservative Hit.eps seed.
+// the generated march's restart floor, and the dispatcher's conservative Hit.eps seed
+// when marched shapes are present (analytic/mesh-only programs seed with FP_UNCERTAINTY_ABS).
 // NEVER shrink it toward fp scale: a 2·march_epsilon(t) offset sits at a ZERO-margin
 // knife edge against the marcher's first acceptance test, and grazing escapes feed the
-// 16× stall-commit (the Aug 12 six-agent audit). Lives here, not march.glsl: the
-// dispatcher seed is emitted into every program, march code present or not.
+// 16× stall-commit (the Aug 12 six-agent audit).
 #define MARCH_CLEARANCE 0.001
 
 // SHADOW_BACKOFF — the far-end back-off of a shadow ray, keeping the LIGHT'S OWN

@@ -293,7 +293,7 @@ export function contributeIntersection(plan: RenderPlan): FeatureContribution {
             mesh: hasMesh && residualMeshes.length > 0,
             instanced: hasInstanced && !tableMode,
             table: tableMode,
-        }, containment, nonVolumeRegions, volumeRegionList, anyQuery),
+        }, containment, nonVolumeRegions, volumeRegionList, anyQuery, marchedTypes.size > 0),
     });
 
     const provides = [
@@ -337,6 +337,7 @@ function generateSceneIntersect(
     nonVolumeRegions: number[],
     volumeRegions: number[],
     anyQuery: boolean,
+    hasMarched: boolean,
 ): string {
     const lines: string[] = ['// Generated scene_intersect dispatcher'];
 
@@ -357,7 +358,9 @@ function generateSceneIntersect(
     lines.push('bool scene_intersect(Ray ray, out Hit hit) {');
     lines.push('    hit.wl = ray.wl;');
     lines.push('    hit.t = MAX_DIST;   // running nearest = far clip; rest of hit undefined until a backend fills it');
-    lines.push('    hit.eps = MARCH_CLEARANCE;   // conservative seed (the largest tier) — every arm overwrites; a missed arm degrades, never garbage');
+    lines.push(hasMarched
+        ? '    hit.eps = MARCH_CLEARANCE;   // conservative seed (the largest tier) — every arm overwrites; a missed arm degrades, never garbage'
+        : '    hit.eps = FP_UNCERTAINTY_ABS;   // analytic/mesh-only seed (every arm overwrites with fp_uncertainty(hit.p))');
     lines.push('    bool found = false;');
     if (arms.primitive) lines.push('    if (primitive_intersect(ray, hit)) found = true;');
     if (arms.mesh) lines.push('    if (mesh_intersect(ray, hit)) found = true;');

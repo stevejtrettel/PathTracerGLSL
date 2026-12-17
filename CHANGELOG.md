@@ -4,6 +4,41 @@ What was built, fixed, and measured, newest first. This is the project's history
 code works now, read [CLAUDE.md](CLAUDE.md), the docs it points to, and the code itself. When
 you finish a batch of work, add a dated entry here — not to CLAUDE.md.
 
+## 2026-12-17 — GLSL efficiency: geometry-only `lighting_pdf` and dead clearance/delta-flag pruning
+
+Eliminated wasted GPU work and dead struct/flag boilerplate in generated path-tracing shaders:
+
+- **Geometry-only `lighting_pdf`:**
+  - In [`lighting.ts`](src/compiler/generate/features/lighting.ts), `lightCtor(..., omitRadiance)`
+    emits `SPECTRUM_ZERO` for radiometric rows inside `lighting_pdf`, skipping `light_get_k()`
+    spectral/blackbody emission evaluation and dropping unused `light_hit.wl` reads.
+  - In [`lightTree.ts`](src/compiler/generate/features/lighting/lightTree.ts), BVH MIS programs
+    emit geometry-only `<kind>_light_geom_row(int li)` loaders that skip radiance-only texels,
+    `emissionHeader` fetches, and spectral evaluation; batch sphere arms construct
+    `SphereLight(rec.xyz, rec.w, SPECTRUM_ZERO)` directly without reading per-instance
+    emission attributes.
+  - Added regression coverage in [`lightingPdfGeomOnly.test.ts`](tests/compiler/lightingPdfGeomOnly.test.ts).
+- **Dead clearance & delta-flag specialization:**
+  - Seeded `hit.eps` with `FP_UNCERTAINTY_ABS` instead of `MARCH_CLEARANCE` in
+    [`intersection.ts`](src/compiler/generate/features/intersection.ts) when no marched SDF
+    shapes are present, letting tree-shaking strip `#define MARCH_CLEARANCE` from analytic and
+    mesh-only shaders.
+  - Added optional `emitters.deltaLights?: true` and `materials.deltaLobes?: true`
+    (registry-driven via `capabilities.deltaLobes` on
+    [`MaterialModelDescriptor`](src/components/descriptors.ts) and enforced against `LOBE_DELTA`
+    in [`materialsContract.test.ts`](tests/components/materialsContract.test.ts)) in
+    [`plan/types.ts`](src/compiler/plan/types.ts) and
+    [`programPlan.ts`](src/compiler/plan/programPlan.ts).
+  - In [`combiner.ts`](src/components/transport/combiner.ts),
+    [`kernel.ts`](src/components/transport/techniques/kernel/kernel.ts),
+    [`kernel.glsl`](src/components/transport/techniques/kernel/kernel.glsl), and
+    [`pt.ts`](src/components/transport/integrators/pt/pt.ts): gated `(ls.flags & LIGHT_DELTA)`
+    on `f.deltaLights` and replaced `s.prev_was_delta` with `bounce == 0` when no delta BSDF
+    lobes or GRIN deflections exist (`!f.deltaEvents`), allowing struct narrowing and dead-param
+    pruning to remove `LightSample.flags`, `InteractionSample.flags`, `PathState.prev_was_delta`,
+    `LIGHT_DELTA`, and `LOBE_DELTA` on delta-free scenes.
+  - Added regression coverage in [`deltaAndClearancePruning.test.ts`](tests/compiler/deltaAndClearancePruning.test.ts).
+
 ## 2026-12-17 — Ambient, transport, and registry modularity (zero shader diff)
 
 Consolidated constant-curvature space metadata onto `AmbientDescriptor`, broke the

@@ -69,6 +69,14 @@ export function modelTerminatesOnHit(id: MaterialModel): boolean {
     return id !== 'none' && (MATERIAL_MODELS[id]?.capabilities.terminatesOnHit ?? false);
 }
 
+/** True when this model's sampler can emit a LOBE_DELTA event (smooth mirror/dielectric
+ *  or rough_dielectric's index-matched pass-through). Fail-safe true for unregistered models. */
+export function modelDeltaLobes(id: MaterialModel): boolean {
+    if (id === 'none') return false;
+    const d = MATERIAL_MODELS[id];
+    return d === undefined ? true : d.capabilities.deltaLobes === true;
+}
+
 /** THE two-sided-shading predicate (fable-rough-dielectric §3.1) — the one place the
  *  `support` fact is combined with delta-ness, so no consumer re-spells the conjunction:
  *  a receiver can be lit from BELOW its shading normal exactly when its BSDF's support

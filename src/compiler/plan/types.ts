@@ -183,6 +183,9 @@ export interface EmittersDesc {
      *  `u_light_selpdf[i]` (CPU-recomputed) instead of literals. FALSE → byte-identical to
      *  the pre-driven emitters (constant scenes are unaffected). */
     driven: boolean;
+    /** Some light in the program is a delta emitter (point, spot, directional, beam).
+     *  Omitted when false. */
+    deltaLights?: true;
 }
 
 export interface IntersectionDesc {
@@ -256,6 +259,8 @@ export interface MaterialsDesc {
      *  model 'emitter'). Gates the generated `material_terminates` predicate and early
      *  break in transport before NEE and continuation sampling. */
     terminatesOnHit: boolean;
+    /** Some present material model can emit a LOBE_DELTA event. Omitted when false. */
+    deltaLobes?: true;
     /** If every reader of p has an identity frame, reuse the world point. */
     separateLocal?: true;
     /** Only those owners whose hits supply a chart to this program. */

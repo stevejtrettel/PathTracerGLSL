@@ -335,7 +335,7 @@ function walk(p: ProgramDescription, f: Flags): ShaderBlock {
 /** Stage 1: intersect the next boundary and, in media scenes, advance through the current medium. */
 function walkSegmentAdvance(f: Flags, maxBounces: number): string[] {
     if (!f.media) {
-        return ['        if (!scene_intersect(s.ray, hit)) { kernel_score_miss(s); break; }'];
+        return ['        if (!scene_intersect(s.ray, hit)) { kernel_score_miss(s, bounce); break; }'];
     }
     const lines = [
         '        bool boundary = scene_intersect(s.ray, hit);',
@@ -377,7 +377,7 @@ function walkSegmentAdvance(f: Flags, maxBounces: number): string[] {
     }
     lines.push(
         '        }',
-        '        if (!boundary) { kernel_score_miss(s); break; }',
+        '        if (!boundary) { kernel_score_miss(s, bounce); break; }',
         ...(f.uniformAmbientOnly ? [] : [
             '',
             '        // §4.4 self-heal: a missed boundary event mistracks one segment and repairs here.',
@@ -460,14 +460,14 @@ function walkSurfaceEmission(f: Flags, maxBounces: number, aovs: string[]): stri
             ...aovs.map((name) => `            aov_${name} = ${name}_aov(mat, hit, wo, props, s.throughput);`),
             '        }',
             '',
-            '        kernel_score_emitter_hit(s, hit, wo);   // settle last bounce\'s deferred estimate',
+            '        kernel_score_emitter_hit(s, hit, wo, bounce);   // settle last bounce\'s deferred estimate',
             ...(f.terminatesOnHit ? ['        if (material_terminates(mat)) break;   // pure emitter/absorber: no scatter, skip NEE & continuation'] : []),
             `        if (bounce == ${maxBounces}) break;   // budget reached: emission is the last term counted`,
         ];
     }
     return [
         '        Direction wo = -ray_tangent_at(s.ray, hit.p);',
-        '        kernel_score_emitter_hit(s, hit, wo);   // settle last bounce\'s deferred estimate',
+        '        kernel_score_emitter_hit(s, hit, wo, bounce);   // settle last bounce\'s deferred estimate',
         ...(f.terminatesOnHit ? ['        if (material_terminates(mat)) break;   // pure emitter/absorber: no scatter, skip NEE & continuation'] : []),
         `        if (bounce == ${maxBounces}) break;   // budget reached: emission is the last term counted`,
         '        MaterialProperties props = scene_material_properties(mat, hit.localP, hit.p, hit.uv, hit.element, hit.wl);',

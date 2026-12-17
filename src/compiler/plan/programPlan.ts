@@ -9,7 +9,7 @@ import type { SceneDescription, RenderStrategy, MaterialModel, SpectrumValue } f
 import { mediumRoutesToTracking, mediumWeightsAbsorption, mediumScatters, isMeshObject, isInstancedObject } from '../types.js';
 import type { SceneFeatures } from '../analyze/types.js';
 import { resolveColorProperty } from './values.js';
-import { MATERIAL_MODELS, modelTwoSidedShading, modelTerminatesOnHit, modelIndexRow } from '../../components/materials/index.js';
+import { MATERIAL_MODELS, modelTwoSidedShading, modelTerminatesOnHit, modelDeltaLobes, modelIndexRow } from '../../components/materials/index.js';
 import { LIGHT_KINDS, DEFAULT_LIGHT_SELECTION } from '../../components/lights/index.js';
 import { isRadiometric } from '../../components/descriptors.js';
 import { tonemapModel } from '../../components/tonemap/index.js';
@@ -204,6 +204,7 @@ export function planProgram(
             surfacePdf: mis,
             twoSidedShading: lighting !== null && brdfModels.some(modelTwoSidedShading),
             terminatesOnHit: brdfModels.some(modelTerminatesOnHit),
+            ...(brdfModels.some(modelDeltaLobes) ? { deltaLobes: true as const } : {}),
             ...(emissionCones.length > 0 ? { emissionCones } : {}),
             ...((illustration?.shaders.some(s => s.calls.includes('surface_color'))
                 || measurement.aovs?.some(name => AOVS[name].requires.includes('material_albedo'))) ? { albedo: true as const } : {}),
@@ -233,6 +234,7 @@ export function planProgram(
             samplable: samplableEmitters,
             lightingPdf: samplableEmitters && mis,
             driven: lighting !== null && lights.some((l) => Object.values(l.values).some(isDrivenRadiometric)),
+            ...(lighting !== null && lights.some((l) => LIGHT_KINDS[l.kind].delta) ? { deltaLights: true as const } : {}),
         },
         environment: illustration && illustration.reflection?.type !== 'environment' ? { type: 'none' } : resolveEnvironment(scene.environment),
         environmentSamplable: envSamplable,

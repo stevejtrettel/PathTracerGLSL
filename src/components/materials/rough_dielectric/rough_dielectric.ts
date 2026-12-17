@@ -29,6 +29,7 @@ export const roughDielectricDescriptor: MaterialModelDescriptor = {
     albedo: { row: 'transmittance' },   // 1 for clear glass, the tint for tinted glass
     capabilities: {
         nonDeltaLobes: true,    // glossy on BOTH lobes: NEE samples it, MIS weights against the pdf
+        deltaLobes: true,       // index-matched (n_i == n_t) interface collapses to LOBE_DELTA pass-through
         transmission: true,     // crosses the interface: ior row, eta_scale, current_medium
         // THE combination the capability split exists for (fable-rough-dielectric §3.1):
         // the first model that is both sphere-support and non-delta, so NEE runs at a
