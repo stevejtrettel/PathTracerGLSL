@@ -64,14 +64,13 @@
 #define GRIN_BISECT_ITERS 8     // exit refinement: crossing bracketed to n·h/2^8 before the pull-back
 #endif
 // GRIN_EXIT_PULLBACK — how far INSIDE the wall the handoff point lands. Keyed to the
-// WALKER'S OWN residuals, never to fp (impl-plan-epsilon-discipline; the Aug 12 audit
-// killed an fp-relative re-key): the bisection above brackets the crossing only to
-// ds/2^GRIN_BISECT_ITERS ≤ GRIN_DS_MAX·(1+GRIN_DTOL/2)/256 ≈ 2.0e-4, and a MARCHED wall
+// walker's own residuals, never to fp: the bisection brackets the crossing only to
+// ds/2^GRIN_BISECT_ITERS ≤ GRIN_DS_MAX·(1+GRIN_DTOL/2)/256 ≈ 2.0e-4, and a marched wall
 // additionally has its acceptance band (march_epsilon ≤ 5e-4) — the handoff must land
-// strictly inside `med`, because the walk neither flips current_medium nor re-spawns
-// there (pt.ts): an outside landing makes the next call rewind and burn bounces. Must
-// also stay BELOW the t_max micro-segment guard (min(n0·GRIN_STEP, GRIN_DS_MAX)) or the
-// handoff never terminates. Coupling pinned by tests/components/epsilonCoupling.test.ts.
+// strictly inside `med` so the next iteration's scene_intersect locates the boundary hit.
+// The walk's grin_handoff flag skips medium_sample on that handoff hop, so the walker
+// charges the exact full arc to the wall once and the pullback introduces no overlap.
+// Coupling pinned by tests/components/epsilonCoupling.test.ts.
 #ifndef GRIN_EXIT_PULLBACK
 #define GRIN_EXIT_PULLBACK 0.002
 #endif
@@ -116,14 +115,10 @@ vec3 grin_grad_n(int med, vec3 p, Wavelengths wl) {
 
 // Is p still inside this walker's medium? `med` is a MATERIAL id — the dispatcher passes the
 // material, and ior_at / scene_medium_properties take the same id — so the exit test asks
-// the material at p, via material_of. (Until Sep 25 2026 it compared scene_region_at's REGION
-// id with `med` directly, which is right only when the two numberings coincide: in every GRIN
-// demo the lens was region 1 AND material 1, but in the six-plane furnaces it is region 6 and
-// material 1 or 2, so the walker "left" at its first step, rewound outside, re-entered, and
-// burned the bounce budget — those lenses rendered black.) Leaving the MEDIUM rather than the
-// region is also the physically right exit: a wall between two regions of the same material
-// has the same n(p) on both sides, so walking through it changes nothing; and an ambient GRIN
-// medium (region −1) is handled by the same test.
+// the material at p, via material_of. Leaving the MEDIUM rather than the region is also the
+// physically right exit: a wall between two regions of the same material has the same n(p) on
+// both sides, so walking through it changes nothing; and an ambient GRIN medium (region −1)
+// is handled by the same test.
 bool grin_inside(int med, vec3 p) {
     return material_of(scene_region_at(p)) == med;
 }
@@ -133,17 +128,11 @@ vec3 grin_force(int med, vec3 r, Wavelengths wl) {
     return grin_n(med, r, wl) * grin_grad_n(med, r, wl);
 }
 
-// Interior basic-radiance factor (impl-plan-grin-interface): along a curved ray in varying n,
-// L/n² is invariant, so camera-path throughput over the interior carries (n_in/n_out)² — the
-// continuous twin of the dielectric's η² line. |T| = n is carried by the integrator, so the
-// factor is free — and |T|, not a fresh ior_at(p), is the RIGHT n here: Verlet exactly
-// conserves a nearby "shadow" Hamiltonian, whose index along the computed trajectory is |T|,
-// so ratios of |T| are consistent with the ray actually traced. (Sep 25 2026, measured:
-// evaluating n exactly at the exit/event points instead biased grin-furnace-scatter +0.25%,
-// 0.40101 ± 0.00002 over salts; the |T| form reads 0.4000.) Mirrored into ms.eta_scale so the §7.2 RR metric divides the compression
-// back out (exactly the surface transmission site's bookkeeping). Books close: enter (1/n_A)²
-// · interior (n_A/n_B)² · exit (n_B/1)² = 1 for a lossless region — and under the continuous
-// n→1 wall contract the factor is 1, so 'none'-wall scenes are unchanged.
+// Interior basic-radiance factor: along a curved ray in varying n, L/n² is invariant, so
+// camera-path throughput over the interior carries (n_in/n_out)² — the continuous twin of the
+// dielectric's η² factor. |T| = n is carried by the symplectic integrator, so ratios of |T|
+// stay consistent with the shadow Hamiltonian of the ray actually traced. Mirrored into
+// ms.eta_scale so Russian roulette divides the compression back out.
 void grin_finish(inout MediumSample ms, float n_in, float n_out, Spectrum absorb) {
     float er = n_out / n_in;              // n_in floored by grin_n; n_out = |T| > 0
     ms.weight    = absorb / (er * er);
@@ -174,43 +163,23 @@ MediumSample grin_no_return(MediumSample ms, float t_max) {
 }
 
 // Seam-1 GRIN arm: integrate the ray ODE from ray.origin/direction until the ray leaves region
-// `med`; return the bent ray from just INSIDE the wall (deflected outcome). The wall interaction
-// is NOT subsumed (impl-plan-grin-interface): the walk spawns the exit ray, the next iteration's
-// scene_intersect hits the boundary from inside, and the wall's MATERIAL decides the interface —
-// 'none' pass-through (continuous n, v1) or dielectric Snell/Fresnel/TIR with the local n at the
-// exit point (ior_of(region, p) = this medium's formula). The walker walks; the wall decides.
+// `med`; return the bent ray parked just INSIDE the wall (deflected outcome). The walk marks
+// grin_handoff so the next iteration skips medium_sample and lets the wall's surface material
+// decide the boundary ('none' pass-through or dielectric Snell/Fresnel/TIR with local n(p)).
+// Absorption and emission are charged over the full arc to the wall crossing once, here.
 MediumSample medium_sample_grin(int med, Ray ray, float t_max, vec2 xi) {
     MediumSample ms;
     ms.scattered = false;
     ms.radiance = SPECTRUM_ZERO;
-
-    float n0 = grin_n(med, ray.origin, ray.wl);
-
-    // THE t_max GUARD: the straight-line boundary (scene_intersect's hit.t) is within one step
-    // — fly straight instead of relaunching the walker on a sub-resolution segment (this is
-    // what terminates the near-wall handoff: the previous deflected return parked the ray
-    // GRIN_EXIT_PULLBACK inside the wall). Deflection below one step is below the integrator's
-    // resolution anyway — declared, consistent truncation. Transmitted outcome: the walk falls
-    // through to the surface hit and the wall material fires there. Emission over the
-    // micro-segment rides the E1.5 closed form (n change is sub-resolution — factor 1).
-    if (t_max <= min(n0 * GRIN_STEP, GRIN_DS_MAX)) {
-        MediumProperties mg = scene_medium_properties(med, ray.origin, ray.wl);
-        ms.deflected = false;
-        ms.eta_scale = 1.0;
-        ms.t = t_max;
-        ms.weight = spectrum_exp(-mg.sigma_a * t_max);
-        ms.radiance = medium_emission(mg) * medium_absorption_integral(mg.sigma_a, t_max);
-        return ms;
-    }
-
     ms.deflected = true;
     ms.t = 0.0;
 
+    float n0 = grin_n(med, ray.origin, ray.wl);
     vec3 r = ray.origin;
     vec3 T = n0 * ray.direction;               // T = n·(unit tangent) at the actual entry index
-    vec3 F = grin_force(med, r, ray.wl);               // carried across steps — velocity Verlet reuses it
-    Spectrum absorb = SPECTRUM_ONE;                // transmittance so far along the bent path
-    float round_comp = 1.0;                         // the roulette's survivor compensation
+    vec3 F = grin_force(med, r, ray.wl);       // carried across steps — velocity Verlet reuses it
+    Spectrum absorb = SPECTRUM_ONE;            // transmittance so far along the bent path
+    float round_comp = 1.0;                    // the roulette's survivor compensation
 
     for (int i = 0; i < GRIN_MAX_ROUNDS * GRIN_ROUND_STEPS; i++) {
         if (!grin_round_survives(i, round_comp)) return grin_no_return(ms, t_max);
@@ -219,11 +188,8 @@ MediumSample medium_sample_grin(int med, Ray ray, float t_max, vec2 xi) {
         // the limiters and the capture test need no extra field evaluation.
         float n = length(T);
 
-        // CAPTURE (black-hole horizon): the ray has essentially reached the singular point —
-        // nothing returns from BEYOND it, so what remains is exactly the radiance already
-        // collected along the sightline (ms.radiance — glowing gas in front of the hole
-        // stays visible; the plunge itself contributes zero). A deterministic zero-weight
-        // terminator: the walk's throughput goes to zero and roulette reaps the path.
+        // Capture (black-hole horizon): nothing returns from beyond it; keep radiance already
+        // collected along the sightline and zero the path throughput.
         if (n > GRIN_CAPTURE) return grin_no_return(ms, t_max);
 
         // The adaptive step: h·n ≤ DS_MAX (coordinate cap) and h·|∇n| ≤ DTOL (field-change
@@ -235,17 +201,12 @@ MediumSample medium_sample_grin(int med, Ray ray, float t_max, vec2 xi) {
         vec3 T_half = T + 0.5 * h * F;
         vec3 r_next = r + h * T_half;
 
-        // Exit: the drift crossed out of the region (geometry-free interior ⇒ leaving `med` is
-        // the only boundary). Bisect the drift segment for the crossing, then PULL BACK
-        // GRIN_EXIT_PULLBACK along the drift so the returned point sits strictly INSIDE the
-        // wall (above the bisection residual AND a marched wall's acceptance band — see the
-        // define) with the exit hit at t ≈ GRIN_EXIT_PULLBACK in ALL geometries including
-        // grazing (the pull-back is along the RAY, so the wall-hit distance is
-        // angle-independent to first order). The exit direction is the drift
-        // tangent T_half — deliberately NOT the second half-kick, which would evaluate ∇n
-        // beyond the GRIN_GRAD_EPS band outside the region, where authored formulas need not
-        // be finite (the contract at grin_grad_n). Absorption/emission
-        // charge only the traveled fraction of the step.
+        // Exit: the drift crossed out of `med`. Bisect the drift segment for the wall crossing,
+        // charge absorption and emission over the exact remaining arc t_cross, then park exit_p
+        // GRIN_EXIT_PULLBACK inside the wall along the drift tangent T_half (deliberately not
+        // the second half-kick, which would evaluate ∇n outside the region). If pulling back
+        // past r would leave a thin region or cross behind the entry wall, fall back to r
+        // (guaranteed inside `med` by loop invariant).
         if (!grin_inside(med, r_next)) {
             float lo = 0.0, hi = 1.0;
             for (int j = 0; j < GRIN_BISECT_ITERS; j++) {
@@ -253,15 +214,14 @@ MediumSample medium_sample_grin(int med, Ray ray, float t_max, vec2 xi) {
                 if (grin_inside(med, r + (mid * h) * T_half)) lo = mid; else hi = mid;
             }
             float n_exit  = length(T_half);
-            float t_cross = hi * h * n_exit;                       // world distance from r to the crossing
-            float t_exit  = t_cross - GRIN_EXIT_PULLBACK;          // may rewind past r at grazing — by design
+            float t_cross = hi * h * n_exit;
             MediumProperties me = scene_medium_properties(med, r, ray.wl);
-            float ds_exit = max(t_exit, 0.0);
-            Spectrum tre = spectrum_exp(-me.sigma_a * ds_exit);
-            ms.radiance += round_comp * absorb * ((n0 * n0) / (n * n)) * medium_emission(me) * medium_absorption_integral(me.sigma_a, ds_exit);
+            Spectrum tre = spectrum_exp(-me.sigma_a * t_cross);
+            ms.radiance += round_comp * absorb * ((n0 * n0) / (n * n)) * medium_emission(me) * medium_absorption_integral(me.sigma_a, t_cross);
             absorb *= tre;
             ms.exit_dir = normalize(T_half);
-            ms.exit_p   = r + t_exit * ms.exit_dir;
+            ms.exit_p   = r + (t_cross - GRIN_EXIT_PULLBACK) * ms.exit_dir;
+            if (!grin_inside(med, ms.exit_p)) ms.exit_p = r;
             grin_finish(ms, n0, n_exit, round_comp * absorb);
             return ms;
         }
@@ -285,20 +245,19 @@ MediumSample medium_sample_grin(int med, Ray ray, float t_max, vec2 xi) {
     return grin_no_return(ms, t_max);
 }
 
-// Seam-1 GRIN SCATTERING arm (impl-plan-grin-media batch 2): the analytic arm's channel-MIS
-// (fable-volumetric-component §4, pbrt-v3 uniform channel selection) transcribed to ARC LENGTH.
-// For CONSTANT σ_t (Validator-guaranteed on a scattering deflecting medium) free flight along
-// the bent path obeys the same exponential law in arc length, so the draw happens UP FRONT and
-// the Verlet walk just finds where the sampled arc lands: a scatter event inside the region
-// (the EVENT RAY — drift point + tangent — rides exit_p/exit_dir; a bent event is not
-// recomputable from (origin, dir, t)), or the wall first (the survive weight at the DISCOVERED
-// exit arc — the same measure split with t_max discovered rather than passed). Every outcome
-// carries the interior (n₀/n)² basic-radiance factor with its eta_scale mirror. No emission
-// here (σ_s + ε on a deflecting medium is Validator-rejected — the declared cut).
+// Seam-1 GRIN SCATTERING arm: the analytic arm's uniform-channel-MIS estimator transcribed to
+// arc length. For constant σ_t (Validator-guaranteed on a scattering deflecting medium), free
+// flight along the bent path obeys the same exponential law in arc length, so the target arc s*
+// is drawn up front and the Verlet walk checks whether s* lands before the wall crossing.
+// On survival to the wall, the exact full-arc weight T(s_wall) / average(T(s_wall)) is charged
+// here; the next iteration's grin_handoff skips medium_sample so the pullback band is never
+// double-sampled. Every outcome carries the interior (n₀/n)² factor with its eta_scale mirror.
 MediumSample medium_sample_grin_scatter(int med, Ray ray, float t_max, vec2 xi) {
     MediumSample ms;
     ms.scattered = false;
     ms.radiance = SPECTRUM_ZERO;
+    ms.deflected = true;
+    ms.t = 0.0;
 
     MediumProperties m0 = scene_medium_properties(med, ray.origin, ray.wl);
     Spectrum sigma_t = m0.sigma_a + m0.sigma_s;       // constant over the region (Validator)
@@ -310,31 +269,6 @@ MediumSample medium_sample_grin_scatter(int med, Ray ray, float t_max, vec2 xi) 
     // A zero-rate channel has no finite collision. Its placeholder arc is never
     // consumed by either event branch, including when xi.y is exactly zero.
     float s_star = sc > 0.0 ? -log(1.0 - xi.y) / sc : 0.0;
-
-    // t_max guard (the near-wall handoff terminator, as in the deterministic arm): resolve
-    // the analytic decision directly on the straight micro-segment.
-    if (t_max <= min(n0 * GRIN_STEP, GRIN_DS_MAX)) {
-        ms.deflected = false;
-        ms.eta_scale = 1.0;
-        if (sc > 0.0 && s_star < t_max) {
-            Spectrum tr  = spectrum_exp(-sigma_t * s_star);
-            float    pdf = spectrum_average(sigma_t * tr);
-            ms.scattered = true;
-            ms.t         = s_star;
-            ms.exit_p    = ambient_geodesic(ray.origin, ray.direction, s_star);
-            ms.exit_dir  = ray_tangent_at(ray, ms.exit_p);
-            ms.weight    = m0.sigma_s * tr / max(pdf, 1e-20);
-        } else {
-            Spectrum tr  = spectrum_exp(-sigma_t * t_max);
-            float    pdf = spectrum_average(tr);
-            ms.t         = t_max;
-            ms.weight    = tr / max(pdf, 1e-20);
-        }
-        return ms;
-    }
-
-    ms.deflected = true;   // default outcome: carried to the wall (overwritten on scatter/capture)
-    ms.t = 0.0;
 
     vec3 r = ray.origin;
     vec3 T = n0 * ray.direction;
@@ -382,18 +316,17 @@ MediumSample medium_sample_grin_scatter(int med, Ray ray, float t_max, vec2 xi) 
             return ms;
         }
 
-        // The wall comes first → survive-to-boundary handoff (pull-back as in the
-        // deterministic arm). Transmittance is charged to the HANDOFF point (the pulled-back
-        // micro-segment is re-charged by the guard next iteration); the pdf is the true
-        // probability of the branch taken — P(s* past the wall). The ε-order mismatch is
-        // the same declared class as the straight micro-segment truncation.
+        // The wall comes first → survive-to-boundary handoff over the exact full arc s_wall.
+        // The walk's grin_handoff skips medium_sample on the next iteration, so the geometric
+        // pullback band is never re-sampled or double-attenuated.
         if (ds_wall <= ds) {
-            float t_exit = ds_wall - GRIN_EXIT_PULLBACK;
+            float s_wall = s_acc + ds_wall;
             float er = n_half / n0;
-            Spectrum tr  = spectrum_exp(-sigma_t * (s_acc + max(t_exit, 0.0)));
-            float    pdf = spectrum_average(spectrum_exp(-sigma_t * (s_acc + ds_wall)));
+            Spectrum tr  = spectrum_exp(-sigma_t * s_wall);
+            float    pdf = spectrum_average(tr);
             ms.exit_dir  = normalize(T_half);
-            ms.exit_p    = r + t_exit * ms.exit_dir;
+            ms.exit_p    = r + (ds_wall - GRIN_EXIT_PULLBACK) * ms.exit_dir;
+            if (!grin_inside(med, ms.exit_p)) ms.exit_p = r;
             ms.weight    = round_comp * tr / (max(pdf, 1e-20) * er * er);
             ms.eta_scale = er * er;
             return ms;

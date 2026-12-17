@@ -15,12 +15,16 @@ What the walk owns (and techniques don't):
   throughput.
 - **Region discipline**: §4.4 self-heal (`hit.region_from != current_medium` repairs
   one mistracked segment), null-interface crossings (`is_null_interface` — pass
-  through, `bounce--`, own safety counter), transmission tracking
-  (`current_medium = hit.region_to`, `eta_scale` accumulation).
-- **Termination**: the bounce budget (`measurement.maxBounces` — a declared
-  truncation) and the generated `roulette` — §7.2 pinned: once per iteration, AFTER
-  `throughput *= weight`, survival keyed on post-weight throughput (η²-corrected when
-  transmission exists), ONE function for both call sites.
+  through, `bounce--`, bounded by `measurement.maxNullCrossings`), GRIN wall-exit
+  handoff (`grin_handoff` skips `medium_sample` on the micro-hop back to the wall),
+  and transmission tracking (`current_medium = hit.region_to`, `eta_scale` accumulation).
+- **AOV capture & dispersion**: first non-null surface (`bounce == 0`) records declared
+  `measurement.aovs` weighted by arrival throughput; dispersive interfaces trigger
+  one-time hero wavelength collapse (`collapse_wavelengths`).
+- **Termination**: the bounce budget (`measurement.maxBounces` — a declared truncation),
+  `material_terminates` for pure emitters/absorbers, surface `roulette` (post-weight
+  throughput, η²-corrected when transmission or GRIN exists), and `roulette_interior`
+  (keyed on `medium_survival` for weighted-absorption scattering media).
 - **Spawning**: `ray_spawn(hit, bs.wi)` — escape to wi's side along the geodesic.
 
 The event order at a surface is the estimator's anatomy in four lines:
@@ -29,5 +33,5 @@ settle T1's deferred estimate (`kernel_score_emitter_hit`) → run T2 locally
 terminate/spawn. Medium events mirror it without the cosine and without a surface
 offset.
 
-New integrators (one-shot, Whitted, debug probes) are new walks HERE composing the
-same technique functions — the techniques and combiner don't change.
+New integrators are registered as `IntegratorDescriptor` entries in
+`integrators/index.ts`, composing the same technique functions.

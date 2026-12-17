@@ -1,6 +1,6 @@
 // In Euclidean space the orthonormal basis is the same at every point.
 
-float spawn_eps_fp(Point p) { return fp_uncertainty(p); }
+float spawn_eps_fp(Point p, Direction n) { return fp_uncertainty(p); }
 
 Point ambient_geodesic(Point origin, Direction dir, float t) {
     return origin + dir * t;

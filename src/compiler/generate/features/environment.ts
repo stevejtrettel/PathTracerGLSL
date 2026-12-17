@@ -55,7 +55,7 @@ function chartBlocks(chart: string) {
 
 /** Per-chart table dimensions live on separate parameter paths (they differ: W×H vs N×N). */
 function sizeParamPath(chart: string): string {
-    return chart === 'octahedral' ? 'env.sizeOct' : 'env.size';
+    return ENV_CHARTS[chart].sizeParam;
 }
 
 // Constant env, samplable (D6 opt-in): uniform-sphere sampling, pdf = 1/(4π) exactly.
@@ -162,9 +162,9 @@ export function contributeEnvironment(plan: RenderPlan, bag: DiagnosticBag): Fea
             const names = envTableNames(chart, compensation);
             // Chart files before the radiance/sampler, after the map (which they may need).
             blocks.splice(1, 0, ...chartBlocks(chart).filter((b) => b.origin !== EQUIRECT_MAP.origin));
-            if (chart === 'octahedral') {
-                blocks.splice(1, 0, ROTATE_BLOCK);    // rotate before its caller (the octahedral chart)
-                uniforms.push(rotCsUniform(rotation));   // its matrix rotation ships u_envRotCS
+            if (ENV_CHARTS[chart].rotationMode === 'cosSin') {
+                blocks.splice(1, 0, ROTATE_BLOCK);    // rotate before its caller
+                uniforms.push(rotCsUniform(rotation));   // matrix rotation ships u_envRotCS
             }
             blocks.push({ origin: 'components/env/sampler_cdf.glsl', source: `const bool ENV_COMPENSATED = ${compensation};\n` + envSamplerCdfGLSL });
             textures.push(
@@ -189,9 +189,6 @@ export function contributeEnvironment(plan: RenderPlan, bag: DiagnosticBag): Fea
         // radiance is environment_radiance(ls.wi, wl) by the T4 unification.
         const intensity = env.intensity;   // C2: plan-resolved, no re-defaulting
         const rotation = env.rotation;
-        // u_envRotation (the additive angle) is minted below ONLY for the equirect chart; the
-        // radiance body + octahedral chart use the shipped cos/sin (u_envRotCS). The env.rotation
-        // PARAMETER is always live (it drives both derived uniforms).
         const uniforms: PlannedUniform[] = [
             { name: 'u_envIntensity', type: 'float', parameterPath: 'env.intensity', default: intensity },
         ];
@@ -202,11 +199,6 @@ export function contributeEnvironment(plan: RenderPlan, bag: DiagnosticBag): Fea
         const { chart, compensation } = plan.program.estimator.envSampler;
         const blocks = [
             ROTATE_BLOCK,   // the radiance body below always calls env_rotate_cs
-            // env_rotate_y(dir, +rot) evaluates the formula at the TABLE azimuth — the exact
-            // direction-space form of the chart's rotation term, so the direct-eval'd field
-            // and the CDF (baked unrotated, sampled through the chart) agree under rotation.
-            // GLSL params are value copies: reassigning `dir` scopes the rotation to the
-            // formula without touching the author's expression.
             { origin: ORIGIN, source: radianceFn(`dir = env_rotate_cs(normalize(dir), u_envRotCS);\n    return ${skyRadiance(glslValue(`(${env.glsl.source})`))};`) },
         ];
         // Procedural radiance always uses the matrix rotation → always ships u_envRotCS.
@@ -221,8 +213,7 @@ export function contributeEnvironment(plan: RenderPlan, bag: DiagnosticBag): Fea
                 { name: 'u_envCdfMarg', source: `extern:${names.marg}` },
             );
             uniforms.push({ name: 'u_envSize', type: 'vec2', parameterPath: sizeParamPath(chart), default: [1, 1] });
-            // The equirect chart applies rotation ADDITIVELY (needs the angle, not cos/sin).
-            if (chart === 'equirect') uniforms.push({ name: 'u_envRotation', type: 'float', parameterPath: 'env.rotation', default: rotation });
+            if (ENV_CHARTS[chart].rotationMode === 'angle') uniforms.push({ name: 'u_envRotation', type: 'float', parameterPath: 'env.rotation', default: rotation });
         }
         return {
             ...emptyContribution('environment'),

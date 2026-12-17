@@ -13,6 +13,7 @@
 
 import type { MeshObject, ObjectDescription } from '../../../compiler/types.js';
 import { buildBVH, type AABB } from '../../accel/bvh/bvh.js';
+import { AMBIENT_SPACES } from '../../ambient/index.js';
 
 /** Radius about the authored pivot. A single dilation preserves the
  * straight faces and leaves the source buffers and local BVH untouched. */
@@ -26,9 +27,9 @@ export function meshExtent(positions: Float32Array): number {
 
 /** Convert the requested intrinsic bounding radius to projective units. */
 export function meshChartScale(ambient: string, extent: number, scale: number): number {
-    if (extent === 0 || ambient === 'euclidean') return scale;
-    const radius = scale * extent;
-    return (ambient === 'spherical' ? Math.tan(radius) : Math.tanh(radius)) / extent;
+    if (extent === 0) return scale;
+    const chart = AMBIENT_SPACES[ambient]?.chartMesh;
+    return chart ? chart.chartScale(extent, scale) : scale;
 }
 
 /** The scene's meshes in scene order — index IS the mesh ordinal (see header). */

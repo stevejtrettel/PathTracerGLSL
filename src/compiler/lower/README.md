@@ -5,9 +5,10 @@ Post-assembly GLSL ES 3.00 AST optimization and formatting pipeline.
 The compiler authors clean, general GLSL in `src/components/` and emits per-scene
 specializations in `src/compiler/generate/`. After feature blocks are merged,
 `lowerShaderBlocks()` parses the assembled `ShaderBlock[]` into an exact GLSL ES 3.00
-AST, iterates until no pass reports a change or twelve rounds have run, then returns the
-printed blocks and the names of surviving uniform declarations. The blocks preserve
-source provenance for `BlockMapping`.
+AST, tree-shakes unreachable component code first, iterates passes until no pass reports
+a change or twelve rounds have run, and returns the printed blocks, surviving uniform
+declarations, AST-collected sampler uniforms, and whether the fixpoint converged. The
+blocks preserve source provenance for `BlockMapping`.
 
 ## Module Layout
 
@@ -16,7 +17,7 @@ The dependency graph is strictly acyclic:
 ```
 ast.ts
  ├── parser.ts       — Lexer + recursive-descent GLSL ES 3.00 parser (ShaderBlock[] -> GlslProgram)
- ├── analysis.ts     — Shared AST helpers (cloning, structural equality, pure-fn analysis, TypeEnv)
+ ├── analysis.ts     — Shared AST helpers (visit/map, cloning, structural equality, pure-fn analysis, TypeEnv)
  │    ├── fold.ts    — Constant folding, SPECTRUM_ZERO/ONE identities, dead-branch/local pruning,
  │    │                decl/assign merging, pure-var sinking, loop-invariant pure-call hoisting
  │    ├── inline.ts  — Trivial wrapper inlining, builder collapse, fused shadow-ray length,
@@ -26,7 +27,7 @@ ast.ts
  │                     elimination, dead parameter / unused RNG arg elision, 1-field struct unboxing
  ├── comments.ts     — Post-lowering concise header, function-family, and transport-loop comments
  ├── printer.ts      — Pretty-printer with monotonic section banners and contiguous BlockMapping output
- └── index.ts        — Fixpoint driver (`lowerShaderBlocks`) & public exports
+ └── index.ts        — Fixpoint driver (`lowerShaderBlocks`), AST sampler collector, & public exports
 ```
 
 ## Design Invariants

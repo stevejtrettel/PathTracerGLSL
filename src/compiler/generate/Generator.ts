@@ -24,7 +24,14 @@ export function generate(
 
     const pictures = plan.pipeline.pictures;
     const doc = buildShaderDocContext(plan, scene.id, strategy.id);
-    const { shaders, sourceMaps: blockMaps, mainUniforms } = buildShaders(merged, rendererId, plan.program.view.tonemap, pictures, doc);
+    const { shaders, sourceMaps: blockMaps, mainUniforms, programSamplers, mainConverged } = buildShaders(
+        merged, rendererId, plan.program.view.tonemap, pictures, doc,
+    );
+    if (!mainConverged) {
+        bag.warning('invalid-setting',
+            `Program '${rendererId}-main' reached the GLSL lowering round cap before converging to a fixed point`)
+            .add();
+    }
 
     // WebGL2 guarantees 4 draw buffers (MAX_DRAW_BUFFERS ≥ 4), and every picture is one of
     // them. Past the floor the engine would fail at load; reject it here with the roster.
@@ -37,15 +44,10 @@ export function generate(
 
     // The sampler BUDGET (fable-data-rail §5): count the REAL roster in each assembled
     // program against the WebGL2 spec floor of 16 fragment units — an over-budget program
-    // is an itemized compile-time error, never a driver link mystery. Checked here (not
-    // the Planner) because the assembled source is the one true roster (feature textures
-    // + framebuffer inputs + loaders), so the check can never drift from what ships.
-    // Rail v2 makes the count role-shaped (≤ ~13 worst case), so this is the tripwire
-    // against future channel/texture creep, not a working constraint.
+    // is an itemized compile-time error, never a driver link mystery. Checked from the
+    // parsed AST so every sampler kind (float/int/uint) and precision qualifier is counted.
     const SAMPLER_FLOOR = 16;
-    for (const [shaderId, shader] of shaders) {
-        // Counts BOTH float and integer samplers (usampler2D shares the same unit pool).
-        const samplers = [...shader.fragment.matchAll(/uniform\s+(?:highp\s+)?u?sampler2D\s+(\w+)/g)].map((m) => m[1]);
+    for (const [shaderId, samplers] of programSamplers) {
         if (samplers.length > SAMPLER_FLOOR) {
             bag.error('invalid-setting',
                 `Program '${shaderId}' binds ${samplers.length} sampler2D uniforms — over the guaranteed WebGL2 floor of ${SAMPLER_FLOOR} fragment texture units (MAX_TEXTURE_IMAGE_UNITS). Roster: ${samplers.join(', ')}. Scenes must fit the portability floor (fable-data-rail §5).`)

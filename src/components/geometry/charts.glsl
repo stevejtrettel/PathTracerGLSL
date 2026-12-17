@@ -1,5 +1,6 @@
-// Azimuth from +X, with a deterministic value for the pole or disk center.
+// Azimuth from +X, deterministic at the origin and immune to atan(-0.0, +) = PI.
 float chart_angle(vec2 v) {
+    if (v.y == 0.0) return v.x < 0.0 ? PI : 0.0;
     return v.x == 0.0 ? sign(v.y) * (0.5 * PI) : atan(v.y, v.x);
 }
 

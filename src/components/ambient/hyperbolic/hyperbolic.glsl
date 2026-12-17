@@ -1,10 +1,18 @@
 // H^3 of curvature -1. Point x represents (x, sqrt(1+|x|²)).
 // Directions are coefficients in the frame obtained by the boost B(x) from the pole.
 // Metric products and tangent frame construction therefore use orthonormal.glsl.
-float spawn_eps_fp(Point p) { return fp_uncertainty(p); }
-
 float h3_time(Point x) {
     return sqrt(1.0 + dot(x, x));
+}
+
+// On the hyperboloid (x, w) with w = sqrt(1 + |x|²), the induced metric is
+// ds² = |dx_perp|² + |dx_par|² / w². By Lagrange's identity, the worst-case
+// intrinsic normal error from a coordinate error |dx| <= e along unit normal n
+// is e * sqrt(1 + |x x n|²) / w, mapped to intrinsic arc length via asinh.
+float spawn_eps_fp(Point p, Direction n) {
+    vec3 c = cross(p, n);
+    float err = fp_uncertainty(p) * (sqrt(1.0 + dot(c, c)) / h3_time(p));
+    return max(FP_UNCERTAINTY_ABS, asinh(err));
 }
 
 // A unit plane normal gives level = sinh(signed distance). Some WebGL
@@ -19,13 +27,31 @@ Point h3_boost(Point x, vec4 local) {
     return local.xyz + x * (local.w + dot(x, local.xyz) / (1.0 + h3_time(x)));
 }
 
-// Spatial part of B(x)^-1 Y, of length sinh(distance(X,Y)). Apply the
-// inverse boost to Y-X instead of subtracting two large boosted positions.
+// Spatial part of B(x)^-1 Y, of length sinh(distance(X, Y)).
+// Matches CPU hyperbolicRelative: outward steps (x·y <= 0) add with the same sign;
+// inward steps (x·y > 0) decompose along x/|x| and rationalize w - r = 1/(w + r) and
+// t - y_par = (1 + |perp|²)/(t + y_par) so O(e^{2r}) terms never cancel.
 vec3 h3_relative(Point x, Point y) {
-    vec3 delta = y - x;
+    vec3 d = y - x;
+    if (dot(d, d) == 0.0) return vec3(0.0);
+    float xy = dot(x, y);
     float w = h3_time(x);
-    float dw = dot(delta, y + x) / (h3_time(y) + w);
-    return delta + x * (dot(x, delta) / (1.0 + w) - dw);
+    float t = h3_time(y);
+    if (xy <= 0.0) {
+        return y - x * (t - xy / (1.0 + w));
+    }
+    float r = length(x);
+    vec3 dir = x / r;
+    float yh = xy / r;
+    bool near = dot(d, d) < dot(y, y);
+    float kd = near ? dot(dir, d) : yh;
+    vec3 u = (near ? d : y) - kd * dir;
+    float perp2 = dot(u, u);
+    float tMinusYpar = (1.0 + perp2) / (t + yh);
+    float axial = near
+        ? (kd * (1.0 + t / (w + r) + r * tMinusYpar) - r * perp2) / (w + t)
+        : yh / (w + r) - r * tMinusYpar;
+    return u + dir * axial;
 }
 
 float ambient_distance(Point x, Point y) {
@@ -43,9 +69,11 @@ Point ambient_geodesic(Point x, Direction d, float t) {
 }
 
 Direction ambient_parallel_transport(Direction v, Point x, Point y) {
-    // Between boost frames, transport is a rotation. Its axis times
-    // tan(angle/2) is k. This form also works for coincident points.
-    vec3 k = cross(y, x) / ((1.0 + h3_time(x)) * (1.0 + h3_time(y)) - dot(x, y));
+    // Between boost frames, transport is a rotation whose axis times tan(angle/2) is k.
+    // Expanding (1 + w_x)(1 + w_y) - x·y as 1 + w_x + w_y + cosh(d) keeps the denominator
+    // strictly positive even when w_x*w_y rounds to x·y at large radius.
+    float denom = 1.0 + h3_time(x) + h3_time(y) + h3_time(h3_relative(x, y));
+    vec3 k = cross(y - x, x) / denom;
     return v + (2.0 / (1.0 + dot(k, k))) * cross(k, v + cross(k, v));
 }
 

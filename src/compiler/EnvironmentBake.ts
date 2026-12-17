@@ -17,13 +17,8 @@ import { ENV_CHARTS } from '../components/env/index.js';
 
 export const DEFAULT_ENV_TABLE_SIZE: [number, number] = [512, 256];
 
-/** Table dimensions per chart: equirect W×H, octahedral N×N (equal-area, D11/T5). */
 export function envTableSize(env: { tableSize?: [number, number] }, chart: string): [number, number] {
-    if (chart === 'octahedral') {
-        const n = env.tableSize?.[1] ?? DEFAULT_ENV_TABLE_SIZE[1];
-        return [n, n];
-    }
-    return env.tableSize ?? DEFAULT_ENV_TABLE_SIZE;
+    return (ENV_CHARTS[chart] ?? ENV_CHARTS.equirect).tableSize(env.tableSize, DEFAULT_ENV_TABLE_SIZE);
 }
 
 export function compileEnvironmentBake(scene: SceneDescription, chart: string = 'equirect'): CompiledRenderer | null {
@@ -38,6 +33,7 @@ export function compileEnvironmentBake(scene: SceneDescription, chart: string = 
         '#version 300 es',
         'precision highp float;',
         'precision highp int;',
+        'precision highp sampler2D;',
         '',
         'out vec4 fragColor;',
         '',

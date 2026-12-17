@@ -4,6 +4,275 @@ What was built, fixed, and measured, newest first. This is the project's history
 code works now, read [CLAUDE.md](CLAUDE.md), the docs it points to, and the code itself. When
 you finish a batch of work, add a dated entry here — not to CLAUDE.md.
 
+## 2026-12-17 — Ambient, transport, and registry modularity (zero shader diff)
+
+Consolidated constant-curvature space metadata onto `AmbientDescriptor`, broke the
+`ambient ↔ geometry` import cycle, decomposed the `pt` walk, upgraded integrators and
+environment/camera registries to descriptors, and synced project docs.
+
+- **Ambient spaces (E³, H³, S³):**
+  - Extracted pure quaternion algebra from
+    [`similarity.ts`](src/components/geometry/similarity.ts) into a leaf module
+    [`math/quat.ts`](src/components/math/quat.ts) so `components/ambient/` no longer
+    imports from `components/geometry/`.
+  - Consolidated space-owned facts onto
+    [`AmbientDescriptor`](src/components/ambient/index.ts): `curvature`, `hasSky`,
+    `hasAntipode`, frame translation/unembedding/tangent-transport hooks, `liveFrame`
+    pack/decode codecs (removing split switches in
+    [`plan/placement.ts`](src/compiler/plan/placement.ts) and
+    [`intrinsicFrame.ts`](src/compiler/generate/features/intrinsicFrame.ts)), and
+    `chartMesh` specs (removing switches in
+    [`chartMesh.ts`](src/compiler/generate/features/chartMesh.ts),
+    [`mesh.ts`](src/components/intersection/mesh/mesh.ts), and
+    [`intrinsicScale.ts`](src/compiler/analyze/intrinsicScale.ts)), and read them in
+    [`validator/curvedSpace.ts`](src/compiler/analyze/validator/curvedSpace.ts).
+- **Transport & registries:**
+  - Decomposed [`pt.ts`](src/components/transport/integrators/pt/pt.ts) `walk()` into
+    readable stage helpers (`walkSegmentAdvance`, `walkGrinHandoff`, `walkMediumScatter`,
+    `walkNullInterface`, `walkSurfaceEmission`, `walkSurfaceContinue`).
+  - Upgraded [`INTEGRATORS`](src/components/transport/integrators/index.ts) to
+    `IntegratorDescriptor` entries consumed via `selectIntegrator` in
+    [`features/index.ts`](src/compiler/generate/features/index.ts).
+  - Moved `tableSuffix`, `sizeParam`, `rotationMode`, `meanLuminance`, and `tableSize`
+    onto [`EnvChartDescriptor`](src/components/env/index.ts) (removing chart-name
+    switches in [`EnvironmentBake.ts`](src/compiler/EnvironmentBake.ts),
+    [`environment.ts`](src/compiler/generate/features/environment.ts), and
+    [`lightPower.ts`](src/compiler/plan/lightPower.ts)), and added `perspectiveFov?: true`
+    on [`CameraModelDescriptor`](src/components/camera/index.ts)
+    ([`pinhole.ts`](src/components/camera/pinhole/pinhole.ts),
+    [`thinlens.ts`](src/components/camera/thinlens/thinlens.ts),
+    [`features/camera.ts`](src/compiler/generate/features/camera.ts)).
+- **Docs:**
+  - Updated [`CLAUDE.md`](CLAUDE.md), [`ambient/README.md`](src/components/ambient/README.md),
+    [`transport/README.md`](src/components/transport/README.md),
+    [`pt.md`](src/components/transport/integrators/pt/pt.md), and
+    [`materials/README.md`](src/components/materials/README.md) to match current code.
+- **Verification (live Node 22 ESM runner; `tsc`, `glslangValidator`, and WebGL witnesses await local `node_modules`):**
+  - 1,226 / 1,226 witness fragment shaders compiled with **0 SHA-256 diffs** against the
+    pre-Batch-4 baseline (`changed=0, missing=0, extra=0, failed=0`).
+  - 621 / 621 unit tests passed across 28 test suites (including `purity.test.ts`,
+    `materialsContract.test.ts`, `geodesic.test.ts`, `intrinsicPlacement.test.ts`, and
+    all compiler/lowerer/numerics suites).
+
+## 2026-12-17 — Structural refactors, compiler decomposition, and single-compile hot swap
+
+Zero-shader-diff structural cleanup across the compiler pipeline and WebGL hot-recompile path.
+
+- **Dead code & minor hygiene:**
+  - Deleted orphaned root/barrel files (`stack-ref.mjs`, `.sw.mjs`,
+    `src/components/transport/techniques/index.ts`) and unused `CustomSDF` interface in
+    [`compiler/types.ts`](src/compiler/types.ts).
+  - Replaced `Array.from(arr)` copy on packed `Float32Array` attributes in
+    [`analyze/spectral.ts`](src/compiler/analyze/spectral.ts) with an indexed loop;
+    deduplicated `transformAABB` in [`plan/containment.ts`](src/compiler/plan/containment.ts)
+    to reuse [`bvh.ts`](src/components/accel/bvh/bvh.ts); fixed `hasMeshes` in
+    [`Analyzer.ts`](src/compiler/analyze/Analyzer.ts) to use `isMeshObject` (including
+    instanced mesh prototypes).
+- **Single-compile WebGL hot recompile:**
+  - [`RenderExecutor.ts`](src/engine/RenderExecutor.ts) and
+    [`Engine.ts`](src/engine/Engine.ts) now stage compiled `WebGLProgram`s during
+    `validateShaders` and adopt them in `loadShaders` with zero recompile/relink
+    (cleaning up staged programs on failure, supersession, or `cleanup()`), preserving
+    the split `validateRenderers`/`loadRenderer` contract used by `RendererManager`.
+- **Compiler decomposition (preserving existing module entry points):**
+  - Split [`Validator.ts`](src/compiler/analyze/Validator.ts) (1,930 -> 80 LOC) into
+    `validateScene` (run once per `compileScene` in [`Compiler.ts`](src/compiler/Compiler.ts))
+    and `validateStrategy` across 5 domain modules under `src/compiler/analyze/validator/`
+    (`helpers.ts`, `curvedSpace.ts`, `materialsAndLights.ts`, `geometry.ts`, `strategy.ts`).
+  - Split [`Planner.ts`](src/compiler/plan/Planner.ts) (1,215 -> 60 LOC) into
+    [`placement.ts`](src/compiler/plan/placement.ts),
+    [`scenePlan.ts`](src/compiler/plan/scenePlan.ts), and
+    [`programPlan.ts`](src/compiler/plan/programPlan.ts).
+  - Extracted volumetric media codegen from
+    [`materials.ts`](src/compiler/generate/features/materials.ts) (1,189 -> 572 LOC) into
+    [`media.ts`](src/compiler/generate/features/media.ts).
+  - Extracted light-tree BVH codegen from
+    [`lighting.ts`](src/compiler/generate/features/lighting.ts) (987 -> 437 LOC) into
+    [`lighting/lightTree.ts`](src/compiler/generate/features/lighting/lightTree.ts) and
+    moved plan-level light power/selection math into
+    [`plan/lightPower.ts`](src/compiler/plan/lightPower.ts) (removing the stage inversion
+    from [`sceneData.ts`](src/compiler/sceneData.ts)).
+  - Split [`intersection.ts`](src/compiler/generate/features/intersection.ts) (2,220 -> 381 LOC)
+    into 6 domain modules under `src/compiler/generate/features/intersection/`
+    (`placement.ts`, `primitives.ts`, `meshes.ts`, `instancing.ts`, `sceneTable.ts`,
+    `regions.ts`).
+- **Verification (live Node 22 ESM runner; `tsc`, `glslangValidator`, and WebGL witnesses await local `node_modules`):**
+  - 1,226 / 1,226 witness fragment shaders compiled with **0 SHA-256 diffs** against the
+    pre-refactor baseline (0 changed, 0 missing, 0 extra, 0 failed).
+  - 416 / 416 unit tests passed across 24 test suites, plus mock-WebGL2 single-compile
+    staging verification on `RenderExecutor`.
+
+## 2026-12-17 — GLSL lowerer soundness and plan-driven surface cosine
+
+Closed soundness holes across `src/compiler/lower/` and moved the single-sided
+vs two-sided NEE cosine decision out of AST helper-name sniffing into the plan.
+
+- **Plan-driven NEE surface cosine (eliminates `rough_dielectric` pass-ordering race):**
+  - Added optional `smoothNormals?: true` to `IntersectionDesc` in
+    [`plan/types.ts`](src/compiler/plan/types.ts) / [`Planner.ts`](src/compiler/plan/Planner.ts)
+    and exposed it on [`transport/flags.ts`](src/components/transport/flags.ts).
+  - [`light.ts`](src/components/transport/techniques/light/light.ts) now emits a
+    tiny `light_surface_cos(Direction wi, Hit hit)` wrapper using `abs(...)` iff
+    `f.twoSided || f.smoothNormals` (inlined cleanly by `inlineTrivialWrappers`),
+    and [`light.glsl`](src/components/transport/techniques/light/light.glsl) calls
+    it directly. Removed the `material_two_sided` helper-name sniffing from
+    [`frames.ts`](src/compiler/lower/frames.ts) (`eliminateRedundantHitNg`).
+- **Parser and static analysis soundness:**
+  - [`ast.ts`](src/compiler/lower/ast.ts), [`parser.ts`](src/compiler/lower/parser.ts),
+    and [`printer.ts`](src/compiler/lower/printer.ts) preserve `CallExpr.receiver`
+    on method calls (`s.arr.length()`) so receiver locals stay alive, and classify
+    hexadecimal integer literals containing `e`/`f` (`0x1e`, `0x7fffffff`) as
+    `int`/`uint` instead of `float`.
+  - [`analysis.ts`](src/compiler/lower/analysis.ts) adds shared `visitExpr`,
+    `visitStmt`, `mapExpr`, and `mapStmtExprs` helpers; keeps `negateCond`
+    NaN-safe by only flipping `==`/`!=` (wrapping ordering operators in `!(...)`);
+    and fixes `inferExprType` for `mat*vec` / `vec*mat`, array types `T[]`,
+    `.length()`, and `usampler*`/`isampler*` `texelFetch` return types.
+- **Lowerer pass soundness (`frames.ts`, `inline.ts`, `structs.ts`, `fold.ts`):**
+  - [`frames.ts`](src/compiler/lower/frames.ts) checks all surviving
+    `ambient_frame` call sites before stripping `normalize(n)`, propagates
+    `isOutArg` through nested member writes (`hit.frame.t = ...`, `hit.n.x = ...`),
+    and checks `out`/`inout` call mutations and inner-block shadowing during
+    `_frame` hoisting.
+  - [`inline.ts`](src/compiler/lower/inline.ts) guards `inlineTrivialWrappers`
+    against caller-local shadowing of callee free identifiers and impure
+    callee-body evaluation preceding impure arguments; hardens
+    `inlineTransportSeams` with recursive `return` detection, local-collision
+    and free-variable capture checks, by-value mutation and `out`/`inout`
+    aliasing checks, and `path_state_init` initializer verification; and
+    preserves distinct overload forward declarations in `treeShake`.
+  - [`structs.ts`](src/compiler/lower/structs.ts) preserves impure-LHS
+    dead-field writes, `for` init/update writes, and array-of-struct constructors
+    in `narrowStructs`; blocks unboxing structs returned by overloaded functions
+    in `unboxSingleFieldStructs`; and propagates `'varying'` through nested
+    structs, parenthesized LHS, and unknown receiver types in
+    `propagateConstantStructFields` while distinguishing defined `inout` calls
+    from `out`/external calls.
+  - [`fold.ts`](src/compiler/lower/fold.ts) drops the dimension-shifting
+    `random2().x/y -> random()` rewrite, makes dead-local elimination `O(S)`,
+    forbids reordering impure field assignments in struct-builder collapse, and
+    prevents `hoistLoopInvariantPureCalls` from hoisting out of potentially
+    0-trip loops or past input-guarding early exits.
+- **Driver and sampler roster:**
+  - [`lower/index.ts`](src/compiler/lower/index.ts),
+    [`ShaderBuilder.ts`](src/compiler/generate/ShaderBuilder.ts), and
+    [`Generator.ts`](src/compiler/generate/Generator.ts) pre-shake before the
+    fixpoint loop, warn if lowering hits `MAX_LOWERING_ROUNDS = 12` without
+    converging, and count fragment samplers directly from the parsed AST instead
+    of regex matching.
+- **Verification:** Added [`loweringSoundness.test.ts`](tests/compiler/loweringSoundness.test.ts)
+  and updated [`loweringMath.test.ts`](tests/compiler/loweringMath.test.ts)
+  (`grin-scatter` straight-guard removal). Executed live in Node 22 via
+  `--experimental-strip-types`: all 1,226 witness shaders compiled with 0 errors
+  and 0 non-convergence warnings, and 273 unit tests across 13 compiler/lowerer
+  suites passed (0 failures). `tsc --noEmit`, `glslangValidator`, snapshot
+  review, and WebGL witnesses remain to be run in an environment with
+  `node_modules`.
+
+## 2026-12-17 — Portability, thin-primitive IOR, NaN guards, and validation
+
+Hardened GLSL ES 3.00 portability, thin-surface index exclusion, curved-space
+edge cases, NaN rejection in transport/materials, and scene validation.
+
+- **GLSL ES 3.00 `sampler2D` precision:**
+  - Added `precision highp sampler2D;` to `FRAGMENT_PREAMBLE` in
+    [`ShaderBuilder.ts`](src/compiler/generate/ShaderBuilder.ts) and to
+    [`EnvironmentBake.ts`](src/compiler/EnvironmentBake.ts). Previously, every
+    RGBA32F data-rail texture, R32F environment CDF, HDR accumulation buffer,
+    and formal `sampler2D` parameter defaulted to `lowp` under GLSL ES 3.00.
+- **Thin-primitive exclusion from `ior_of` and `dispersion.regions`:**
+  - [`Planner.ts`](src/compiler/plan/Planner.ts) (`planDispersion`) and
+    [`intersection.ts`](src/compiler/generate/features/intersection.ts)
+    (`generateIorOf`, `generateIorOfData`) now exclude zero-thickness primitives
+    (`primitive(o.type).thin`: `plane`, `quad`, `disk`) so they always fall back
+    to `ior_of == 1.0`, matching [`Validator.ts`](src/compiler/analyze/Validator.ts).
+    Also fixed `generateIorOf` receiving unfiltered `plan.boundaryMaterials`
+    instead of `indexed` so baked and data-table modes agree in illustration
+    glass mode.
+- **S³ and SwiftShader geometry edge cases:**
+  - [`mesh/spherical.glsl`](src/components/intersection/mesh/spherical.glsl)
+    uses `s3_angle(b, w)` instead of raw `atan(b, w)` so `b = -0.0` at chart
+    center cannot flip phase `a` by `π` on SwiftShader.
+  - [`sphere/spherical.glsl`](src/components/geometry/sphere/spherical.glsl)
+    selects exit vs entry via the strict inside test `a > cr` (`dot(ray.origin, s.center) > cos(r)`),
+    matching E³ `sphere.glsl` so exterior origins near the surface never skip
+    entry and report the far exit.
+  - [`charts.glsl`](src/components/geometry/charts.glsl) (`chart_angle`) and the
+    `prism`/`pyramid` E³/H³/S³ shaders guard `y == 0.0` (`p.z == 0.0`) before
+    `atan` so `-0.0` never flips angles by `π` on SwiftShader.
+- **NaN-safe transport, light, and material guards:**
+  - [`quad.glsl`](src/components/lights/quad/quad.glsl) guards `!(d2 > 0.0)` and
+    `!(cos_l > 0.0)` before `inversesqrt(d2)`.
+  - [`light.glsl`](src/components/transport/techniques/light/light.glsl) and
+    [`light_medium.glsl`](src/components/transport/techniques/light/light_medium.glsl)
+    use `!(ls.pdf > 0.0) || spectrum_is_black(ls.radiance)` (plus `!(cos_i > 0.0)`
+    on surfaces) so `NaN` cannot bypass `<= 0.0` and zero-radiance `spot`/`softbeam`
+    samples skip shadow rays.
+  - [`euclidean/equiangular.glsl`](src/components/ambient/euclidean/equiangular.glsl)
+    and [`techniques/equiangular/equiangular.glsl`](src/components/transport/techniques/equiangular/equiangular.glsl)
+    guard zero/negative span and `!(pdf_t > 0.0)` / `!(select_pdf > 0.0)` and
+    skip shadow rays when `spectrum_is_black(m_evt.sigma_s)`.
+  - [`rough_dielectric.glsl`](src/components/materials/rough_dielectric/rough_dielectric.glsl)
+    guards `!(denom > 0.0)` in eval, sample, and pdf for near-index-matched
+    dispersive or GRIN interfaces.
+- **Validation and malformed-scene hardening:**
+  - [`Validator.ts`](src/compiler/analyze/Validator.ts) requires finite numbers
+    in `isVec3`, checks finiteness of mesh `normals` and `uvs` typed arrays
+    alongside `positions`, and inverts the packed-quaternion unit-norm check to
+    `!(Math.abs(norm - 1) <= 1e-3)` so `NaN` fails.
+  - [`legacyCenters.ts`](src/compiler/legacyCenters.ts) guards against missing
+    `objects`/`ambientSpace` and non-finite spherical centers before `Validator`
+    runs.
+- **Tests:** Added [`correctnessGuards.test.ts`](tests/compiler/correctnessGuards.test.ts).
+  `tsc`, `vitest` (including snapshot review for `precision highp sampler2D;`
+  and the `light.glsl`/`quad.glsl` guards), `digest`, and WebGL witnesses remain
+  to be run in an environment with `node_modules`.
+
+## 2026-12-17 — H³ far-range numerics and GRIN exit handoff
+
+Eliminated `O(e²ʳ)` float32 cancellation across hyperbolic space and removed
+double-charging on the GRIN wall-exit pullback band.
+
+- **GRIN exit handoff and scatter `eta_scale`:**
+  - [`pt.ts`](src/components/transport/integrators/pt/pt.ts) now keeps a local
+    `bool grin_handoff` (emitted only when `f.deflecting` is true) that skips
+    `medium_sample` on the single micro-hop after `ms.deflected`. Both
+    `medium_sample_grin` and `medium_sample_grin_scatter` in
+    [`grin.glsl`](src/components/transport/volume/grin/grin.glsl) drop the
+    `t_max` straight-line guard, charge the exact full arc to the wall once,
+    and fall back to the step start `r` if `GRIN_EXIT_PULLBACK` would leave the
+    region. This eliminates double-scattering in the pullback band (which added
+    `e^(-σ_s L)(e^(σ_s δ) − 1)` excess energy in a lossless scattering furnace)
+    and overlap double-attenuation when `ds_wall < GRIN_EXIT_PULLBACK`.
+  - [`flags.ts`](src/components/transport/flags.ts) includes `p.media.deflecting`
+    in `trackEtaScale`, `pt.ts` multiplies `s.eta_scale *= ms.eta_scale` on GRIN
+    interior scatter as well as wall exit, and gates surface `ior_of` updates on
+    `f.transmission && f.trackEtaScale` so continuous-wall GRIN scenes with RR
+    never require `ior_of`.
+- **H³ far-range float32 stability:**
+  - [`hyperbolic.glsl`](src/components/ambient/hyperbolic/hyperbolic.glsl)
+    ports the CPU rationalized inward boost into `h3_relative`, switches
+    `ambient_parallel_transport` to the strictly positive denominator
+    `1 + w_x + w_y + cosh(d)` with `cross(y - x, x)`, and makes
+    `spawn_eps_fp(Point p, Direction n)` metric-aware via Lagrange's identity
+    `max(FP_UNCERTAINTY_ABS, asinh(fp_uncertainty(p) * sqrt(1 + |p × n|²) / w))`.
+    E³ and S³ keep their constant/Euclidean bodies and inline away the unused
+    normal argument.
+  - [`mesh/hyperbolic.glsl`](src/components/intersection/mesh/hyperbolic.glsl)
+    uses Lorentz polar decomposition `B(c)⁻¹ B(P) = B(X) R_{P→c}` for both
+    `mesh_chart_ray` (`rd = u + (r² / (w + 1)) * u_perp` and a strictly positive
+    far-bound denominator) and `mesh_chart_normal`.
+- **Docs and tests:** Updated [`ambient/README.md`](src/components/ambient/README.md),
+  [`grin.md`](src/components/transport/volume/grin/grin.md),
+  [`structs.glsl`](src/glsl/core/structs.glsl), and
+  [`epsilonCoupling.test.ts`](tests/components/epsilonCoupling.test.ts); added
+  [`hyperbolicNumerics.test.ts`](tests/components/hyperbolicNumerics.test.ts) and
+  [`grinHandoff.test.ts`](tests/compiler/grinHandoff.test.ts). Verified the
+  float32 H³ formulas and GRIN energy identity via Node; `tsc`, `vitest`
+  (including E³ snapshot line-order updates for `hit.eps` after `hit.ng`),
+  `digest`, and WebGL witnesses remain to be run in an environment with
+  `node_modules`.
+
 ## 2026-12-16 — Parallel lines and a colonnade
 
 [Parallel lines](compare.html?scene=horizon&view=parallels) and

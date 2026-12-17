@@ -55,19 +55,21 @@ the compiler clamps it to [0, 1]. Required: a new model cannot forget it.
 
 Planner: authored models filtered through this registry → `program.materials.models`.
 Generator: per-model GLSL included for models PRESENT; `generateInteractionDispatch`
-emits `interaction_surface_{sample,eval,pdf,emission}` (and `material_albedo` from the
-albedo facts, only in programs whose AOVs call it); the schema union builds
+emits `interaction_surface_{sample,eval,pdf}` (routing continuing models to `<id>_*`) and
+`interaction_surface_emission` (resolving authored emission spectra directly without
+carrying an `emission` field on `MaterialProperties`), plus `material_albedo` from the
+albedo facts when AOVs or illustration shaders call it; the schema union builds
 `MaterialProperties` + the resolver arms; capabilities feed `material_has_nondelta_lobes`,
-the ior table (transmission), and the emission gate (emissive ∧ authored value).
+`material_two_sided`, `material_terminates`, the ior table (transmission), and the
+emission gate (emissive ∧ authored value).
 
 ## Invariants & witnesses
 
 Furnace closure (F-BOX = 0.4 exactly, for lambert), §11.2 cross-strategy convergence
 (any two estimator strategies agree on the same scene), the §11.3 pdf-histogram triple
-(TS-twin form: see `ggx/ggx.test.ts`). Occupants: `lambert/` (the shape-setter),
-`dielectric/` (delta, η² factor — F-ETA 0.554), `ggx/` (VNDF; see `ggx/ggx.md`),
-`mirror/` (delta conductor, Schlick — shares the `f0` row with ggx, the first real
-§3.4 union-dedupe pair; F-MIRROR = f0·L convex).
+(TS-twin form: see `ggx/ggx.test.ts`). Occupants (7 models): `lambert/`, `dielectric/`,
+`rough_dielectric/`, `ggx/`, `mirror/`, `checker/`, and `emitter/` (pure terminating
+emitter/absorber).
 
 
 Index-consuming models mark their region-table row with `role: 'index'`.

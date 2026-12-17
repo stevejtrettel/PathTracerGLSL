@@ -17,16 +17,21 @@ LightSample quad_light_sample(QuadLight l, Point p, vec2 xi) {
     float d2 = dot(d, d);
 
     LightSample ls;
-    ls.wi       = d * inversesqrt(d2);
-    ls.distance = sqrt(d2);
-    ls.radiance = l.radiance;               // NO distance falloff (§6.1)
+    ls.wi       = vec3(0.0);
+    ls.distance = 0.0;
+    ls.radiance = l.radiance;               // NO distance falloff
+    ls.pdf      = 0.0;
     ls.flags    = 0u;                       // non-delta: hittable, MIS-eligible
     ls.light_id = -1;                       // dispatcher sets the real id
+    if (!(d2 > 0.0)) return ls;
+
+    ls.wi       = d * inversesqrt(d2);
+    ls.distance = sqrt(d2);
 
     float cos_l = dot(l.normal, -ls.wi);    // emitter-side cosine
-    if (cos_l <= 0.0) { ls.pdf = 0.0; return ls; }   // behind the emitter: invalid sample
+    if (!(cos_l > 0.0)) return ls;          // behind the emitter: invalid sample
 
-    // THE measure conversion: pdf_area = 1/A, converted to solid angle at p (§6.1).
+    // Measure conversion: pdf_area = 1/A, converted to solid angle at p.
     ls.pdf = d2 / (l.area * cos_l);
     return ls;
 }

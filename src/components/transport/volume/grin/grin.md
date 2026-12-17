@@ -39,22 +39,19 @@ Each step: half-kick/drift/half-kick, accumulate per-step Beer–Lambert absorpt
 (σ_a colored, read by VALUE via `scene_medium_properties` — see the two-accessor note below),
 and exit the moment the ray leaves the MEDIUM — `material_of(scene_region_at(p)) != med`, since
 `med` is a material id (`grin_inside`; a wall between two regions of the same material has the
-same n on both sides, so it is walked through). The exit (impl-plan-grin-interface): the
-crossing drift segment is **bisected** (`GRIN_BISECT_ITERS`) to bracket the wall, then the
-returned point is **pulled back `GRIN_EXIT_PULLBACK` along the drift** so it sits strictly
-INSIDE the region — the pull-back is keyed to the WALKER'S OWN bisection residual and a
-marched wall's acceptance band, never to fp (impl-plan-epsilon-discipline; coupling pinned in
-epsilonCoupling.test.ts) — with the wall hit at t ≈ the pull-back in all
-geometries including grazing (the pull-back is along the RAY, so the hit distance is
-angle-independent to first order). The walk spawns the bent ray WITHOUT flipping
-`current_medium`; the next iteration's surface hit owns the crossing — **the walker walks, the
-wall's material decides the interface**. `t_max` is respected as a guard: a wall within one
-step returns a plain straight-transmitted outcome (this terminates the near-wall handoff).
-The walker also applies the **interior basic-radiance factor** `(n_in/n_out)²` (L/n² invariant
+same n on both sides, so it is walked through). At exit, the crossing drift segment is
+**bisected** (`GRIN_BISECT_ITERS`) to bracket the wall, absorption and emission are charged over
+the exact remaining arc `t_cross` to the wall, and the returned point is **pulled back
+`GRIN_EXIT_PULLBACK` along the drift** so it sits strictly INSIDE the region (falling back to
+the step start `r` if pulling back would leave a thin region or cross behind the entry wall).
+The walk sets a one-shot local `grin_handoff` flag without flipping `current_medium`; the next
+iteration skips `medium_sample` so `scene_intersect` locates the wall hit and the wall's
+material decides the interface — **the walker walks, the wall decides** — with zero overlap or
+double-charging on the pullback band.
+The walker also applies the **interior basic-radiance factor** `(n_in/n_out)²` (`L/n²` invariant
 along the curved ray; `= (|T_in|/|T_out|)²`, free) and reports its inverse in `ms.eta_scale`
-for the §7.2 RR metric. `xi` unused: the path is **deterministic**, no Monte-Carlo bias, only
-Verlet truncation bounded by `GRIN_STEP` — except that a traversal longer than
-`GRIN_ROUND_STEPS` meets the long-traversal roulette (below).
+for Russian roulette on both wall exits and interior scatter events. `xi` is unused in the
+deterministic arm (except long-traversal roulette past `GRIN_ROUND_STEPS`).
 
 ## One ior, two accessors
 
@@ -70,28 +67,30 @@ two generated projections, consumed differently:
   accessor. **The formula contract:** n must be finite and smooth within about `GRIN_GRAD_EPS`
   (0.001) outside the region, because the central-difference stencil reaches there whenever the
   force is evaluated near a wall — every traversal's entry point and steps that land near the
-  exit. A kink or clamp at the wall itself would bias every first half-kick. Every suite
+  exit. A kink or clamp at the wall itself would bias the first half-kick of every traversal. Every suite
   formula meets it (square roots are guarded with `max(…, 0)`, whose kink lies far outside).
 
 ## Scope and knobs
 
-- **The wall's material decides the boundary** (impl-plan-grin-interface): `model: 'none'` =
-  continuous n (author asserts n → 1 at the wall; Fresnel-free pass-through — the v1 mode);
-  `model: 'dielectric'` = hard interface (Snell/Fresnel/TIR with the local n at the hit point).
-- **Emission** (impl-plan-grin-media batch 1): collected PER STEP in the Verlet loop — the
-  E1.5 closed form each step (telescopes exactly for constants) × the **(n₀/n)² source
-  factor** (radiance inside index n is n²·L — Kirchhoff; `grin-furnace-emit` pins it).
-  `medium_absorption_integral` supplies the source integral for full steps, exit partials
-  and the near-wall guard: its exact zero-absorption limit is ds, with a small-optical-depth
-  polynomial avoiding cancellation. Attenuation uses actual σ_a, without a floor.
-  Expression ε needs no majorant here (the walker paces by the ODE, not σ̄).
-- **Scattering** (batch 2, CONSTANT coefficients): `medium_sample_grin_scatter` — the analytic
-  arm's channel-MIS with t → ARC LENGTH (draw up front, the walk finds where the arc lands;
-  survive weight at the discovered exit; every outcome × the interior (n₀/n)² factor). The
-  scatter event's position + incident direction ride `exit_p`/`exit_dir` (the EVENT RAY —
-  every scattering arm fills them; the walk no longer recomputes a straight-line point).
-  A zero-rate selected channel survives to the wall, including an exact zero random draw.
-  Emissive scattering in one region and expression σ with scattering stay rejected.
+- **The wall's material decides the boundary:** `model: 'none'` = continuous n (author asserts
+  `n → 1` at the wall; Fresnel-free pass-through); `model: 'dielectric'` = hard interface
+  (Snell/Fresnel/TIR with the local n at the hit point).
+- **Emission:** collected PER STEP in the Verlet loop — the closed form each step (telescopes
+  exactly for constants) × the **(n₀/n)² source factor** (radiance inside index n is n²·L —
+  Kirchhoff; `grin-furnace-emit` pins it). `medium_absorption_integral` supplies the source
+  integral for full steps and exit partials: its exact zero-absorption limit is `ds`, with a
+  small-optical-depth polynomial avoiding cancellation. Attenuation uses actual σ_a, without a
+  floor. Expression ε needs no majorant here (the walker paces by the ODE, not σ̄).
+- **Scattering (constant coefficients):** `medium_sample_grin_scatter` — the analytic arm's
+  uniform-channel-MIS estimator transcribed to arc length (draw `s*` up front; the walk checks
+  whether `s*` lands before the wall crossing). On wall exit, the exact full-arc survival weight
+  `T(s_wall) / average(T(s_wall))` is charged once and `grin_handoff` skips `medium_sample` on
+  the pullback hop, preserving exact energy conservation without double-scattering the pullback
+  band. Both scatter and exit outcomes carry `(n₀/n)²` and mirror `(n/n₀)²` into `ms.eta_scale`
+  for `s.eta_scale` bookkeeping in `pt.ts`. The scatter event's position and incident direction
+  ride `exit_p`/`exit_dir`. A zero-rate selected channel survives to the wall, including an
+  exact zero random draw. Emissive scattering in one region and expression σ with scattering
+  stay rejected.
 - **Geometry-free interior** (a bent ray hitting embedded surfaces is the deferred
   curved-ray-intersection problem).
 - **THE GLASS RULE** (estimator policy): the region is a specular refractor — the walk records

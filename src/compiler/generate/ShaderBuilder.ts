@@ -6,7 +6,7 @@ import { samplerDeclaration, type PlannedTexture } from './features/types.js';
 import type { ShaderBlock, BlockMapping } from './ShaderIR.js';
 import { assembleBlocks } from './ShaderIR.js';
 import type { MergedContributions } from './features/merge.js';
-import { lowerShaderBlocks, type ShaderDocContext } from '../lower/index.js';
+import { collectSamplerUniforms, lowerShaderBlocks, parseBlocks, type ShaderDocContext } from '../lower/index.js';
 
 // Display components assembled by the Generator itself (not a swappable feature).
 // fullscreen.vert + display.glsl are fixed plumbing/math (glsl/shared/): fullscreen.vert
@@ -23,6 +23,10 @@ export interface ShaderBuildResult {
     sourceMaps: Map<string, BlockMapping[]>;
     /** Uniforms and samplers declared by the lowered main fragment. */
     mainUniforms: ReadonlySet<string>;
+    /** Sampler uniforms declared by each compiled fragment program, read from the AST. */
+    programSamplers: Map<string, string[]>;
+    /** False if the main shader lowering loop hit its round cap before reaching a fixed point. */
+    mainConverged: boolean;
 }
 
 export function buildShaders(
@@ -34,6 +38,7 @@ export function buildShaders(
 ): ShaderBuildResult {
     const shaders = new Map<string, ShaderProgram>();
     const sourceMaps = new Map<string, BlockMapping[]>();
+    const programSamplers = new Map<string, string[]>();
 
     // Vertex shader (shared)
     const vertexAssembled = assembleBlocks([
@@ -52,17 +57,20 @@ export function buildShaders(
         fragment: ptAssembled.source,
     });
     sourceMaps.set(mainShaderId, ptAssembled.blockMap);
+    programSamplers.set(mainShaderId, main.samplers);
 
     // Display fragment
-    const displayAssembled = assembleBlocks(buildDisplayBlocks(tonemap, pictures));
+    const displayBlocks = buildDisplayBlocks(tonemap, pictures);
+    const displayAssembled = assembleBlocks(displayBlocks);
     const displayShaderId = `${rendererId}-display`;
     shaders.set(displayShaderId, {
         vertex: vertexAssembled.source,
         fragment: displayAssembled.source,
     });
     sourceMaps.set(displayShaderId, displayAssembled.blockMap);
+    programSamplers.set(displayShaderId, collectSamplerUniforms(parseBlocks(displayBlocks)));
 
-    return { shaders, sourceMaps, mainUniforms: main.uniforms };
+    return { shaders, sourceMaps, mainUniforms: main.uniforms, programSamplers, mainConverged: main.converged };
 }
 
 // ============================================================================
@@ -188,7 +196,7 @@ function buildDataViewMain(model: TonemapDescriptor, pictures: PlannedPicture[])
 // Header with #defines
 // ============================================================================
 
-const FRAGMENT_PREAMBLE = '#version 300 es\nprecision highp float;\nprecision highp int;';
+const FRAGMENT_PREAMBLE = '#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;';
 
 function buildHeader(defines: Record<string, string>, pictures: PlannedPicture[]): string {
     const lines: string[] = [];

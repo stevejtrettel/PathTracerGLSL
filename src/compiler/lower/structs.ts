@@ -79,9 +79,10 @@ export function narrowStructs(program: GlslProgram): boolean {
                 if (isDiscardedPlainAssignStmt && e.op === '=' && e.left.kind === 'member') {
                     const baseT = inferExprType(e.left.object, scopes, env);
                     if (baseT && env.structs.has(baseT)) {
-                        // Writing to `obj.field = rhs` does not read `field`, unless `rhs` is
-                        // non-droppable (impure side effect) in which case keep `field` live.
-                        if (!isDroppableUnusedExpr(e.right, pureFns, structNames)) {
+                        // Writing to `obj.field = rhs` does not read `field`, unless either the
+                        // LHS base or the RHS has side effects that cannot be dropped.
+                        if (!isPureExpr(e.left.object, pureFns, structNames)
+                            || !isDroppableUnusedExpr(e.right, pureFns, structNames)) {
                             markLive(baseT, e.left.property);
                         }
                         analyzeExpr(e.left.object, scopes, false);
@@ -118,7 +119,8 @@ export function narrowStructs(program: GlslProgram): boolean {
                 for (const x of e.exprs) analyzeExpr(x, scopes, false);
                 break;
             case 'call': {
-                const st = env.structs.get(e.callee);
+                if (e.receiver) analyzeExpr(e.receiver, scopes, false);
+                const st = !e.receiver && e.calleeArraySize === undefined ? env.structs.get(e.callee) : undefined;
                 if (st) {
                     if (e.args.length !== st.fields.length) {
                         markAllLive(st.name);
@@ -159,10 +161,10 @@ export function narrowStructs(program: GlslProgram): boolean {
                 scopes.push(new Map());
                 if (s.init) {
                     if (s.init.kind === 'var_stmt') analyzeStmt(s.init, scopes);
-                    else analyzeExpr(s.init, scopes, true);
+                    else analyzeExpr(s.init, scopes, false);
                 }
                 if (s.cond) analyzeExpr(s.cond, scopes, false);
-                if (s.update) analyzeExpr(s.update, scopes, true);
+                if (s.update) analyzeExpr(s.update, scopes, false);
                 analyzeStmt(s.body, scopes);
                 scopes.pop();
                 break;
@@ -235,10 +237,11 @@ export function narrowStructs(program: GlslProgram): boolean {
             case 'index': return { kind: 'index', object: rwExpr(e.object), index: rwExpr(e.index) };
             case 'seq': return { kind: 'seq', exprs: e.exprs.map(rwExpr) };
             case 'call': {
+                const receiver = e.receiver ? rwExpr(e.receiver) : undefined;
                 const args = e.args.map(rwExpr);
-                const kept = keptIndices.get(e.callee);
+                const kept = !receiver && e.calleeArraySize === undefined ? keptIndices.get(e.callee) : undefined;
                 if (kept) return { ...e, args: kept.map((idx) => args[idx]) };
-                return { ...e, args };
+                return { ...e, ...(receiver ? { receiver } : {}), args };
             }
         }
     };
@@ -821,7 +824,10 @@ export function unboxSingleFieldStructs(program: GlslProgram): boolean {
                     if (resolveType(env, sf.type) === name && sf.arraySize !== undefined) { safe = false; break; }
                 }
             } else if (item.kind === 'fn_def' || item.kind === 'fn_proto') {
-                if (resolveType(env, item.returnType) === name && item.returnArraySize !== undefined) { safe = false; break; }
+                if (resolveType(env, item.returnType) === name
+                    && (item.returnArraySize !== undefined || (defCounts.get(item.name) ?? 0) > 1)) {
+                    safe = false; break;
+                }
                 for (const p of item.params) {
                     if (resolveType(env, p.type) === name) {
                         if (p.arraySize !== undefined || (defCounts.get(item.name) ?? 0) > 1) { safe = false; break; }
@@ -876,11 +882,12 @@ export function unboxSingleFieldStructs(program: GlslProgram): boolean {
                 case 'index': return { kind: 'index', object: rwExpr(e.object), index: rwExpr(e.index) };
                 case 'seq': return { kind: 'seq', exprs: e.exprs.map(rwExpr) };
                 case 'call': {
+                    const receiver = e.receiver ? rwExpr(e.receiver) : undefined;
                     const args = e.args.map(rwExpr);
-                    if (unboxMap.has(e.callee) && args.length === 1) {
+                    if (!receiver && e.calleeArraySize === undefined && unboxMap.has(e.callee) && args.length === 1) {
                         return args[0];
                     }
-                    return { ...e, args };
+                    return { ...e, ...(receiver ? { receiver } : {}), args };
                 }
             }
         };
@@ -986,10 +993,22 @@ export function propagateConstantStructFields(program: GlslProgram): boolean {
     }
     if (states.size === 0) return false;
 
-    const markAllVarying = (sName: string): void => {
+    const markAllVarying = (sName: string, visited = new Set<string>()): void => {
+        if (visited.has(sName)) return;
+        visited.add(sName);
         const m = states.get(sName);
-        if (!m) return;
-        for (const k of m.keys()) m.set(k, 'varying');
+        if (m) for (const k of m.keys()) m.set(k, 'varying');
+        const st = env.structs.get(sName);
+        if (!st) return;
+        for (const f of st.fields) {
+            const ft = resolveType(env, f.type);
+            if (env.structs.has(ft)) markAllVarying(ft, visited);
+        }
+    };
+    const markFieldVaryingAll = (field: string): void => {
+        for (const m of states.values()) {
+            if (m.has(field)) m.set(field, 'varying');
+        }
     };
     const joinField = (sName: string, field: string, rhs: Expr): void => {
         const m = states.get(sName);
@@ -1002,6 +1021,28 @@ export function propagateConstantStructFields(program: GlslProgram): boolean {
         } else {
             m.set(field, 'varying');
         }
+    };
+    const unwrapParens = (e: Expr): Expr => {
+        let cur = e;
+        while (cur.kind === 'paren') cur = cur.expr;
+        return cur;
+    };
+
+    // Defined non-overloaded functions have their bodies scanned directly below, so an `inout`
+    // parameter cannot introduce an unscanned write. Only `out` parameters (which may leave a
+    // field uninitialized) or calls without a visible body need call-site varying marking.
+    const definedFns = new Map<string, FnDefNode[]>();
+    for (const it of program.items) {
+        if (it.kind === 'fn_def') {
+            const list = definedFns.get(it.name) ?? [];
+            list.push(it);
+            definedFns.set(it.name, list);
+        }
+    }
+    const callArgMayCreateUnknown = (callee: string, idx: number): boolean => {
+        const defs = definedFns.get(callee);
+        if (!defs || defs.length === 0) return true;
+        return defs.some((fn) => idx < fn.params.length && fn.params[idx].qualifiers.includes('out'));
     };
 
     const fnOutParams = collectFnOutParams(program);
@@ -1017,16 +1058,14 @@ export function propagateConstantStructFields(program: GlslProgram): boolean {
             case 'index': scanExpr(e.object, scopes); scanExpr(e.index, scopes); return;
             case 'seq': e.exprs.forEach((x) => scanExpr(x, scopes)); return;
             case 'assign': {
-                if (e.left.kind === 'member') {
-                    const ot = inferExprType(e.left.object, scopes, env);
+                const lhs = unwrapParens(e.left);
+                if (lhs.kind === 'member') {
+                    const ot = inferExprType(lhs.object, scopes, env);
                     if (ot && states.has(ot)) {
-                        if (e.op === '=') joinField(ot, e.left.property, e.right);
-                        else states.get(ot)!.set(e.left.property, 'varying');
-                    }
-                } else {
-                    const lt = inferExprType(e.left, scopes, env);
-                    if (lt && states.has(lt)) {
-                        // Assigning whole struct value: RHS (call/ident) already scanned below.
+                        if (e.op === '=') joinField(ot, lhs.property, e.right);
+                        else states.get(ot)!.set(lhs.property, 'varying');
+                    } else if (ot === null) {
+                        markFieldVaryingAll(lhs.property);
                     }
                 }
                 scanExpr(e.left, scopes);
@@ -1034,7 +1073,8 @@ export function propagateConstantStructFields(program: GlslProgram): boolean {
                 return;
             }
             case 'call': {
-                const st = env.structs.get(e.callee);
+                if (e.receiver) scanExpr(e.receiver, scopes);
+                const st = !e.receiver && e.calleeArraySize === undefined ? env.structs.get(e.callee) : undefined;
                 if (st && states.has(e.callee)) {
                     st.fields.forEach((f, idx) => {
                         if (states.get(e.callee)!.has(f.name) && idx < e.args.length) {
@@ -1042,14 +1082,24 @@ export function propagateConstantStructFields(program: GlslProgram): boolean {
                         }
                     });
                 }
-                const outs = fnOutParams.get(e.callee);
+                const outs = e.receiver ? undefined : fnOutParams.get(e.callee);
                 e.args.forEach((a, idx) => {
-                    if (outs?.has(idx)) {
-                        const at = inferExprType(a, scopes, env);
-                        if (at && states.has(at)) markAllVarying(at);
-                        if (a.kind === 'member') {
-                            const ot = inferExprType(a.object, scopes, env);
-                            if (ot && states.get(ot)?.has(a.property)) states.get(ot)!.set(a.property, 'varying');
+                    if (outs?.has(idx) && callArgMayCreateUnknown(e.callee, idx)) {
+                        const ua = unwrapParens(a);
+                        const at = inferExprType(ua, scopes, env);
+                        if (at && env.structs.has(at)) markAllVarying(at);
+                        else if (ua.kind === 'member') {
+                            const ot = inferExprType(ua.object, scopes, env);
+                            if (ot && states.get(ot)?.has(ua.property)) states.get(ot)!.set(ua.property, 'varying');
+                            else if (ot === null) markFieldVaryingAll(ua.property);
+                        } else if (at === null) {
+                            // Only mark struct types that actually appear in this callee's out/inout slot.
+                            for (const it of program.items) {
+                                if ((it.kind === 'fn_def' || it.kind === 'fn_proto') && it.name === e.callee && idx < it.params.length) {
+                                    const pt = resolveType(env, it.params[idx].type);
+                                    if (env.structs.has(pt)) markAllVarying(pt);
+                                }
+                            }
                         }
                     }
                     scanExpr(a, scopes);
@@ -1069,7 +1119,7 @@ export function propagateConstantStructFields(program: GlslProgram): boolean {
             case 'var_stmt': {
                 const rt = resolveType(env, s.type);
                 for (const d of s.declarators) {
-                    if (!d.init && states.has(rt)) markAllVarying(rt);
+                    if (!d.init && env.structs.has(rt)) markAllVarying(rt);
                     if (d.init) scanExpr(d.init, scopes);
                 }
                 recordVarStmtInScope(s, scopes[scopes.length - 1], env);
@@ -1105,7 +1155,7 @@ export function propagateConstantStructFields(program: GlslProgram): boolean {
         if (item.kind === 'var') {
             const rt = resolveType(env, item.type);
             for (const d of item.declarators) {
-                if (!d.init && states.has(rt)) markAllVarying(rt);
+                if (!d.init && env.structs.has(rt)) markAllVarying(rt);
                 if (d.init) scanExpr(d.init, [new Map(env.globals)]);
             }
             continue;

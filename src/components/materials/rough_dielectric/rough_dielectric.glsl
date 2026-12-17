@@ -66,6 +66,7 @@ Spectrum rough_dielectric_eval(Direction wi, Direction wo, Hit hit, MaterialProp
     // η² radiance compression. eta = 1/etap, so (wo·m)/etap = (wo·m)·eta.
     float denom = dot(wil, m) + dot(wol, m) * eta;
     denom *= denom;
+    if (!(denom > 0.0)) return SPECTRUM_ZERO;
     float ft = DG * (1.0 - F) * abs(dot(wil, m) * dot(wol, m) / (wil.z * wol.z * denom));
     return mp.transmittance * (ft * eta * eta);
 }
@@ -119,6 +120,7 @@ InteractionSample rough_dielectric_sample(Direction wo, Hit hit, MaterialPropert
         if (wil.z >= 0.0) return s;                   // failed to cross: dead sample
         float denom = dot(wil, m) + dot(wol, m) * eta;
         denom *= denom;
+        if (!(denom > 0.0)) return s;
         // THE η² FACTOR (eta² = 1/etap²) — do not omit. Radiance compresses by (n_t/n_i)²
         // crossing into a denser medium; camera paths transport backwards, so throughput
         // carries (n_i/n_t)². It cancels on enter+exit round trips, which is why omitting
@@ -151,6 +153,7 @@ float rough_dielectric_pdf(Direction wi, Direction wo, Hit hit, MaterialProperti
     if (wil.z > 0.0) return F * microfacet_G1(wol, a) * microfacet_D(m, a) / (4.0 * wol.z);
     float denom = dot(wil, m) + dot(wol, m) * eta;
     denom *= denom;
+    if (!(denom > 0.0)) return 0.0;
     return (1.0 - F) * microfacet_G1(wol, a) * microfacet_D(m, a) * cos_om / wol.z
          * abs(dot(wil, m)) / denom;
 }

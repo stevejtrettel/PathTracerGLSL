@@ -197,72 +197,58 @@ How a program is assembled:
 - The generated-GLSL snapshot diff is large and mostly source-map line numbers: review it
   by the kinds of lines that changed, not line by line.
 
-## Status (September 2026)
+## Status (December 2026)
 
 **Built**
-- Transport: path tracing with NEE and MIS (power heuristic); Russian roulette, including
-  the per-collision interior rule in media; equiangular medium NEE (delta lights only).
-- Geometry: sphere, plane, quad, disk, box, cylinder, torus, menger, apollonian, bottle,
-  knob (closed form and/or marched SDF); scene-local SDFs (`defineSDF`); OBJ triangle meshes
-  with BVHs (`closed: true` meshes have interiors); instancing with per-batch TLAS; `.inst`
-  instance clouds (10⁵–10⁶ instances); table dispatch with boxed-SDF leaves for many objects.
-- Placement: constant and `{param}`-driven similarities.
-- Materials: lambert, ggx, mirror, dielectric, rough_dielectric, checker; GLSL-expression
-  properties; per-instance attributes; blackbody emission.
-- Lights: point, spot, directional, beam, softbeam, quad, sphere, disk, mesh; emissive
-  objects sampled as lights; selection by power, uniform or a light tree (`bvh`); the
-  environment as a light (constant, image, baked procedural; equirect or octahedral charts;
-  MIS compensation).
-- Media: homogeneous (closed form, per-channel MIS), heterogeneous (delta tracking;
-  expression coefficients under a declared majorant), volume emission, HG and Rayleigh phase
-  functions, null interfaces, variable-index (GRIN) media.
+- Ambient spaces: constant-curvature space forms E³, H³, and S³ (project scope focuses on
+  full feature parity across these three constant-curvature geometries). See
+  [the ambient contract](src/components/ambient/README.md) for coordinates, primitives,
+  chart meshes, interior media, lights, and limits.
+- Transport: path tracing (`pt`) with NEE and MIS (power heuristic); Russian roulette
+  (`roulette` for surfaces and `roulette_interior` for weighted-absorption media);
+  equiangular medium NEE (delta lights only); `oneShot` illustration walk with user
+  surface shaders.
+- Geometry: sphere, plane, quad, disk, box, cylinder, torus, capsule, cone, halfspace,
+  prism, pyramid, roundedBox, shell, slab, tube, wedge, menger, apollonian, bottle, knob
+  (closed form and/or marched SDF); scene-local SDFs (`defineSDF`); OBJ triangle meshes
+  with BVHs (`closed: true` Euclidean meshes have interiors; thin chart meshes in H³/S³);
+  instancing with per-batch TLAS/CWBVH; `.inst` instance clouds (10⁵–10⁶ instances); table
+  dispatch with boxed-SDF leaves for many objects.
+- Placement: constant and `{param}`-driven similarities in E³ and rigid frames in H³/S³.
+- Materials: lambert, ggx, mirror, dielectric, rough_dielectric, checker, emitter (7
+  models); GLSL-expression properties; per-instance attributes; blackbody emission.
+- Lights: point, spot, directional, beam, softbeam, quad, sphere, disk, mesh (point,
+  spot, sphere, and disk lights in curved spaces); emissive objects sampled as lights;
+  selection by power, uniform or a light tree (`bvh`); the environment as a light
+  (constant, image, baked procedural; equirect or octahedral charts; MIS compensation).
+- Media: homogeneous (closed form, per-channel MIS; interior media in E³/H³/S³),
+  heterogeneous (delta tracking; expression coefficients under a declared majorant), volume
+  emission, HG and Rayleigh phase functions, null interfaces (`maxNullCrossings`),
+  variable-index (GRIN) media with absorption, emission, and scattering.
 - Cameras: pinhole, thin lens, orthographic, equirect, fisheye, cylindrical. Box pixel
-  filter; accumulators average (with an optional variance statistic) / oneshot; seven tonemaps.
+  filter; accumulators average (with an optional variance statistic) / oneshot; seven
+  tonemaps.
 - Pictures: radiance plus an optional variance statistic and first-hit albedo/normal guides
-  (`measurement.aovs`, RGB only; a guide is its surface value × the path weight on arrival,
-  so it converges to value × camera-ray transmittance), switched on screen live (`m`) and
-  saved by name (`app.save(picture, format)`, declared `save:` lists).
+  (`measurement.aovs`, RGB only), switched on screen live (`m`) and saved by name.
 - Output: exports carry reproducibility stamps; `app.renderTiled` renders any size in tiles
-  and saves one stitched HDR/PNG (pixel-identical to a one-piece render at the same salt;
-  the `cornell-area` witness checks this with a pinhole camera; other cameras were checked
-  once by hand).
+  and saves one stitched HDR/PNG.
 - Spectral foundation: four wavelengths, CIE 1931 sensor, uniform/visible proposals,
-  signed linear-RGB film and versioned RGB-to-spectrum assets. Supports
-  RGB-authored scenes (all six material models), including live colour controls,
-  instance colour attributes and light-tree selection; smooth/rough glass supports scalar
-  and Cauchy/Sellmeier wavelength-dependent IOR (with an N-BK7 authoring constant). Image/procedural skies and homogeneous/heterogeneous media with emission are supported
-  (PT/NEE for tracking, with a documented numerical field domain). Surface RGB expressions
-  use the same reflectance/emission domains. GRIN supports wavelength-independent index
-  fields, absorbing/emitting fields and constant-coefficient scattering. Planck blackbody emission supports
-  constants/live controls and packed emitters in both modes. Surface dispersion uses
-  one-time hero collapse; other index/spectrum forms and spatially dispersive GRIN remain gated. See
+  signed linear-RGB film, versioned RGB-to-spectrum assets, Cauchy/Sellmeier dispersion
+  with one-time hero collapse, Planck blackbody emission, image/procedural skies,
+  homogeneous/heterogeneous media, and non-dispersive GRIN. See
   src/components/color/spectral/README.md.
-- Tooling: the witness runner, shader dumps, CI.
+- Tooling: the AST GLSL lowerer (`src/compiler/lower/`), witness runner, shader dumps, CI.
 
-- Ambient spaces include E³, H³ and S³. See [the ambient contract](src/components/ambient/README.md)
-  for primitives, sampling, coordinates and limits. The compiler specializes for the
-  scene's space. Linear ray times and constant chart normals require Euclidean geometry.
+**Not built / deferred:** H³/S³ closed-mesh containment, instancing, table dispatch,
+heterogeneous/GRIN media, and spectral mode; transparent shadow rays through glass; MIS
+with delta tracking; equiangular sampling of area lights; spherical-rectangle quad
+sampling; two-sided quad lights; driven light geometry; multi-material meshes; spatially
+dispersive GRIN.
 
-**Not built / deferred:** S³ point lights, H³ and S³ meshes and media, general spectral bindings/media, other index forms and spatially dispersive GRIN; transparent shadow rays
-through glass; MIS with delta tracking; equiangular sampling of area lights; spherical-
-rectangle quad sampling; two-sided quad lights; driven light geometry; multi-material
-meshes.
-
-**Known open defects**: 221 of the 265 synchronous suite scenes warn that the transport
-feature provides `light_query_medium` with nothing requiring it (dead generated code; an
-exact-linkage gap, not yet investigated). Float-sampler precision outside the two spectral tables still needs
-a portability audit (many declarations use GLSL's default lowp; SwiftShader does not expose
-reduced-precision failures). cube-cloud-ref does not finish under SwiftShader (tests/witnesses/
-README.md). docs/claude-review-2026-09-25.md lists what the review of the Sep 24–25 work
-found (correctness items, duplicated decisions, tests that cannot fail, wrong documents), with
-proposed fixes; docs/claude-improvements-2026-09.md has the other suggested improvements.
-A scene with several GRIN materials under NEE takes minutes per sample on SwiftShader (cause
-unknown), and the sky seen through the lossless Luneburg lens (`grin`) reads 0.1% dark
-(the exact value is the sky; tests/witnesses/README.md).
-The last full sweep (180 of 181 exact checks; only cube-cloud) ran at commit c5f3543. The
-transport changes after it — `Hit.ng`, the mesh margin, `maxNullCrossings`, the GRIN
-roulette, the derived tracking bound — had targeted witness runs only, and the witnesses
-added with them have never been in a full sweep.
+**Known open notes:** `cube-cloud-ref` does not finish under SwiftShader
+(`tests/witnesses/README.md`). Multi-GRIN scenes under NEE remain slow on SwiftShader.
+Full headless WebGL witness sweeps should be re-run locally after compiler/transport
+batches.
 
 ## Design authority
 

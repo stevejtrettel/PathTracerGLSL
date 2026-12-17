@@ -145,7 +145,7 @@ export function contributeCamera(plan: RenderPlan, _bag: DiagnosticBag): Feature
 
     // Shared perspective fov: control (camera.fov slider) + u_tanFov derived. Minted in this
     // order so u_tanFov precedes any model pass-through control uniforms (aperture/focus).
-    if (cam.type === 'pinhole' || cam.type === 'thinlens') {
+    if (model.perspectiveFov) {
         const { control, tanFov } = perspectiveFov(cam.fov as Value<number>);   // D2: open record; fov keeps the Value<> spelling (slider range)
         mintControl(control, contribution.uniforms, contribution.parameters);
         resolvedDefaults[control.path] = control.default;

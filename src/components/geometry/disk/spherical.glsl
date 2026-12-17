@@ -39,7 +39,7 @@ vec2 disk_uv(Point p, Disk d) {
 // Only the original query gets a tolerance. Spawned rays are offset.
 float s3_disk_query_level(Disk d, Point p, vec4 n) {
     float a = dot(p, n);
-    if (abs(a) <= spawn_eps_fp(p) && abs(dot(d.center, p)) >= cos(d.radius)) return 0.0;
+    if (abs(a) <= spawn_eps_fp(p, d.normal) && abs(dot(d.center, p)) >= cos(d.radius)) return 0.0;
     return a;
 }
 

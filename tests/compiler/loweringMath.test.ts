@@ -32,7 +32,7 @@ describe('medium event directions', () => {
             scene, strategies.find(s => s.id === id)!);
     }
 
-    it.each([['fog-area', 'pt-nee'], ['het-const', 'pt-nee-het'], ['grin-scatter', 'pt'], ['haze', 'pt-nee-eq']])(
+    it.each([['fog-area', 'pt-nee'], ['het-const', 'pt-nee-het'], ['haze', 'pt-nee-eq']])(
         'uses the incoming tangent at a scattering event in %s', (name, id) => {
             const shader = withPositionDependentTangent(name, id);
             expect(shader).toContain('ms.exit_dir = normalize(ray.direction + ms.exit_p - ray.origin);');

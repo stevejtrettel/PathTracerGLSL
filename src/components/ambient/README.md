@@ -247,6 +247,11 @@ This lets all three spaces use the same local laws of reflection, refraction and
 In [Euclidean space](euclidean/euclidean.md) parallel transport is the identity.
 The compiler inlines it away.
 
+Each space also provides six small `chart_*` helpers consumed by [charts.glsl](../geometry/charts.glsl)
+so primitive UV parameterizations share one implementation across E³, H³, and S³:
+`chart_point(p)`, `chart_relative(c, p)`, `chart_axis(v)`, `chart_level(x, w, h)`,
+`chart_plane(lateral, x, w, h)`, and `chart_radius(r)`.
+
 ### Spreading
 
 `ambient_transverse_scale(t)` is the GLSL counterpart of
@@ -287,14 +292,26 @@ See the [numerical checks](../../../tests/witnesses/README.md#two-point-aiming).
 
 ### Analytic hit precision
 
-`spawn_eps_fp(p)` supplies the escape margin for a reconstructed analytic
-hit. E³ and H³ use the stored spatial coordinates. S³ uses the unit
-norm of the entire quaternion. At the pole the spatial part vanishes
-but the angular error of evaluating the geodesic remains. In the
-[`aperture-s3` test](../../../tests/witnesses/scenes/intrinsicBeam.ts)
+`spawn_eps_fp(p, n)` supplies the escape margin for a reconstructed analytic
+or triangle hit along its unit geometric normal `n`. E³ uses `fp_uncertainty(p)`.
+S³ uses the unit norm of the entire quaternion (`FP_UNCERTAINTY_REL`). At the
+pole the spatial part vanishes but the angular error of evaluating the geodesic
+remains. In the [`aperture-s3` test](../../../tests/witnesses/scenes/intrinsicBeam.ts)
 SwiftShader placed the receiver hit 1.72 × 10⁻⁵ behind the plane at
 distance 0.3. The unit-scale margin of 256 × 2⁻²³ clears the surface.
-Marched hits retain their own clearance.
+
+In H³, the induced metric on the hyperboloid `X = (x, w)` is
+`ds² = |dx_perp|² + |dx_par|² / w²`. By Lagrange's identity, a coordinate
+rounding error `|dx| ≤ e` perturbs intrinsic distance along unit normal `n`
+by at most `e · √(1 + |x × n|²) / w`, which `spawn_eps_fp` maps back to
+intrinsic arc length via `asinh` (floored at `FP_UNCERTAINTY_ABS`). Radial
+normals therefore stay near `FP_UNCERTAINTY_REL` at any radius instead of
+growing as `sinh(r)`, while transverse normals reflect the true float32
+transverse grid spacing `ulp(sinh r)` without overflowing `cosh(eps)`. Even
+with cancellation-free boosts, single-chart float32 hyperboloid coordinates
+reach their practical transverse resolution ceiling around `r ≈ 10–12`;
+`marchLimit = 32.0` is only an upper cap on escaping marches.
+Marched hits retain their own intrinsic `MARCH_CLEARANCE`.
 
 ### Finite geodesic segments
 
@@ -500,7 +517,7 @@ oriented shadow segment handles occlusion along the accepted path.
 **At a focus**, a ray starting in the plane first crosses at −p after π,
 then returns to p after 2π. The sign of b distinguishes the two faces.
 A ray lying entirely in the plane has no isolated crossing. The sampler
-uses the analytic hit margin `spawn_eps_fp(p)` for the residual plane level when p or −p belongs
+uses the analytic hit margin `spawn_eps_fp(p, d.normal)` for the residual plane level when p or −p belongs
 to the disk. This prevents a computed hit on a scattering lamp from seeing
 itself at nearly zero travel. The offset intersection ray keeps its actual
 level. The [blocked return test](../../../tests/witnesses/README.md#spherical-geometry)
@@ -530,12 +547,18 @@ B(x)(d, 0) = (d + x (x·d)/(1+w), x·d).
 This is the orthonormal frame used in Thurston's H³ implementation. The
 [GLSL](hyperbolic/hyperbolic.glsl) advances a ray by taking the spatial part of
 cosh(t) X + sinh(t) B(x)(d, 0). For aiming, the spatial part of B(x)⁻¹ Y points
-along the geodesic and has length sinh(distance). GLSL computes this from
-Y − X. The [CPU boost](hyperbolic/hyperbolic.ts) also rationalizes the
-longitudinal component for inward steps to avoid cancellation far from
-the pole. Parallel transport between
-the two boost frames is a rotation. Its axis times the tangent of half its angle
-is (y × x) / ((1 + wₓ)(1 + wᵧ) − x·y).
+along the geodesic and has length sinh(distance). Both the
+[CPU boost](hyperbolic/hyperbolic.ts) and GLSL `h3_relative` rationalize the
+longitudinal component on inward steps (`w − r = 1/(w + r)` and
+`t − y_par = (1 + |perp|²)/(t + y_par)`) so O(e²ʳ) terms never cancel far from
+the pole. Parallel transport between the two boost frames is a rotation whose
+axis times the tangent of half its angle is
+`((y − x) × x) / (1 + wₓ + wᵧ + cosh d)`, keeping the denominator strictly
+positive even when `wₓwᵧ` rounds to `x·y`. Similarly, the
+[Klein mesh chart](../intersection/mesh/hyperbolic.glsl) uses the polar
+decomposition `B(c)⁻¹ B(P) = B(X) R_{P→c}` so the chart ray derivative
+`rd = w u_perp + u_par`, far bound denominator, and pulled-back plane normal
+avoid O(e²ʳ) cancellation at large radius.
 
 The [sphere](../geometry/sphere/hyperbolic.glsl) transforms its centre into
 the ray origin's frame and splits it into a longitudinal component a and a

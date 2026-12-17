@@ -59,7 +59,7 @@ describe('provenance-tier clearances', () => {
         expect(glslDefine(math, 'FP_UNCERTAINTY_ABS')).toBeCloseTo(2 ** -16, 18);
     });
 
-    it('the GRIN exit pull-back clears the walker residual and a marched wall, below the guard', () => {
+    it('the GRIN exit pull-back clears the walker residual and a marched wall, within one step', () => {
         const DS_MAX = glslDefine(grin, 'GRIN_DS_MAX');
         const DTOL = glslDefine(grin, 'GRIN_DTOL');
         const ITERS = glslDefine(grin, 'GRIN_BISECT_ITERS');
@@ -68,7 +68,7 @@ describe('provenance-tier clearances', () => {
         const bisectResidual = (DS_MAX * (1 + DTOL / 2)) / 2 ** ITERS;
         expect(PULLBACK).toBeGreaterThanOrEqual(2 * bisectResidual);          // strictly inside `med`
         expect(PULLBACK).toBeGreaterThanOrEqual(2 * MARCH_EPSILON_MAX);       // clears a marched wall's band
-        expect(PULLBACK).toBeLessThan(Math.min(STEP, DS_MAX));                // below the t_max handoff guard
+        expect(PULLBACK).toBeLessThan(Math.min(STEP, DS_MAX));                // stays a small fraction of a step
     });
 });
 

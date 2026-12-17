@@ -1,7 +1,7 @@
 vec2 prism_levels(Point p, Prism s) {
     // Pick the side whose outward normal is closest in azimuth.
     float stepAngle = TWO_PI / s.sides;
-    float theta = p.x == 0.0 && p.z == 0.0 ? 0.0 : atan(p.z, p.x);
+    float theta = p.z == 0.0 ? (p.x < 0.0 ? PI : 0.0) : atan(p.z, p.x);
     float side = length(p.xz) * cos(theta - stepAngle * round(theta / stepAngle));
     float w = h3_time(p);
     float wall = side * cosh(s.inradius) - w * sinh(s.inradius);

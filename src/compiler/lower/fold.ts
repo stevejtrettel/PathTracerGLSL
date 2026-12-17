@@ -3,7 +3,7 @@
 // dead-branch & dead-pure-local pruning, decl/assign merging, pure-var sinking,
 // and loop-invariant pure-call hoisting.
 
-import type { Expr, GlslProgram, Stmt } from './ast.js';
+import type { Expr, ForStmt, GlslProgram, Stmt } from './ast.js';
 import { parseGlsl } from './parser.js';
 import {
     PURE_BUILTINS,
@@ -27,6 +27,7 @@ import {
     recordVarStmtInScope,
     resolveType,
     sameSyntax,
+    visitStmt,
 } from './analysis.js';
 
 function isTrivialConstExpr(e: Expr): boolean {
@@ -193,17 +194,15 @@ export function foldConstants(program: GlslProgram): boolean {
                 return { kind: 'ternary', cond, then: foldExpr(e.then), else: foldExpr(e.else) };
             }
             case 'call':
-                return { ...e, args: e.args.map(foldExpr) };
+                return {
+                    ...e,
+                    ...(e.receiver ? { receiver: foldExpr(e.receiver) } : {}),
+                    args: e.args.map(foldExpr),
+                };
             case 'member': {
                 const obj = foldExpr(e.object);
-                // Fold `random2().x` / `random2().y` -> `random()` (saves 1 unused RNG step).
-                if (obj.kind === 'call' && obj.callee === 'random2' && obj.args.length === 0
-                    && (e.property === 'x' || e.property === 'y')) {
-                    changed = true;
-                    return { kind: 'call', callee: 'random', args: [] };
-                }
                 // Fold `StructCtor(a0, a1, ...).field_k` -> `a_k` when all args are pure.
-                if (obj.kind === 'call') {
+                if (obj.kind === 'call' && !obj.receiver && obj.calleeArraySize === undefined) {
                     const fields = structFieldOrder.get(obj.callee);
                     if (fields && fields.length === obj.args.length) {
                         const idx = fields.indexOf(e.property);
@@ -347,32 +346,39 @@ export function foldConstants(program: GlslProgram): boolean {
             }
         }
         // Dead pure local variable elimination: drop a local var_stmt whose declarators are
-        // never referenced in any later statement of this block and have pure initializers.
-        if (allowDeadVar) for (let i = out.length - 1; i >= 0; i--) {
-            const s = out[i];
-            if (s.kind !== 'var_stmt') continue;
+        // never referenced in any later statement of this block and have droppable initializers.
+        if (allowDeadVar) {
             const laterRefs = new Set<string>();
-            for (let j = i + 1; j < out.length; j++) collectIdentsInStmt(out[j], laterRefs);
-            const liveDecls = s.declarators.filter((d, idx) => {
-                if (laterRefs.has(d.name)) return true;
-                // Keep if referenced by a later declarator in the same var_stmt.
-                for (let k = idx + 1; k < s.declarators.length; k++) {
-                    const init = s.declarators[k].init;
-                    if (init) {
-                        const refs = new Set<string>();
-                        collectIdentsInExpr(init, refs);
-                        if (refs.has(d.name)) return true;
-                    }
+            for (let i = out.length - 1; i >= 0; i--) {
+                const s = out[i];
+                if (s.kind !== 'var_stmt') {
+                    collectIdentsInStmt(s, laterRefs);
+                    continue;
                 }
-                if (d.init && !isDroppableUnusedExpr(d.init, pureFns, structNames)) return true;
-                return false;
-            });
-            if (liveDecls.length === 0) {
-                out.splice(i, 1);
-                changed = true;
-            } else if (liveDecls.length < s.declarators.length) {
-                out[i] = { ...s, declarators: liveDecls };
-                changed = true;
+                const liveDecls = s.declarators.filter((d, idx) => {
+                    if (laterRefs.has(d.name)) return true;
+                    // Keep if referenced by a later declarator in the same var_stmt.
+                    for (let k = idx + 1; k < s.declarators.length; k++) {
+                        const init = s.declarators[k].init;
+                        if (init) {
+                            const refs = new Set<string>();
+                            collectIdentsInExpr(init, refs);
+                            if (refs.has(d.name)) return true;
+                        }
+                    }
+                    if (d.init && !isDroppableUnusedExpr(d.init, pureFns, structNames)) return true;
+                    return false;
+                });
+                if (liveDecls.length === 0) {
+                    out.splice(i, 1);
+                    changed = true;
+                } else {
+                    if (liveDecls.length < s.declarators.length) {
+                        out[i] = { ...s, declarators: liveDecls };
+                        changed = true;
+                    }
+                    collectIdentsInStmt(out[i], laterRefs);
+                }
             }
         }
         return out;
@@ -461,7 +467,7 @@ export function foldConstants(program: GlslProgram): boolean {
         if (item.kind === 'fn_def') {
             item.body = foldStmtList(item.body);
             // Collapse `S r; r.f0 = e0; ... r.fk = ek; return r;` -> `return S(e0, ..., ek);`
-            // (e.g. make_ray -> Ray(origin, dir)).
+            // (e.g. make_ray -> Ray(origin, dir)). Never reorder impure RHS expressions.
             if (item.body.length >= 2 && item.body[0].kind === 'var_stmt'
                 && item.body[0].declarators.length === 1 && item.body[0].declarators[0].init === undefined) {
                 const stFields = structFieldOrder.get(item.body[0].type);
@@ -470,6 +476,7 @@ export function foldConstants(program: GlslProgram): boolean {
                 if (stFields && item.body.length === stFields.length + 2
                     && last.kind === 'return' && last.value?.kind === 'ident' && last.value.name === vName) {
                     const assigned = new Map<string, Expr>();
+                    const assignedOrder: string[] = [];
                     let ok = true;
                     for (let k = 1; k < item.body.length - 1; k++) {
                         const st = item.body[k];
@@ -481,9 +488,13 @@ export function foldConstants(program: GlslProgram): boolean {
                         const refs = new Set<string>();
                         collectIdentsInExpr(st.expr.right, refs);
                         if (refs.has(vName)) { ok = false; break; }
+                        assignedOrder.push(st.expr.left.property);
                         assigned.set(st.expr.left.property, st.expr.right);
                     }
-                    if (ok && stFields.every((fn) => assigned.has(fn))) {
+                    const inFieldOrder = assignedOrder.length === stFields.length
+                        && assignedOrder.every((name, idx) => name === stFields[idx]);
+                    const allPure = [...assigned.values()].every((rhs) => isPureExpr(rhs, pureFns, structNames));
+                    if (ok && stFields.every((fn) => assigned.has(fn)) && (inFieldOrder || allPure)) {
                         item.body = [{
                             kind: 'return',
                             value: { kind: 'call', callee: item.body[0].type, args: stFields.map((fn) => assigned.get(fn)!) },
@@ -659,6 +670,74 @@ function replaceExprMatchesInStmt(stmt: Stmt, target: Expr, replacementName: str
     rwStmt(stmt);
 }
 
+function evalConstIntExpr(e: Expr, defines: Map<string, number>): number | null {
+    switch (e.kind) {
+        case 'literal':
+            return e.litKind === 'int' || e.litKind === 'uint' ? Number.parseInt(e.raw, 0) : null;
+        case 'ident':
+            return defines.get(e.name) ?? null;
+        case 'paren':
+            return evalConstIntExpr(e.expr, defines);
+        case 'unary': {
+            const v = evalConstIntExpr(e.operand, defines);
+            if (v === null) return null;
+            if (e.op === '-') return -v;
+            if (e.op === '+') return v;
+            return null;
+        }
+        case 'binary': {
+            const l = evalConstIntExpr(e.left, defines);
+            const r = evalConstIntExpr(e.right, defines);
+            if (l === null || r === null) return null;
+            if (e.op === '+') return l + r;
+            if (e.op === '-') return l - r;
+            if (e.op === '*') return l * r;
+            return null;
+        }
+        default:
+            return null;
+    }
+}
+
+function loopEntersAtLeastOnce(s: ForStmt, defines: Map<string, number>): boolean {
+    if (!s.cond) return true;
+    const cb = boolLiteral(s.cond);
+    if (cb !== null) return cb;
+    if (!s.init || s.init.kind !== 'var_stmt' || s.init.declarators.length !== 1) return false;
+    const d = s.init.declarators[0];
+    if (!d.init) return false;
+    const start = evalConstIntExpr(d.init, defines);
+    if (start === null) return false;
+    const cond = s.cond.kind === 'paren' ? s.cond.expr : s.cond;
+    if (cond.kind !== 'binary' || cond.left.kind !== 'ident' || cond.left.name !== d.name) return false;
+    const limit = evalConstIntExpr(cond.right, defines);
+    if (limit === null) return false;
+    if (cond.op === '<') return start < limit;
+    if (cond.op === '<=') return start <= limit;
+    if (cond.op === '>') return start > limit;
+    if (cond.op === '>=') return start >= limit;
+    return false;
+}
+
+function stmtMayExit(s: Stmt): boolean {
+    let exits = false;
+    visitStmt(s, (node) => {
+        if (node.kind === 'break' || node.kind === 'continue' || node.kind === 'return' || node.kind === 'discard') {
+            exits = true;
+            return false;
+        }
+    });
+    return exits;
+}
+
+function stmtContainsExprMatch(s: Stmt, target: Expr): boolean {
+    let found = false;
+    visitStmt(s, () => {}, (e) => {
+        if (exprEquals(e, target)) { found = true; return false; }
+    });
+    return found;
+}
+
 /** Hoist loop-invariant pure user-function declarations (e.g. `Spectrum mp = scene_medium_properties(med, ray.wl);`
  *  inside GRIN ODE loops when spatial `p` was eliminated) above their enclosing `for` loop. */
 export function hoistLoopInvariantPureCalls(program: GlslProgram): boolean {
@@ -666,11 +745,17 @@ export function hoistLoopInvariantPureCalls(program: GlslProgram): boolean {
     const addGlobals = globalDependencies(program, mutableGlobals, fnOutParams);
     let changed = false;
 
+    // Collect integer #define constants so `for (int i = 0; i < N; i++)` trip counts resolve statically.
+    const intDefines = new Map<string, number>();
     // Moving a local to an outer block can also shadow a global used *after* the loop.
     const globals = new Set<string>();
     for (const item of program.items) {
         if (item.kind === 'var') for (const d of item.declarators) globals.add(d.name);
-        if (item.kind === 'directive' && item.defineName) globals.add(item.defineName);
+        if (item.kind === 'directive' && item.defineName) {
+            globals.add(item.defineName);
+            const body = item.defineBody?.trim();
+            if (body && /^-?\d+$/.test(body)) intDefines.set(item.defineName, Number.parseInt(body, 10));
+        }
         if ('name' in item) globals.add(item.name);
     }
 
@@ -695,16 +780,19 @@ export function hoistLoopInvariantPureCalls(program: GlslProgram): boolean {
                     out.push({ ...s, then: thenS, else: elseS });
                     continue;
                 }
-                if (s.kind === 'for' && s.body.kind === 'block') {
-                    const candidates = s.body.stmts.filter((st) => {
-                        if (st.kind !== 'var_stmt' || st.declarators.length !== 1) return false;
-                        const { name, init } = st.declarators[0];
-                        // Check the whole expression. A pure callee can consume a fresh draw.
-                        return init?.kind === 'call' && pureFns.has(init.callee)
-                            && !PURE_BUILTINS.has(init.callee) && !structNames.has(init.callee)
-                            && !globals.has(name) && !fnOuterNames.has(name)
-                            && isPureExpr(init, pureFns, structNames);
-                    });
+                if (s.kind === 'for' && s.body.kind === 'block' && loopEntersAtLeastOnce(s, intDefines)) {
+                    const bodyStmts = s.body.stmts;
+                    const candidates = bodyStmts
+                        .map((st, idx) => ({ st, idx }))
+                        .filter(({ st }) => {
+                            if (st.kind !== 'var_stmt' || st.declarators.length !== 1) return false;
+                            const { name, init } = st.declarators[0];
+                            // Check the whole expression. A pure callee can consume a fresh draw.
+                            return init?.kind === 'call' && !init.receiver && pureFns.has(init.callee)
+                                && !PURE_BUILTINS.has(init.callee) && !structNames.has(init.callee)
+                                && !globals.has(name) && !fnOuterNames.has(name)
+                                && isPureExpr(init, pureFns, structNames);
+                        });
                     if (!candidates.length) {
                         out.push(s);
                         continue;
@@ -718,20 +806,36 @@ export function hoistLoopInvariantPureCalls(program: GlslProgram): boolean {
                     const loopCalls = new Set<string>();
                     collectCallsInStmt(s, loopCalls);
                     addGlobals(loopCalls, 'writes', written);
-                    const hoisted = candidates.filter((st) => {
-                        if (st.kind !== 'var_stmt') return false;
-                        const { name, init } = st.declarators[0];
-                        if (!init || declared.get(name) !== 1 || written.has(name)) return false;
-                        const reads = new Set<string>();
-                        const calls = new Set<string>();
-                        collectIdentsInExpr(init, reads);
-                        collectCallsInExpr(init, calls);
-                        addGlobals(calls, 'reads', reads);
-                        return [...reads].every(id => !written.has(id) && !declared.has(id));
-                    });
+                    const hoisted = candidates
+                        .filter(({ st, idx }) => {
+                            if (st.kind !== 'var_stmt') return false;
+                            const { name, init } = st.declarators[0];
+                            if (!init || declared.get(name) !== 1 || written.has(name)) return false;
+                            const reads = new Set<string>();
+                            const calls = new Set<string>();
+                            collectIdentsInExpr(init, reads);
+                            collectCallsInExpr(init, calls);
+                            addGlobals(calls, 'reads', reads);
+                            if (![...reads].every(id => !written.has(id) && !declared.has(id))) return false;
+                            // Do not hoist past an early exit that guards an input of `init`
+                            // (unless that early-exit branch itself already evaluates `init`).
+                            for (let k = 0; k < idx; k++) {
+                                const prev = bodyStmts[k];
+                                if (!stmtMayExit(prev)) continue;
+                                if (stmtContainsExprMatch(prev, init)) continue;
+                                const guardRefs = new Set<string>();
+                                if (prev.kind === 'if') collectIdentsInExpr(prev.cond, guardRefs);
+                                else collectIdentsInStmt(prev, guardRefs);
+                                for (const r of reads) {
+                                    if (guardRefs.has(r)) return false;
+                                }
+                            }
+                            return true;
+                        })
+                        .map(({ st }) => st);
                     if (hoisted.length > 0) {
                         changed = true;
-                        const keptBody = s.body.stmts.filter(st => !hoisted.includes(st));
+                        const keptBody = bodyStmts.filter(st => !hoisted.includes(st));
                         const newFor: Stmt = { ...s, body: { kind: 'block', stmts: keptBody } };
                         for (const h of hoisted) {
                             if (h.kind === 'var_stmt' && h.declarators[0].init) {

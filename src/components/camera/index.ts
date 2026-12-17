@@ -80,6 +80,8 @@ export interface CameraModelDescriptor {
     /** Coupled rules the per-row schema cannot state (run only on well-shaped input);
      *  returns messages, each a Validator error. */
     validateAuthored?(cam: Record<string, unknown>): string[];
+    /** True for perspective cameras that share the `fov` slider and `u_tanFov` uniform. */
+    perspectiveFov?: true;
     /** Model-unique controls (sliders). Omit for parameterless cameras (pinhole/equirect);
      *  the shared perspective fov is minted by the feature, not declared here. */
     controls?(cam: CameraDesc): CameraControl[];

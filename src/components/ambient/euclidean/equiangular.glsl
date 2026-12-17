@@ -9,9 +9,13 @@ float ambient_equiangular_distance(Point o, Direction d, float t_max, Point pos,
     // Uniform in subtended angle: t = t_c + h·tan(θ); atan2 form is stable at |t−t_c| ≫ h.
     float theta_a = atan(0.0 - t_c, h);
     float theta_b = atan(t_max - t_c, h);
+    float span = theta_b - theta_a;
+    if (!(span > 0.0)) { pdf_t = 0.0; return 0.0; }
     float theta = mix(theta_a, theta_b, xi);
-    float t = t_c + h * tan(theta);
-    pdf_t = h / ((theta_b - theta_a) * (h2 + (t - t_c) * (t - t_c)));
+    float dt = h * tan(theta);
+    float t = t_c + dt;
+    float denom = span * (h2 + dt * dt);
+    pdf_t = denom > 0.0 ? h / denom : 0.0;
     return t;
 }
 

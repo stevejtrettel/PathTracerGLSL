@@ -225,6 +225,9 @@ export interface IntersectionDesc {
     /** Whether scene_region_at(p) is emitted and linked (nested containment, bounded-medium
      *  camera/shadow probe, or GRIN exit test). */
     sceneRegionAt: boolean;
+    /** Any mesh or instanced mesh carries authored vertex normals, so hit.frame.n can
+     *  differ from the face-oriented geometric normal hit.ng. Omitted when false. */
+    smoothNormals?: true;
 }
 
 export interface MaterialsDesc {

@@ -9,7 +9,7 @@ bool mesh_chart_ray(Ray ray, Point c, float radius, float limit, int arc,
     float b = -dot(x, ray.direction);
     float r2 = w*w + b*b;
     if (r2 * (1.0 + radius*radius) < 1.0) return false;
-    float a = (w == 0.0 ? sign(b) * 0.5 * PI : atan(b, w)) + float(arc) * TWO_PI;
+    float a = s3_angle(b, w) + float(arc) * TWO_PI;
     float span = atan(radius);
     float lo = max(0.0, a - span);
     float hi = min(min(TWO_PI, limit), a + span);

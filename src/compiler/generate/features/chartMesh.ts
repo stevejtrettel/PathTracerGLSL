@@ -1,18 +1,11 @@
+import { AMBIENT_SPACES } from '../../../components/ambient/index.js';
 import { frameExpressions } from './intrinsicFrame.js';
 import { formatFloat, formatMat3 } from '../../../components/glsl-format.js';
 import type { MeshTraversalDescriptor } from '../../../components/intersection/index.js';
-import hyperbolic from '../../../components/intersection/mesh/hyperbolic.glsl?raw';
-import spherical from '../../../components/intersection/mesh/spherical.glsl?raw';
 import type { ChartPlacement, PlannedMesh } from '../../plan/types.js';
 
-// Each chart declares how many forward visits its ray map can produce.
-const charts: Record<string, { source: string; visits: number }> = {
-    hyperbolic: { source: hyperbolic, visits: 1 },
-    spherical: { source: spherical, visits: 2 },
-};
-
 export function chartMeshSource(ambient: string): string {
-    return charts[ambient].source;
+    return AMBIENT_SPACES[ambient].chartMesh!.source;
 }
 
 // Traverse the existing local BLAS in increasing arc order. Both nearest
@@ -49,17 +42,17 @@ export function emitChartMesh(m: PlannedMesh, placement: ChartPlacement, engine:
         hit.t = t;
         hit.p = ambient_geodesic(ray.origin, ray.direction, t);
         hit.localP = ambient_log(intrinsic_local(hit.p, c, ${rotation}));
-        hit.eps = spawn_eps_fp(hit.p);
         hit.ng = ${normal('gLocal')};
         ${m.smooth ? `vec3 n = mesh_smooth_normal(u_data_normals, ${m.slot.vbase}u, bestTri, bestBary, localD, gLocal);
         hit.frame = ambient_frame(hit.p, ${normal('n')});` : 'hit.frame = ambient_frame(hit.p, hit.ng);'}
+        hit.eps = spawn_eps_fp(hit.p, hit.ng);
         hit.region_owner = ${m.index};
         hit.element = 0;
         hit.uv = ${chartUv ? `mesh_interp_uv(u_data_uvs, ${m.slot.vbase}u, bestTri, bestBary)` : 'hit.p.xz * UV_PLANAR_SCALE'};
         return true;`;
     return `bool mesh_${any ? 'any_' : ''}${id}(Ray ray, ${any ? 'float maxDist' : 'inout Hit hit'}) {
     Point c = ${center};
-    for (int arc = 0; arc < ${charts[frame.ambient].visits}; arc++) {
+    for (int arc = 0; arc < ${AMBIENT_SPACES[frame.ambient].chartMesh!.visits}; arc++) {
         vec3 ro, rd; float s; vec2 clockData;
         if (!mesh_chart_ray(ray, c, ${radius}, ${limit}, arc, ro, rd, s, clockData)) continue;
         vec3 localO = ${local('ro')};

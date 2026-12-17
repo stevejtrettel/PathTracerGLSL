@@ -33,6 +33,9 @@ export class RenderExecutor {
     // Compiled shader programs (shader id → WebGLProgram)
     private programs: Map<string, WebGLProgram>;
 
+    // Validated programs staged for immediate adoption by the following loadShaders() call.
+    private stagedPrograms: Map<string, { vertex: string; fragment: string; program: WebGLProgram }> = new Map();
+
     // GPU profiler (optional)
     private profiler: GPUProfiler | null = null;
 
@@ -65,18 +68,26 @@ export class RenderExecutor {
     }
 
     /**
-     * Load shaders and compile them into WebGL programs
+     * Load shaders and compile them into WebGL programs. Reuses any matching
+     * program staged by a preceding validateShaders() call to avoid compiling twice.
      *
      * @param shaders - Map of shader id → shader source (vertex + fragment)
      */
     loadShaders(shaders: Map<string, ShaderProgram>): void {
         for (const [id, shader] of shaders) {
             try {
-                const program = this._compileAndLinkProgram(
-                    shader.vertex,
-                    shader.fragment,
-                    id
-                );
+                const staged = this.stagedPrograms.get(id);
+                let program: WebGLProgram;
+                if (staged && staged.vertex === shader.vertex && staged.fragment === shader.fragment) {
+                    program = staged.program;
+                    this.stagedPrograms.delete(id);
+                } else {
+                    if (staged) {
+                        this.gl.deleteProgram(staged.program);
+                        this.stagedPrograms.delete(id);
+                    }
+                    program = this._compileAndLinkProgram(shader.vertex, shader.fragment, id);
+                }
                 // Delete any existing program at this id before overwriting (GPU leak otherwise)
                 const existing = this.programs.get(id);
                 if (existing) this.gl.deleteProgram(existing);
@@ -89,26 +100,30 @@ export class RenderExecutor {
     }
 
     /**
-     * Check that every shader compiles and links on the GPU, without installing
-     * anything. Each program is built to a throwaway and deleted immediately, so
-     * this holds at most one program at a time and allocates no framebuffers or
-     * textures — cheap enough to run before a destructive renderer swap to prove
-     * the new shaders are good while the current renderer is still loaded.
-     *
-     * Throws on the first failure with the same message shape as loadShaders, so
-     * the error maps back through source maps (see mapEngineShaderError).
+     * Compile and link every shader on the GPU without modifying active programs
+     * or framebuffers, staging the resulting WebGLPrograms for loadShaders() to adopt.
+     * On any failure, every staged program is deleted before rethrowing.
      */
     validateShaders(shaders: Map<string, ShaderProgram>): void {
         for (const [id, shader] of shaders) {
-            let program: WebGLProgram | undefined;
             try {
-                program = this._compileAndLinkProgram(shader.vertex, shader.fragment, id);
+                const program = this._compileAndLinkProgram(shader.vertex, shader.fragment, id);
+                const prev = this.stagedPrograms.get(id);
+                if (prev) this.gl.deleteProgram(prev.program);
+                this.stagedPrograms.set(id, { vertex: shader.vertex, fragment: shader.fragment, program });
             } catch (error) {
+                this.clearStagedShaders();
                 throw new Error(`Failed to compile shader '${id}': ${error}`);
-            } finally {
-                if (program) this.gl.deleteProgram(program);
             }
         }
+    }
+
+    /** Delete any staged programs that were not adopted by loadShaders(). */
+    clearStagedShaders(): void {
+        for (const entry of this.stagedPrograms.values()) {
+            this.gl.deleteProgram(entry.program);
+        }
+        this.stagedPrograms.clear();
     }
 
     /**
@@ -272,6 +287,7 @@ export class RenderExecutor {
      */
     invalidate(): void {
         this.programs.clear();
+        this.stagedPrograms.clear();
         this.drawBuffersCache.clear();
     }
 
@@ -286,6 +302,7 @@ export class RenderExecutor {
         }
 
         this.programs.clear();
+        this.clearStagedShaders();
         this.drawBuffersCache.clear();
     }
 

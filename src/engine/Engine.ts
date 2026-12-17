@@ -145,8 +145,14 @@ export class Engine {
      * safe to call before a destructive recompile/swap to keep peak memory at 1×.
      */
     validateRenderers(renderers: CompiledRenderer[]): void {
-        for (const renderer of renderers) {
-            this.renderExecutor.validateShaders(renderer.shaders);
+        this.renderExecutor.clearStagedShaders();
+        try {
+            for (const renderer of renderers) {
+                this.renderExecutor.validateShaders(renderer.shaders);
+            }
+        } catch (error) {
+            this.renderExecutor.clearStagedShaders();
+            throw error;
         }
     }
 

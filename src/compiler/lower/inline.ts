@@ -2,7 +2,7 @@
 // Trivial wrapper inlining, builder collapse, fused shadow-ray length,
 // thin transport-seam inlining, and call-graph tree-shaking from main().
 
-import type { CallExpr, Expr, FnDefNode, GlslProgram, Stmt } from './ast.js';
+import type { CallExpr, Expr, FnDefNode, FnProtoNode, GlslProgram, Stmt } from './ast.js';
 import {
     blockHasVarDecl,
     boolLiteral,
@@ -10,12 +10,18 @@ import {
     cloneStmt,
     collectCallsInExpr,
     collectCallsInStmt,
+    collectFnOutParams,
+    collectIdentsInExpr,
+    collectIdentsInStmt,
     collectIdentsInTopLevel,
+    collectWrittenIdentsInStmt,
     computePureFunctions,
     sameSyntax,
     isPureExpr,
     isSimpleAtom,
     negateCond,
+    PURE_BUILTINS,
+    visitStmt,
 } from './analysis.js';
 
 // ABI-seam & single-purpose plumbing wrappers eligible for single-return expression inlining
@@ -52,6 +58,7 @@ const INLINEABLE_WRAPPERS = new Set([
     'combiner_w_medium_scatter',
     'light_query_surface',
     'light_query_medium',
+    'light_surface_cos',
     'pixel_sample',
     'scene_intersect_any',
     'material_terminates',
@@ -121,6 +128,11 @@ function countIdentUses(e: Expr, name: string, inConditional = false): { count: 
         }
         case 'call': {
             let count = 0, conditional = false;
+            if (e.receiver) {
+                const r = countIdentUses(e.receiver, name, inConditional);
+                count += r.count;
+                conditional ||= r.conditional;
+            }
             for (const arg of e.args) {
                 const r = countIdentUses(arg, name, inConditional);
                 count += r.count;
@@ -157,7 +169,11 @@ function substExpr(e: Expr, subs: Map<string, Expr>): Expr {
             then: substExpr(e.then, subs),
             else: substExpr(e.else, subs),
         };
-        case 'call': return { ...e, args: e.args.map((a) => substExpr(a, subs)) };
+        case 'call': return {
+            ...e,
+            ...(e.receiver ? { receiver: substExpr(e.receiver, subs) } : {}),
+            args: e.args.map((a) => substExpr(a, subs)),
+        };
         case 'member': return { kind: 'member', object: substExpr(e.object, subs), property: e.property };
         case 'index': return { kind: 'index', object: substExpr(e.object, subs), index: substExpr(e.index, subs) };
         case 'seq': return { kind: 'seq', exprs: e.exprs.map((x) => substExpr(x, subs)) };
@@ -182,11 +198,77 @@ function collectIdentOrder(e: Expr, names: Set<string>, out: string[]): void {
             collectIdentOrder(e.then, names, out);
             collectIdentOrder(e.else, names, out);
             break;
-        case 'call': for (const a of e.args) collectIdentOrder(a, names, out); break;
+        case 'call':
+            if (e.receiver) collectIdentOrder(e.receiver, names, out);
+            for (const a of e.args) collectIdentOrder(a, names, out);
+            break;
         case 'member': collectIdentOrder(e.object, names, out); break;
         case 'index': collectIdentOrder(e.object, names, out); collectIdentOrder(e.index, names, out); break;
         case 'seq': for (const x of e.exprs) collectIdentOrder(x, names, out); break;
     }
+}
+
+/** True iff an impure operation inside `expr` evaluates before any parameter in `impureParams`. */
+function impureBodyPrecedesParam(
+    expr: Expr,
+    impureParams: Set<string>,
+    pureFns: Set<string>,
+    structNames: Set<string>,
+): boolean {
+    let seenImpureBody = false;
+    let violated = false;
+    const walk = (e: Expr): void => {
+        if (violated) return;
+        switch (e.kind) {
+            case 'ident':
+                if (seenImpureBody && impureParams.has(e.name)) violated = true;
+                return;
+            case 'literal': return;
+            case 'paren': walk(e.expr); return;
+            case 'unary':
+                walk(e.operand);
+                if (e.op === '++' || e.op === '--') seenImpureBody = true;
+                return;
+            case 'binary': walk(e.left); walk(e.right); return;
+            case 'assign':
+                walk(e.left);
+                walk(e.right);
+                seenImpureBody = true;
+                return;
+            case 'ternary':
+                walk(e.cond);
+                walk(e.then);
+                walk(e.else);
+                return;
+            case 'member': walk(e.object); return;
+            case 'index': walk(e.object); walk(e.index); return;
+            case 'seq': for (const x of e.exprs) walk(x); return;
+            case 'call':
+                if (e.receiver) walk(e.receiver);
+                for (const a of e.args) walk(a);
+                if (e.receiver) {
+                    if (!(e.callee === 'length' && e.args.length === 0)) seenImpureBody = true;
+                } else if (!PURE_BUILTINS.has(e.callee) && !structNames.has(e.callee) && !pureFns.has(e.callee)) {
+                    seenImpureBody = true;
+                }
+                return;
+        }
+    };
+    walk(expr);
+    return violated;
+}
+
+function collectDeclaredLocals(fn: FnDefNode): Set<string> {
+    const locals = new Set<string>();
+    for (const p of fn.params) if (p.name) locals.add(p.name);
+    for (const st of fn.body) {
+        visitStmt(st, (s) => {
+            if (s.kind === 'var_stmt') {
+                for (const d of s.declarators) locals.add(d.name);
+            }
+        });
+    }
+    return locals;
 }
 
 function isVoidNoop(fn: FnDefNode): boolean {
@@ -198,7 +280,7 @@ function isVoidNoop(fn: FnDefNode): boolean {
 export function inlineTrivialWrappers(program: GlslProgram): boolean {
     const { pureFns, structNames } = computePureFunctions(program);
     const noopVoidFns = new Set<string>();
-    const inlineFns = new Map<string, { fn: FnDefNode; retExpr: Expr }>();
+    const inlineFns = new Map<string, { fn: FnDefNode; retExpr: Expr; freeIdents: Set<string> }>();
 
     // Disallow inlining overloaded functions (same name defined more than once).
     const defCounts = new Map<string, number>();
@@ -225,7 +307,10 @@ export function inlineTrivialWrappers(program: GlslProgram): boolean {
             const calls = new Set<string>();
             collectCallsInExpr(retExpr, calls);
             if (!calls.has(item.name)) {
-                inlineFns.set(item.name, { fn: item, retExpr });
+                const freeIdents = new Set<string>();
+                collectIdentsInExpr(retExpr, freeIdents);
+                for (const p of item.params) if (p.name) freeIdents.delete(p.name);
+                inlineFns.set(item.name, { fn: item, retExpr, freeIdents });
             }
         }
     }
@@ -233,6 +318,7 @@ export function inlineTrivialWrappers(program: GlslProgram): boolean {
     if (noopVoidFns.size === 0 && inlineFns.size === 0) return false;
 
     let changed = false;
+    let currentCallerLocals = new Set<string>();
 
     function rewriteExpr(e: Expr): Expr {
         switch (e.kind) {
@@ -256,13 +342,18 @@ export function inlineTrivialWrappers(program: GlslProgram): boolean {
             case 'seq':
                 return { kind: 'seq', exprs: e.exprs.map(rewriteExpr) };
             case 'call': {
+                const receiver = e.receiver ? rewriteExpr(e.receiver) : undefined;
                 const args = e.args.map(rewriteExpr);
-                const target = inlineFns.get(e.callee);
+                const target = receiver ? undefined : inlineFns.get(e.callee);
                 if (target && args.length === target.fn.params.length) {
                     const subs = new Map<string, Expr>();
                     let ok = true;
+                    // Never capture a caller local that shadows a global/uniform/fn read by the callee.
+                    for (const free of target.freeIdents) {
+                        if (currentCallerLocals.has(free)) { ok = false; break; }
+                    }
                     const impureParamOrder: string[] = [];
-                    for (let i = 0; i < args.length; i++) {
+                    for (let i = 0; i < args.length && ok; i++) {
                         const paramName = target.fn.params[i].name;
                         const arg = args[i];
                         const argPure = isPureExpr(arg, pureFns, structNames);
@@ -283,12 +374,19 @@ export function inlineTrivialWrappers(program: GlslProgram): boolean {
                             subs.set(paramName, arg);
                         }
                     }
-                    // Preserve strict left-to-right evaluation order of all impure arguments (e.g. RNG calls).
-                    if (ok && impureParamOrder.length > 1) {
-                        const seenOrder: string[] = [];
-                        collectIdentOrder(target.retExpr, new Set(impureParamOrder), seenOrder);
-                        if (seenOrder.length !== impureParamOrder.length
-                            || seenOrder.some((name, idx) => name !== impureParamOrder[idx])) {
+                    // Preserve strict left-to-right evaluation order of all impure arguments (e.g. RNG calls),
+                    // and never let an impure callee sub-expression run before an impure argument.
+                    if (ok && impureParamOrder.length > 0) {
+                        const impureSet = new Set(impureParamOrder);
+                        if (impureParamOrder.length > 1) {
+                            const seenOrder: string[] = [];
+                            collectIdentOrder(target.retExpr, impureSet, seenOrder);
+                            if (seenOrder.length !== impureParamOrder.length
+                                || seenOrder.some((name, idx) => name !== impureParamOrder[idx])) {
+                                ok = false;
+                            }
+                        }
+                        if (ok && impureBodyPrecedesParam(target.retExpr, impureSet, pureFns, structNames)) {
                             ok = false;
                         }
                     }
@@ -297,7 +395,7 @@ export function inlineTrivialWrappers(program: GlslProgram): boolean {
                         return substExpr(cloneExpr(target.retExpr), subs);
                     }
                 }
-                return { ...e, args };
+                return { ...e, ...(receiver ? { receiver } : {}), args };
             }
         }
     }
@@ -319,7 +417,7 @@ export function inlineTrivialWrappers(program: GlslProgram): boolean {
                 };
             case 'expr_stmt': {
                 if (s.expr === null) return null;
-                if (s.expr.kind === 'call' && noopVoidFns.has(s.expr.callee)) {
+                if (s.expr.kind === 'call' && !s.expr.receiver && noopVoidFns.has(s.expr.callee)) {
                     if (s.expr.args.every((a) => isPureExpr(a, pureFns, structNames))) {
                         changed = true;
                         return null;
@@ -368,6 +466,7 @@ export function inlineTrivialWrappers(program: GlslProgram): boolean {
 
     for (const item of program.items) {
         if (item.kind === 'fn_def') {
+            currentCallerLocals = collectDeclaredLocals(item);
             const nextBody: Stmt[] = [];
             for (const s of item.body) {
                 const r = rewriteStmt(s);
@@ -535,7 +634,95 @@ function fuseShadowSegment(light: FnDefNode, shadow: FnDefNode, build: FnDefNode
     return false;
 }
 
+function hasReturnStmt(s: Stmt): boolean {
+    let found = false;
+    visitStmt(s, (node) => {
+        if (node.kind === 'return') { found = true; return false; }
+    });
+    return found;
+}
+
+function exprRootIdent(e: Expr): string | null {
+    let cur = e;
+    while (cur.kind === 'member' || cur.kind === 'index' || cur.kind === 'paren') {
+        cur = cur.kind === 'paren' ? cur.expr : cur.object;
+    }
+    return cur.kind === 'ident' ? cur.name : null;
+}
+
+function canSpliceSeamCall(
+    fn: FnDefNode,
+    args: Expr[],
+    callerLocals: Set<string>,
+    pureFns: Set<string>,
+    structNames: Set<string>,
+    fnOutParams: Map<string, Set<number>>,
+    ignoredCalleeLocal?: string,
+): boolean {
+    if (args.length !== fn.params.length) return false;
+    const paramNames = new Set(fn.params.map((p) => p.name).filter((n): n is string => n !== undefined));
+    const calleeLocals = new Set<string>();
+    for (const st of fn.body) {
+        visitStmt(st, (node) => {
+            if (node.kind === 'var_stmt') {
+                for (const d of node.declarators) calleeLocals.add(d.name);
+            }
+        });
+    }
+    // Callee locals spliced into the caller must not collide with caller locals.
+    for (const name of calleeLocals) {
+        if (name !== ignoredCalleeLocal && callerLocals.has(name)) return false;
+    }
+    // Free globals/uniforms/functions referenced by the callee must not be shadowed by caller locals.
+    const calleeRefs = new Set<string>();
+    for (const st of fn.body) collectIdentsInStmt(st, calleeRefs);
+    for (const ref of calleeRefs) {
+        if (!paramNames.has(ref) && !calleeLocals.has(ref) && callerLocals.has(ref)) return false;
+    }
+    // Check parameter mutation, aliasing, and argument purity.
+    const written = new Set<string>();
+    for (const st of fn.body) collectWrittenIdentsInStmt(st, written, fnOutParams);
+    const writtenOutRoots = new Set<string>();
+    for (let i = 0; i < fn.params.length; i++) {
+        const p = fn.params[i];
+        const isOut = p.qualifiers.includes('out') || p.qualifiers.includes('inout');
+        if (!isOut) continue;
+        if (!isSimpleAtom(args[i])) return false;
+        if (p.name && written.has(p.name)) {
+            const root = exprRootIdent(args[i]);
+            if (root) writtenOutRoots.add(root);
+        }
+    }
+    for (let i = 0; i < fn.params.length; i++) {
+        const p = fn.params[i];
+        const isOut = p.qualifiers.includes('out') || p.qualifiers.includes('inout');
+        if (isOut) continue;
+        if (p.name && written.has(p.name)) return false;
+        const arg = args[i];
+        if (!isPureExpr(arg, pureFns, structNames)) return false;
+        if (!isSimpleAtom(arg)) {
+            let uses = 0;
+            if (p.name) {
+                for (const st of fn.body) {
+                    visitStmt(st, () => {}, (e) => { if (e.kind === 'ident' && e.name === p.name) uses++; });
+                }
+            }
+            if (uses > 1) return false;
+        }
+        if (writtenOutRoots.size > 0) {
+            const argIdents = new Set<string>();
+            collectIdentsInExpr(arg, argIdents);
+            for (const id of argIdents) {
+                if (writtenOutRoots.has(id)) return false;
+            }
+        }
+    }
+    return true;
+}
+
 export function inlineTransportSeams(program: GlslProgram): boolean {
+    const { pureFns, structNames } = computePureFunctions(program);
+    const fnOutParams = collectFnOutParams(program);
     const fns = new Map<string, FnDefNode>();
     const overloaded = new Set<string>();
     for (const item of program.items) {
@@ -553,6 +740,7 @@ export function inlineTransportSeams(program: GlslProgram): boolean {
     // Inline thin transport-walk seam helpers (kernel_record, kernel_score_miss,
     //    path_state_init, kernel_score_emitter_hit, kernel_sample_continuation).
     const simpleVoidInline = new Set(['kernel_record', 'kernel_score_miss']);
+    let currentCallerLocals = new Set<string>();
     const inlineVoidCalls = (stmts: Stmt[]): Stmt[] => {
         const out: Stmt[] = [];
         for (const s of stmts) {
@@ -564,10 +752,11 @@ export function inlineTransportSeams(program: GlslProgram): boolean {
             if (s.kind === 'if' && s.else === undefined
                 && (s.then.kind === 'break' || (s.then.kind === 'block' && s.then.stmts.length === 1 && s.then.stmts[0].kind === 'break'))
                 && s.cond.kind === 'unary' && s.cond.prefix && s.cond.op === '!'
-                && s.cond.operand.kind === 'call' && s.cond.operand.callee === 'kernel_sample_continuation') {
+                && s.cond.operand.kind === 'call' && !s.cond.operand.receiver && s.cond.operand.callee === 'kernel_sample_continuation') {
                 const call = s.cond.operand;
                 const fn = fns.get('kernel_sample_continuation');
-                if (fn && fn.params.length === call.args.length && fn.body.length >= 2) {
+                if (fn && fn.body.length >= 2
+                    && canSpliceSeamCall(fn, call.args, currentCallerLocals, pureFns, structNames, fnOutParams)) {
                     const last = fn.body[fn.body.length - 1];
                     if (last.kind === 'return' && last.value && boolLiteral(last.value) === true) {
                         const subs = new Map<string, Expr>();
@@ -575,14 +764,14 @@ export function inlineTransportSeams(program: GlslProgram): boolean {
                         let ok = true;
                         const inlined: Stmt[] = [];
                         for (let k = 0; k < fn.body.length - 1; k++) {
-                            const st = substStmt(cloneStmt(fn.body[k]), subs);
-                            if (st.kind === 'if' && st.else === undefined
-                                && st.then.kind === 'return' && st.then.value && boolLiteral(st.then.value) === false) {
-                                inlined.push({ kind: 'if', cond: st.cond, then: { kind: 'break' } });
-                            } else if (st.kind === 'return') {
+                            const orig = fn.body[k];
+                            if (orig.kind === 'if' && orig.else === undefined
+                                && orig.then.kind === 'return' && orig.then.value && boolLiteral(orig.then.value) === false) {
+                                inlined.push({ kind: 'if', cond: substExpr(cloneExpr(orig.cond), subs), then: { kind: 'break' } });
+                            } else if (hasReturnStmt(orig)) {
                                 ok = false; break;
                             } else {
-                                inlined.push(st);
+                                inlined.push(substStmt(cloneStmt(orig), subs));
                             }
                         }
                         if (ok) {
@@ -619,31 +808,37 @@ export function inlineTransportSeams(program: GlslProgram): boolean {
 
             // Inline `PathState s = path_state_init(ray);`
             if (s.kind === 'var_stmt' && s.declarators.length === 1 && s.declarators[0].init?.kind === 'call'
-                && s.declarators[0].init.callee === 'path_state_init') {
+                && !s.declarators[0].init.receiver && s.declarators[0].init.callee === 'path_state_init') {
                 const fn = fns.get('path_state_init');
                 const call = s.declarators[0].init;
-                if (fn && call.args.length === fn.params.length && fn.body.length >= 2
+                if (fn && fn.body.length >= 2
                     && fn.body[0].kind === 'var_stmt' && fn.body[0].declarators.length === 1
-                    && fn.body[fn.body.length - 1].kind === 'return') {
+                    && fn.body[0].declarators[0].init === undefined) {
                     const retVar = fn.body[0].declarators[0].name;
-                    const subs = new Map<string, Expr>([[retVar, { kind: 'ident', name: s.declarators[0].name }]]);
-                    fn.params.forEach((p, idx) => { if (p.name) subs.set(p.name, call.args[idx]); });
-                    out.push({ kind: 'var_stmt', qualifiers: [], type: s.type, declarators: [{ name: s.declarators[0].name }] });
-                    for (let k = 1; k < fn.body.length - 1; k++) {
-                        out.push(substStmt(cloneStmt(fn.body[k]), subs));
+                    const last = fn.body[fn.body.length - 1];
+                    const mid = fn.body.slice(1, -1);
+                    if (last.kind === 'return' && last.value?.kind === 'ident' && last.value.name === retVar
+                        && !mid.some(hasReturnStmt)
+                        && canSpliceSeamCall(fn, call.args, currentCallerLocals, pureFns, structNames, fnOutParams, retVar)) {
+                        const subs = new Map<string, Expr>([[retVar, { kind: 'ident', name: s.declarators[0].name }]]);
+                        fn.params.forEach((p, idx) => { if (p.name) subs.set(p.name, call.args[idx]); });
+                        out.push({ kind: 'var_stmt', qualifiers: [], type: s.type, declarators: [{ name: s.declarators[0].name }] });
+                        for (const st of mid) {
+                            out.push(substStmt(cloneStmt(st), subs));
+                        }
+                        changed = true;
+                        continue;
                     }
-                    changed = true;
-                    continue;
                 }
             }
 
-            // Inline `kernel_record(...)` / `kernel_score_miss(...)` (void helpers with no early returns or locals).
-            if (s.kind === 'expr_stmt' && s.expr?.kind === 'call' && simpleVoidInline.has(s.expr.callee)) {
+            // Inline `kernel_record(...)` / `kernel_score_miss(...)` (void helpers with no returns or locals).
+            if (s.kind === 'expr_stmt' && s.expr?.kind === 'call' && !s.expr.receiver && simpleVoidInline.has(s.expr.callee)) {
                 const fn = fns.get(s.expr.callee);
-                if (fn && fn.params.length === s.expr.args.length
-                    && !fn.body.some((st) => st.kind === 'return' || st.kind === 'var_stmt')) {
+                if (fn && !fn.body.some((st) => hasReturnStmt(st) || st.kind === 'var_stmt')
+                    && canSpliceSeamCall(fn, s.expr.args, currentCallerLocals, pureFns, structNames, fnOutParams)) {
                     const subs = new Map<string, Expr>();
-                    fn.params.forEach((p, idx) => { if (p.name) subs.set(p.name, s.expr!.kind === 'call' ? s.expr!.args[idx] : s.expr!); });
+                    fn.params.forEach((p, idx) => { if (p.name) subs.set(p.name, (s.expr as CallExpr).args[idx]); });
                     for (const st of fn.body) out.push(substStmt(cloneStmt(st), subs));
                     changed = true;
                     continue;
@@ -651,15 +846,16 @@ export function inlineTransportSeams(program: GlslProgram): boolean {
             }
 
             // Inline `kernel_score_emitter_hit(...)` (guard `if (cond) return; rest...` -> `if (!cond) { rest... }`).
-            if (s.kind === 'expr_stmt' && s.expr?.kind === 'call' && s.expr.callee === 'kernel_score_emitter_hit') {
+            if (s.kind === 'expr_stmt' && s.expr?.kind === 'call' && !s.expr.receiver && s.expr.callee === 'kernel_score_emitter_hit') {
                 const fn = fns.get('kernel_score_emitter_hit');
-                if (fn && fn.params.length === s.expr.args.length && fn.body.length >= 2) {
+                if (fn && fn.body.length >= 2
+                    && canSpliceSeamCall(fn, s.expr.args, currentCallerLocals, pureFns, structNames, fnOutParams)) {
                     const guardIdx = fn.body.findIndex((st) => st.kind === 'if' && st.else === undefined
                         && (st.then.kind === 'return' || (st.then.kind === 'block' && st.then.stmts.length === 1 && st.then.stmts[0].kind === 'return')));
-                    const hasOtherReturn = fn.body.some((st, idx) => idx !== guardIdx && st.kind === 'return');
+                    const hasOtherReturn = fn.body.some((st, idx) => idx !== guardIdx && hasReturnStmt(st));
                     if (guardIdx >= 0 && !hasOtherReturn) {
                         const subs = new Map<string, Expr>();
-                        fn.params.forEach((p, idx) => { if (p.name) subs.set(p.name, (s.expr as Expr & { kind: 'call' }).args[idx]); });
+                        fn.params.forEach((p, idx) => { if (p.name) subs.set(p.name, (s.expr as CallExpr).args[idx]); });
                         for (let k = 0; k < guardIdx; k++) out.push(substStmt(cloneStmt(fn.body[k]), subs));
                         const guard = fn.body[guardIdx] as Stmt & { kind: 'if' };
                         const rest = fn.body.slice(guardIdx + 1).map((st) => substStmt(cloneStmt(st), subs));
@@ -681,6 +877,7 @@ export function inlineTransportSeams(program: GlslProgram): boolean {
 
     for (const item of program.items) {
         if (item.kind === 'fn_def' && !simpleVoidInline.has(item.name)) {
+            currentCallerLocals = collectDeclaredLocals(item);
             item.body = inlineVoidCalls(item.body);
         }
     }
@@ -747,12 +944,12 @@ export function treeShake(program: GlslProgram, managedUniforms?: ReadonlySet<st
     }
 
     // Determine which reachable functions genuinely need a forward declaration
-    // (a reachable caller appears BEFORE the function's own definition in emission order).
-    const firstDefPos = new Map<string, number>();
+    // (a reachable caller appears BEFORE any of the function's definitions in emission order).
+    const lastDefPos = new Map<string, number>();
     for (let i = 0; i < items.length; i++) {
         const it = items[i];
-        if (it.kind === 'fn_def' && keep.has(i) && !firstDefPos.has(it.name)) {
-            firstDefPos.set(it.name, i);
+        if (it.kind === 'fn_def' && keep.has(i)) {
+            lastDefPos.set(it.name, i);
         }
     }
     const needsProto = new Set<string>();
@@ -767,20 +964,24 @@ export function treeShake(program: GlslProgram, managedUniforms?: ReadonlySet<st
             for (const d of it.declarators) if (d.init) collectCallsInExpr(d.init, calls);
         }
         for (const c of calls) {
-            const defIdx = firstDefPos.get(c);
+            const defIdx = lastDefPos.get(c);
             if (defIdx !== undefined && i <= defIdx) {
                 needsProto.add(c);
             }
         }
     }
 
-    // Keep at most one FnProto per needed function (the first one).
+    // Keep one FnProto per distinct overload signature so multi-overload forward declarations survive.
+    const protoSig = (p: FnProtoNode): string => `${p.name}(${p.params.map((x) => `${x.qualifiers.join(' ')}:${x.type}`).join(',')})`;
     const emittedProto = new Set<string>();
     for (let i = 0; i < items.length; i++) {
         const it = items[i];
-        if (it.kind === 'fn_proto' && needsProto.has(it.name) && !emittedProto.has(it.name)) {
-            keep.add(i);
-            emittedProto.add(it.name);
+        if (it.kind === 'fn_proto' && needsProto.has(it.name)) {
+            const sig = protoSig(it);
+            if (!emittedProto.has(sig)) {
+                keep.add(i);
+                emittedProto.add(sig);
+            }
         }
     }
 

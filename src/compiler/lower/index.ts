@@ -64,16 +64,31 @@ export function runPhase4Passes(program: GlslProgram): void {
     }
 }
 
+const MAX_LOWERING_ROUNDS = 12;
+
+export function collectSamplerUniforms(program: GlslProgram): string[] {
+    const samplers: string[] = [];
+    for (const item of program.items) {
+        if (item.kind !== 'var' || !item.qualifiers.includes('uniform')) continue;
+        if (!/^[ui]?sampler/.test(item.type)) continue;
+        for (const d of item.declarators) samplers.push(d.name);
+    }
+    return samplers;
+}
+
 /** Lower assembled pathtracer ShaderBlock[] via AST optimization passes
- *  (constant folding, wrapper/seam inlining, lazy Euclidean frames, struct & param
- *  narrowing, 1-field unboxing, loop-invariant hoisting, and tree-shaking). */
+ *  (tree-shaking, constant folding, wrapper/seam inlining, lazy Euclidean frames,
+ *  struct & param narrowing, 1-field unboxing, and loop-invariant hoisting). */
 export function lowerShaderBlocks(
     blocks: ReadonlyArray<ShaderBlock>,
     managedUniforms: ReadonlySet<string>,
     doc?: ShaderDocContext,
-): { blocks: ShaderBlock[]; uniforms: ReadonlySet<string> } {
+): { blocks: ShaderBlock[]; uniforms: ReadonlySet<string>; samplers: string[]; converged: boolean } {
     const program = parseBlocks(blocks);
-    for (let iter = 0; iter < 12; iter++) {
+    // Prune unreachable component code first so whole-program analyses never see dead helpers.
+    treeShake(program, managedUniforms);
+    let converged = false;
+    for (let iter = 0; iter < MAX_LOWERING_ROUNDS; iter++) {
         let changed = false;
         if (foldConstants(program)) changed = true;
         if (foldSpectrumIdentities(program)) changed = true;
@@ -87,7 +102,10 @@ export function lowerShaderBlocks(
         if (inlineTransportSeams(program)) changed = true;
         if (hoistLoopInvariantPureCalls(program)) changed = true;
         if (treeShake(program, managedUniforms)) changed = true;
-        if (!changed) break;
+        if (!changed) {
+            converged = true;
+            break;
+        }
     }
     // Record the surviving declarations before printing. A sampler is a
     // uniform too, and the two must follow exactly the same reachability rule.
@@ -96,5 +114,6 @@ export function lowerShaderBlocks(
         if (item.kind !== 'var' || !item.qualifiers.includes('uniform')) continue;
         for (const d of item.declarators) uniforms.add(d.name);
     }
-    return { blocks: printBlocks(program, doc), uniforms };
+    const samplers = collectSamplerUniforms(program);
+    return { blocks: printBlocks(program, doc), uniforms, samplers, converged };
 }

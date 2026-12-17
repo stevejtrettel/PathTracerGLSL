@@ -6,7 +6,7 @@ import { boostPoint, hyperbolicPoint, hyperbolicRelative, hyperbolicTransport } 
 import {
     sphericalPoint, sphericalRelativeEmbedded, sphericalTransportFromOrigin, type SphericalPoint,
 } from '../spherical/spherical.js';
-import { quatMultiply, quatNormalize } from '../../geometry/similarity.js';
+import { quatMultiply, quatNormalize } from '../../math/quat.js';
 
 type Space = AmbientSpaceDescription['type'];
 // Internal key. The authoring module exposes points without a raw Vec3

@@ -35,14 +35,16 @@ export function flags(p: ProgramDescription) {
         deflecting: p.media.deflecting,
         dispersion: p.dispersion !== null && p.dispersion.regions.length > 0,
         transmission: p.materials.models.some(modelTransmission),
-        /** η² radiance-compression tracker for Russian roulette (§7.2): only read by
-         *  roulette(), so transmissive scenes without RR skip tracking it completely. */
-        trackEtaScale: p.materials.models.some(modelTransmission) && p.estimator.russianRoulette !== null,
+        /** η² radiance-compression tracker for Russian roulette: tracks both dielectric
+         *  crossings and GRIN interior (n₀/n)² scaling whenever RR is enabled. */
+        trackEtaScale: (p.materials.models.some(modelTransmission) || p.media.deflecting) && p.estimator.russianRoulette !== null,
         /** Some material can be lit from below its shading normal (fable-rough-dielectric
          *  §3.1): light_query_surface asks material_two_sided at runtime instead of
          *  folding the constant `false`. A DECISION read from the link map, never
          *  re-derived here. */
         twoSided: p.materials.twoSidedShading,
+        /** Some mesh carries smooth vertex normals, so hit.frame.n can point opposite to wo. */
+        smoothNormals: p.intersection.smoothNormals === true,
         /** Some material terminates paths immediately after scoring emission (e.g. 'emitter'). */
         terminatesOnHit: p.materials.terminatesOnHit,
         envSamplable: p.environmentSamplable,

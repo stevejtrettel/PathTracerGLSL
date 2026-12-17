@@ -26,7 +26,12 @@ export function spectralLimitations(scene: SceneDescription, use: MaterialUse, s
             const values = object.attributes?.[row.source];
             if (values === undefined || row.role !== 'reflectance') continue;
             // Nested RGB, scalar broadcasts and packed float arrays share this bound.
-            if (!Array.from(values as ArrayLike<number | number[]>).every(v => atMost(v, 1)))
+            const arr = values as ArrayLike<number | number[]>;
+            let ok = true;
+            for (let j = 0; j < arr.length; j++) {
+                if (!atMost(arr[j], 1)) { ok = false; break; }
+            }
+            if (!ok)
                 reasons.push(`spectral object ${index} attribute '${row.source}' requires RGB in [0,1]`);
         }
     }

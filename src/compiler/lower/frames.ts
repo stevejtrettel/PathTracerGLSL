@@ -176,7 +176,7 @@ export function lazyEuclideanFrame(program: GlslProgram): boolean {
                                 return;
                             }
                         }
-                        checkExpr(e.object, false, isOutArg && baseT === 'Hit');
+                        checkExpr(e.object, false, isOutArg);
                         break;
                     }
                     case 'index':
@@ -390,6 +390,17 @@ export function lazyEuclideanFrame(program: GlslProgram): boolean {
                     && !p.qualifiers.includes('out') && !p.qualifiers.includes('inout'))
                 .map((p) => p.name!),
         );
+        const isUnshadowedParam = (name: string, scopes: Array<Map<string, string>>): boolean => {
+            for (let i = 1; i < scopes.length; i++) if (scopes[i].has(name)) return false;
+            return true;
+        };
+        const rootIdentName = (e: Expr): string | null => {
+            let root = e;
+            while (root.kind === 'member' || root.kind === 'index' || root.kind === 'paren') {
+                root = root.kind === 'paren' ? root.expr : root.object;
+            }
+            return root.kind === 'ident' ? root.name : null;
+        };
         const scanScopes: Array<Map<string, string>> = [fnInitScope(item, env)];
         const scanExpr = (e: Expr): void => {
             switch (e.kind) {
@@ -398,11 +409,8 @@ export function lazyEuclideanFrame(program: GlslProgram): boolean {
                 case 'unary': scanExpr(e.operand); break;
                 case 'binary': scanExpr(e.left); scanExpr(e.right); break;
                 case 'assign': {
-                    let root = e.left;
-                    while (root.kind === 'member' || root.kind === 'index' || root.kind === 'paren') {
-                        root = root.kind === 'paren' ? root.expr : root.object;
-                    }
-                    if (root.kind === 'ident') mutatedParams.add(root.name);
+                    const name = rootIdentName(e.left);
+                    if (name && isUnshadowedParam(name, scanScopes)) mutatedParams.add(name);
                     scanExpr(e.left);
                     scanExpr(e.right);
                     break;
@@ -410,7 +418,7 @@ export function lazyEuclideanFrame(program: GlslProgram): boolean {
                 case 'ternary': scanExpr(e.cond); scanExpr(e.then); scanExpr(e.else); break;
                 case 'member':
                     if (e.property === 'frame' && inferExprType(e.object, scanScopes, env) === 'Hit') {
-                        if (e.object.kind === 'ident') {
+                        if (e.object.kind === 'ident' && isUnshadowedParam(e.object.name, scanScopes)) {
                             wholeReads.set(e.object.name, (wholeReads.get(e.object.name) ?? 0) + 1);
                         }
                     }
@@ -418,7 +426,17 @@ export function lazyEuclideanFrame(program: GlslProgram): boolean {
                     break;
                 case 'index': scanExpr(e.object); scanExpr(e.index); break;
                 case 'seq': for (const x of e.exprs) scanExpr(x); break;
-                case 'call': for (const a of e.args) scanExpr(a); break;
+                case 'call': {
+                    const mask = env.outParamMask.get(e.callee);
+                    for (let i = 0; i < e.args.length; i++) {
+                        if (mask?.[i]) {
+                            const name = rootIdentName(e.args[i]);
+                            if (name && isUnshadowedParam(name, scanScopes)) mutatedParams.add(name);
+                        }
+                        scanExpr(e.args[i]);
+                    }
+                    break;
+                }
             }
         };
         const scanStmt = (s: Stmt): void => {
@@ -499,7 +517,7 @@ export function lazyEuclideanFrame(program: GlslProgram): boolean {
                     };
                 case 'member':
                     if (e.property === 'frame' && inferExprType(e.object, rwScopes, env) === 'Hit') {
-                        if (e.object.kind === 'ident' && hoisted.has(e.object.name)) {
+                        if (e.object.kind === 'ident' && hoisted.has(e.object.name) && isUnshadowedParam(e.object.name, rwScopes)) {
                             return { kind: 'ident', name: hoisted.get(e.object.name)! };
                         }
                         const base = rewritePass2Expr(e.object);
@@ -576,11 +594,73 @@ export function lazyEuclideanFrame(program: GlslProgram): boolean {
         item.body = [...hoistDecls, ...item.body.map(rewritePass2Stmt)];
     }
 
-    // Since Pass 5A guarantees every Hit.n is unit-length and every call to ambient_frame
-    // passes hit.n, drop the redundant `normalize(n)` inside ambient_frame(Direction n).
+    // Drop the redundant `normalize(n)` inside ambient_frame(p, n) only when every
+    // surviving call in the program passes a proven-unit direction (custom illustration
+    // shaders may call ambient_frame with arbitrary unnormalized directions).
+    let allAfCallsUnit = true;
+    for (const item of program.items) {
+        if (item.kind !== 'fn_def' || !allAfCallsUnit) continue;
+        const callScopes: Array<Map<string, string>> = [fnInitScope(item, env)];
+        const isHit = (o: Expr) => inferExprType(o, callScopes, env) === 'Hit';
+        const walkE = (e: Expr): void => {
+            if (!allAfCallsUnit) return;
+            switch (e.kind) {
+                case 'ident': case 'literal': break;
+                case 'paren': walkE(e.expr); break;
+                case 'unary': walkE(e.operand); break;
+                case 'binary': walkE(e.left); walkE(e.right); break;
+                case 'assign': walkE(e.left); walkE(e.right); break;
+                case 'ternary': walkE(e.cond); walkE(e.then); walkE(e.else); break;
+                case 'member': walkE(e.object); break;
+                case 'index': walkE(e.object); walkE(e.index); break;
+                case 'seq': for (const x of e.exprs) walkE(x); break;
+                case 'call':
+                    if (e.callee === 'ambient_frame') {
+                        if (e.args.length !== 2 || !isKnownNormalized(e.args[1], isHit)) {
+                            allAfCallsUnit = false;
+                            return;
+                        }
+                    }
+                    for (const a of e.args) walkE(a);
+                    break;
+            }
+        };
+        const walkS = (s: Stmt): void => {
+            if (!allAfCallsUnit) return;
+            switch (s.kind) {
+                case 'block': callScopes.push(new Map()); for (const st of s.stmts) walkS(st); callScopes.pop(); break;
+                case 'var_stmt':
+                    for (const d of s.declarators) if (d.init) walkE(d.init);
+                    recordVarStmtInScope(s, callScopes[callScopes.length - 1], env);
+                    break;
+                case 'expr_stmt': if (s.expr) walkE(s.expr); break;
+                case 'if': walkE(s.cond); walkS(s.then); if (s.else) walkS(s.else); break;
+                case 'for':
+                    callScopes.push(new Map());
+                    if (s.init) { if (s.init.kind === 'var_stmt') walkS(s.init); else walkE(s.init); }
+                    if (s.cond) walkE(s.cond);
+                    if (s.update) walkE(s.update);
+                    walkS(s.body);
+                    callScopes.pop();
+                    break;
+                case 'while': case 'do_while': walkE(s.cond); walkS(s.body); break;
+                case 'switch':
+                    walkE(s.expr);
+                    for (const c of s.cases) {
+                        if (c.test) walkE(c.test);
+                        for (const st of c.stmts) walkS(st);
+                    }
+                    break;
+                case 'return': if (s.value) walkE(s.value); break;
+                case 'break': case 'continue': case 'discard': break;
+            }
+        };
+        for (const s of item.body) walkS(s);
+    }
+
     const afFn = afDefs[0];
     const nParam = afFn.params[1]?.name;
-    if (nParam) {
+    if (allAfCallsUnit && nParam) {
         for (const st of afFn.body) {
             if (st.kind === 'var_stmt') {
                 for (const d of st.declarators) {
@@ -660,7 +740,7 @@ export function eliminateRedundantHitNg(program: GlslProgram): boolean {
                         eligible = false;
                         return;
                     }
-                    checkExprNoWrite(e.object, false);
+                    checkExprNoWrite(e.object, isOutArg);
                     break;
                 case 'index': checkExprNoWrite(e.object, isOutArg); checkExprNoWrite(e.index, false); break;
                 case 'seq': for (const x of e.exprs) checkExprNoWrite(x, false); break;
@@ -837,22 +917,5 @@ export function eliminateRedundantHitNg(program: GlslProgram): boolean {
         item.body = rwList(item.body);
     }
 
-    // With Hit.ng === Hit.n everywhere (no smooth meshes), dot(wo, hit.n) > 0 holds at every
-    // surface hit (§4.1). If no two-sided material exists, light_sample_direct can cull
-    // back-facing lights immediately via `dot(ls.wi, hit.n)` instead of `abs(dot(...))`.
-    const hasTwoSided = program.items.some((it) => it.kind === 'fn_def' && it.name === 'material_two_sided');
-    if (!hasTwoSided) {
-        for (const item of program.items) {
-            if (item.kind !== 'fn_def' || item.name !== 'light_sample_direct') continue;
-            for (const st of item.body) {
-                if (st.kind === 'var_stmt' && st.declarators.length === 1 && st.declarators[0].name === 'cos_i') {
-                    const init = st.declarators[0].init;
-                    if (init && init.kind === 'call' && init.callee === 'abs' && init.args.length === 1) {
-                        st.declarators[0].init = init.args[0];
-                    }
-                }
-            }
-        }
-    }
     return true;
 }

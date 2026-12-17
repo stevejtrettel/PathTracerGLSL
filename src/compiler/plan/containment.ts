@@ -11,7 +11,7 @@
 //   'nested'   — overlapping, driven, or unproven volumes; scene_intersect probes
 //                scene_region_at over volume-claiming regions only.
 
-import type { AABB } from '../../components/accel/bvh/bvh.js';
+import { transformAABB, type AABB } from '../../components/accel/bvh/bvh.js';
 import { primitive, primitiveBounds } from '../../components/geometry/index.js';
 import { similarityApplyPoint, similarityFromTransform, similarityInverse, type Similarity, type Vec3Tuple } from '../../components/geometry/similarity.js';
 import { modelTransmission } from '../../components/materials/index.js';
@@ -60,38 +60,21 @@ export function volumeRegionIdsOf(
     return ids;
 }
 
-function transformAABB(box: AABB, g: Similarity): AABB {
-    const min: Vec3Tuple = [Infinity, Infinity, Infinity];
-    const max: Vec3Tuple = [-Infinity, -Infinity, -Infinity];
-    for (let cx = 0; cx < 2; cx++) {
-        for (let cy = 0; cy < 2; cy++) {
-            for (let cz = 0; cz < 2; cz++) {
-                const p = similarityApplyPoint(g, [
-                    cx === 0 ? box.min[0] : box.max[0],
-                    cy === 0 ? box.min[1] : box.max[1],
-                    cz === 0 ? box.min[2] : box.max[2],
-                ]);
-                for (let k = 0; k < 3; k++) {
-                    if (p[k] < min[k]) min[k] = p[k];
-                    if (p[k] > max[k]) max[k] = p[k];
-                }
-            }
-        }
-    }
-    return { min, max };
+function applySimilarityBox(box: AABB, g: Similarity): AABB {
+    return transformAABB(box, (p) => similarityApplyPoint(g, p));
 }
 
 function primitiveWorldBox(obj: Pick<ScenePrimitiveObject, 'type' | 'parameters' | 'placement'>): AABB | null {
     if (obj.placement !== undefined && isDrivenPlacement(obj.placement)) return null;
     const local = primitiveBounds(obj.type, obj.parameters);
     if (local === null) return null;
-    return obj.placement !== undefined ? transformAABB(local, obj.placement) : local;
+    return obj.placement !== undefined ? applySimilarityBox(local, obj.placement) : local;
 }
 
 function meshWorldBox(mesh: Pick<SceneMesh, 'localBox' | 'placement'>): AABB | null {
     if (mesh.localBox === undefined) return null;
     if ('kind' in mesh.placement) return null;
-    return transformAABB(mesh.localBox, mesh.placement);
+    return applySimilarityBox(mesh.localBox, mesh.placement);
 }
 
 function boxesOverlap(a: AABB, b: AABB, pad = DISJOINT_PAD): boolean {

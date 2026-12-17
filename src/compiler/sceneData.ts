@@ -23,7 +23,7 @@ import { LIGHT_KINDS } from '../components/lights/index.js';
 import { lightTableLayout, packLightTable } from '../components/lights/table.js';
 import { EMISSION_KEY } from '../components/materials/index.js';
 import { recordPack, sdfRecordPack } from './generate/records.js';
-import { resolveLightValues } from './generate/features/lighting.js';
+import { resolveLightValues } from './plan/lightPower.js';
 import { regionLightKind } from './plan/dataTenants.js';
 
 /** Where a world-space box comes from: known now, or the root box of a BVH the App builds

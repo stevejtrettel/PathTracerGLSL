@@ -2,7 +2,7 @@
 
 import { emissionMayBeNonzero } from '../../components/color/values.js';
 import type { SceneDescription } from '../types.js';
-import { isEmissiveMedium, isInstancedObject, mediumMayScatter } from '../types.js';
+import { isEmissiveMedium, isInstancedObject, isMeshObject, mediumMayScatter } from '../types.js';
 import type { MaterialUse, SceneFeatures } from './types.js';
 import { samplableEmitterObjects } from '../plan/dataTenants.js';
 
@@ -48,7 +48,7 @@ export function analyze(scene: SceneDescription): SceneFeatures {
         ambientSpace: scene.ambientSpace.type,
         materials,
         geometry: {
-            hasMeshes: scene.objects.some((o) => 'kind' in o),
+            hasMeshes: scene.objects.some((o) => isMeshObject(o) || (isInstancedObject(o) && isMeshObject(o.prototype))),
         },
         lighting: {
             totalLightCount,

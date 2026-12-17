@@ -81,10 +81,11 @@ export function printExpr(e: Expr, parentPrec = 0, isRightChild = false): string
             break;
         }
         case 'call': {
+            const recv = e.receiver ? `${printExpr(e.receiver, 14)}.` : '';
             const arr = e.calleeArraySize === undefined
                 ? ''
                 : e.calleeArraySize === 'unsized' ? '[]' : `[${printExpr(e.calleeArraySize)}]`;
-            return `${e.callee}${arr}(${e.args.map((a) => printExpr(a, 0.5)).join(', ')})`;
+            return `${recv}${e.callee}${arr}(${e.args.map((a) => printExpr(a, 0.5)).join(', ')})`;
         }
         case 'member':
             return `${printExpr(e.object, 14)}.${e.property}`;

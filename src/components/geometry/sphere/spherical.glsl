@@ -37,9 +37,16 @@ bool sphere_interval(Ray ray, Sphere s, out float entry, out float exit_t) {
 }
 
 bool sphere_intersect(Ray ray, Sphere s, out float t) {
-    float a, b;
-    if (!sphere_interval(ray, s, a, b)) return false;
-    t = a > 0.0 ? a : b;
+    float sr = sin(s.radius);
+    float cr = cos(s.radius);
+    float a = dot(ray.origin, s.center);
+    float entry, exit_t;
+    if (!s3_sphere_chord(s3_relative(ray.origin, s.center), a, ray.direction, sr * sr, cr, entry, exit_t)) {
+        return false;
+    }
+    // Select exit only when strictly inside (cos d > cos r); outside and boundary
+    // origins must never skip the entry interface and report the far exit.
+    t = a > cr ? exit_t : entry;
     return t > 0.0;
 }
 

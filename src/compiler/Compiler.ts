@@ -3,7 +3,7 @@
 import type { ICompiler, SceneDescription, RenderStrategy, CompiledRenderer, CompiledScene } from './types.js';
 import { migrateFieldCenters } from './legacyCenters.js';
 import { analyze } from './analyze/Analyzer.js';
-import { validate } from './analyze/Validator.js';
+import { validateScene, validateStrategy } from './analyze/Validator.js';
 import { planRenderers } from './plan/Planner.js';
 import { generate } from './generate/Generator.js';
 import { sceneDataPlanOf } from './sceneData.js';
@@ -20,10 +20,10 @@ export class Compiler implements ICompiler {
     /**
      * All of a scene's renderers, against ONE shared data layout. They share the scene-data
      * textures, so the layout must hold every optional structure any of them reads — and
-     * nothing none of them reads. In order: validate every strategy (any error stops the
-     * compile before work is done), plan the scene once and each strategy's decisions against
-     * it, lay out the union of what they read (planRenderers), then generate every program
-     * against that layout.
+     * nothing none of them reads. In order: validate the scene once and every strategy
+     * (any error stops the compile before work is done), plan the scene once and each
+     * strategy's decisions against it, lay out the union of what they read (planRenderers),
+     * then generate every program against that layout.
      */
     compileScene(scene: SceneDescription, strategies: RenderStrategy[]): CompiledScene {
         const warnings = new Set<string>();
@@ -47,9 +47,14 @@ export class Compiler implements ICompiler {
             bag.throwIfErrors();
         }
 
+        const sceneBag = new DiagnosticBag('compiler');
+        validateScene(features, scene, sceneBag);
+        sceneBag.throwIfErrors();
+        keepWarnings(sceneBag);
+
         for (const strategy of strategies) {
             const bag = new DiagnosticBag('compiler');
-            validate(features, scene, strategy, bag);
+            validateStrategy(features, scene, strategy, bag);
             bag.throwIfErrors();
             keepWarnings(bag);
         }

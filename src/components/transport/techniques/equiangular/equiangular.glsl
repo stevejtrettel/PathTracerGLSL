@@ -9,8 +9,10 @@ void equiangular_sample_direct(inout PathState s, int med_mat, float t_max) {
 
     float pdf_t;
     float t = ambient_equiangular_distance(o, d, t_max, pos, random(), pdf_t);
+    if (!(pdf_t > 0.0) || !(select_pdf > 0.0)) return;
     Point p_evt = ambient_geodesic(o, d, t);
     MediumProperties m_evt = scene_medium_properties(med_mat, p_evt, s.ray.wl);
+    if (spectrum_is_black(m_evt.sigma_s)) return;
 
     // Transmittance from the start of the homogeneous segment to the event.
     Spectrum T_seg = spectrum_exp(-(m_evt.sigma_a + m_evt.sigma_s) * t);

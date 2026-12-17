@@ -46,16 +46,20 @@ vertex late; the deferred-scoring account is in fable-components §7.2-7.3),
 
 ## What an integrator supplies
 
-A generated walk (TS emitter in `integrators/<name>/`) composing the roster. `pt/` is
-the recursive walk. One-shot/Whitted/debug-probe renderers are new walks here reusing
-the same technique functions — a probe walk is also how the §11.3 GPU harness lands.
+An `IntegratorDescriptor` in `integrators/index.ts` pairing a generated walk emitter
+(`integrators/<name>/`) with the optional compiler features it consumes (lighting, pixel
+RNG, AOVs, environment). `pt/` is the recursive path-tracing walk; `oneShot/` is the
+deterministic illustration walk.
 
 ## Invariants & witnesses
 
 - Partition of unity: techniques covering the same term must have weights summing to 1
   — structural via the combiner; witnessed by §11.2 three-way convergence
   (cornell-area, X-GLASS, X-FOG, veach-mis, haze).
-- Single-emitter rule: RR (`roulette`) and the MIS record (`kernel_record`) are ONE
-  generated function each — agreement between sites by construction.
+- Termination & record rules: the MIS record (`kernel_record`) is one generated function
+  shared by surface and medium sites; Russian roulette is split into `roulette` (surface
+  post-weight throughput, η²-corrected when transmission/GRIN is active) and
+  `roulette_interior` (per-collision physical survival `medium_survival` on weighted
+  scattering media).
 - Estimator axes here: `directLighting` (combiner config), `volumeSampling`
   (volume/ bodies), `mediumLightSampling` (technique placement, haze pair).

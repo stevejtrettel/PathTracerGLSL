@@ -620,7 +620,7 @@ class Parser {
                 // Method call like `arr.length()` in GLSL ES 3.00
                 if (this.match('punct', '(')) {
                     const args = this.parseCallArgs();
-                    expr = { kind: 'call', callee: `${expr.kind === 'ident' ? expr.name : ''}.${property}`, args };
+                    expr = { kind: 'call', receiver: expr, callee: property, args };
                 } else {
                     expr = { kind: 'member', object: expr, property };
                 }
@@ -653,9 +653,10 @@ class Parser {
         if (t.kind === 'num') {
             this.next();
             const raw = t.value;
+            const isHex = /^0[xX]/.test(raw);
             const litKind = /[uU]$/.test(raw)
                 ? 'uint'
-                : (raw.includes('.') || /[eE]/.test(raw) || /[fF]$/.test(raw)) ? 'float' : 'int';
+                : (!isHex && (raw.includes('.') || /[eE]/.test(raw) || /[fF]$/.test(raw))) ? 'float' : 'int';
             return { kind: 'literal', litKind, raw };
         }
         if (t.kind === 'ident') {

@@ -1,7 +1,7 @@
 // Unit quaternions (xyz,w). A direction d at p means the R4 tangent p*(d,0).
 // Every point has unit norm, including the pole where xyz vanishes.
 // Reconstructing a hit by sin/cos has angular error at that same scale.
-float spawn_eps_fp(Point p) { return FP_UNCERTAINTY_REL; }
+float spawn_eps_fp(Point p, Direction n) { return FP_UNCERTAINTY_REL; }
 
 vec3 s3_relative(Point p, Point q) {
     return p.w * q.xyz - q.w * p.xyz - cross(p.xyz, q.xyz);

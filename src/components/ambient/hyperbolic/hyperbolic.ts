@@ -1,4 +1,4 @@
-import { quatRotate, quatNormalize } from '../../geometry/similarity.js';
+import { quatRotate, quatNormalize } from '../../math/quat.js';
 import type { Vec3 } from '../../../compiler/types.js';
 
 /** Exponential coordinates at the pole → spatial part of the hyperboloid point. */

@@ -9,11 +9,11 @@ void light_sample_direct(inout PathState s, Hit hit, int mat, Direction wo, Mate
     // Pure-delta materials skip NEE: their eval is zero, the march would be wasted.
     if (!material_has_nondelta_lobes(mat)) return;
     LightSample ls = lighting_sample(light_query_surface(mat, hit), random2(), hit.wl);
-    if (ls.pdf <= 0.0) return;
+    if (!(ls.pdf > 0.0) || spectrum_is_black(ls.radiance)) return;
     // Evaluate BSDF & cosine BEFORE tracing the shadow ray: skips occluded/below-horizon
     // and TIR samples without paying for a shadow traversal.
-    float cos_i = abs(ambient_dot(ls.wi, hit.frame.n, hit.p));           // transport applies the cosine (metric)
-    if (cos_i <= 0.0) return;
+    float cos_i = light_surface_cos(ls.wi, hit);                         // transport applies the cosine (metric)
+    if (!(cos_i > 0.0)) return;
     Spectrum f = interaction_surface_eval(mat, ls.wi, wo, hit, props);   // bare f (§2.2)
     if (spectrum_is_black(f)) return;
     GeodesicSegment segment = ambient_shadow_segment(hit, ls.wi, ls.distance);

@@ -13,7 +13,16 @@ import lightMediumGLSL from './light_medium.glsl?raw';
 /** T2's static math files, included per program shape. */
 export function lightBlocks(f: Flags): ShaderBlock[] {
     if (!f.nee) return [];
+    // When every shading normal is geometric and every material is one-sided,
+    // dot(wo, hit.frame.n) > 0 everywhere so a signed cosine culls back-facing lights.
+    const cosExpr = f.twoSided || f.smoothNormals
+        ? 'abs(ambient_dot(wi, hit.frame.n, hit.p))'
+        : 'ambient_dot(wi, hit.frame.n, hit.p)';
     const blocks: ShaderBlock[] = [
+        {
+            origin: 'components/transport/techniques/light/light.ts',
+            source: `float light_surface_cos(Direction wi, Hit hit) {\n    return ${cosExpr};\n}`,
+        },
         { origin: 'components/transport/techniques/light/light.glsl', source: lightGLSL },
     ];
     // The at-vertex medium site — replaced wholesale by equiangular.glsl's per-segment

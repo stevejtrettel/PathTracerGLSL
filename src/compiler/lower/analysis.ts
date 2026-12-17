@@ -39,6 +39,7 @@ export function cloneExpr(e: Expr): Expr {
         case 'ternary': return { kind: 'ternary', cond: cloneExpr(e.cond), then: cloneExpr(e.then), else: cloneExpr(e.else) };
         case 'call': return {
             kind: 'call',
+            ...(e.receiver ? { receiver: cloneExpr(e.receiver) } : {}),
             callee: e.callee,
             calleeArraySize: e.calleeArraySize === undefined || e.calleeArraySize === 'unsized'
                 ? e.calleeArraySize
@@ -83,6 +84,9 @@ export function isPureExpr(e: Expr, pureFns: Set<string>, structNames: Set<strin
         case 'seq':
             return e.exprs.every((x) => isPureExpr(x, pureFns, structNames));
         case 'call':
+            if (e.receiver) {
+                return e.callee === 'length' && e.args.length === 0 && isPureExpr(e.receiver, pureFns, structNames);
+            }
             if (!PURE_BUILTINS.has(e.callee) && !structNames.has(e.callee) && !pureFns.has(e.callee)) {
                 return false;
             }
@@ -97,7 +101,7 @@ const DROPPABLE_RNG_FNS = new Set(['random', 'random2']);
 export function isDroppableUnusedExpr(e: Expr, pureFns: Set<string>, structNames: Set<string>): boolean {
     if (isPureExpr(e, pureFns, structNames)) return true;
     if (e.kind === 'paren') return isDroppableUnusedExpr(e.expr, pureFns, structNames);
-    if (e.kind === 'call' && DROPPABLE_RNG_FNS.has(e.callee) && e.args.length === 0) return true;
+    if (e.kind === 'call' && !e.receiver && DROPPABLE_RNG_FNS.has(e.callee) && e.args.length === 0) return true;
     return false;
 }
 
@@ -128,7 +132,8 @@ export function collectWrittenIdentsInStmt(
             case 'index': walkExpr(e.object); walkExpr(e.index); return;
             case 'seq': e.exprs.forEach(walkExpr); return;
             case 'call': {
-                const outs = fnOutParams.get(e.callee);
+                if (e.receiver) walkExpr(e.receiver);
+                const outs = e.receiver ? undefined : fnOutParams.get(e.callee);
                 e.args.forEach((a, i) => {
                     if (outs?.has(i)) collectLhs(a);
                     walkExpr(a);
@@ -182,7 +187,8 @@ interface CallSink {
 export function collectCallsInExpr(e: Expr, out: CallSink): void {
     switch (e.kind) {
         case 'call':
-            out.add(e.callee, e.args.length);
+            if (e.receiver) collectCallsInExpr(e.receiver, out);
+            else out.add(e.callee, e.args.length);
             for (const a of e.args) collectCallsInExpr(a, out);
             break;
         case 'unary': collectCallsInExpr(e.operand, out); break;
@@ -373,13 +379,126 @@ export function collectIdentsInExpr(e: Expr, out: Set<string>): void {
             collectIdentsInExpr(e.else, out);
             break;
         case 'call':
-            out.add(e.callee);
+            if (e.receiver) collectIdentsInExpr(e.receiver, out);
+            else out.add(e.callee);
             if (e.calleeArraySize && e.calleeArraySize !== 'unsized') collectIdentsInExpr(e.calleeArraySize, out);
             for (const a of e.args) collectIdentsInExpr(a, out);
             break;
         case 'member': collectIdentsInExpr(e.object, out); break;
         case 'index': collectIdentsInExpr(e.object, out); collectIdentsInExpr(e.index, out); break;
         case 'seq': for (const x of e.exprs) collectIdentsInExpr(x, out); break;
+    }
+}
+
+export function visitExpr(e: Expr, fn: (node: Expr) => boolean | void): void {
+    if (fn(e) === false) return;
+    switch (e.kind) {
+        case 'ident': case 'literal': return;
+        case 'paren': visitExpr(e.expr, fn); return;
+        case 'unary': visitExpr(e.operand, fn); return;
+        case 'binary': visitExpr(e.left, fn); visitExpr(e.right, fn); return;
+        case 'assign': visitExpr(e.left, fn); visitExpr(e.right, fn); return;
+        case 'ternary': visitExpr(e.cond, fn); visitExpr(e.then, fn); visitExpr(e.else, fn); return;
+        case 'call':
+            if (e.receiver) visitExpr(e.receiver, fn);
+            if (e.calleeArraySize && e.calleeArraySize !== 'unsized') visitExpr(e.calleeArraySize, fn);
+            for (const a of e.args) visitExpr(a, fn);
+            return;
+        case 'member': visitExpr(e.object, fn); return;
+        case 'index': visitExpr(e.object, fn); visitExpr(e.index, fn); return;
+        case 'seq': for (const x of e.exprs) visitExpr(x, fn); return;
+    }
+}
+
+export function visitStmt(s: Stmt, onStmt: (node: Stmt) => boolean | void, onExpr?: (node: Expr) => boolean | void): void {
+    if (onStmt(s) === false) return;
+    const ve = (e: Expr) => { if (onExpr) visitExpr(e, onExpr); };
+    switch (s.kind) {
+        case 'block': for (const st of s.stmts) visitStmt(st, onStmt, onExpr); return;
+        case 'var_stmt':
+            if (s.typeArraySize) ve(s.typeArraySize);
+            for (const d of s.declarators) {
+                if (d.arraySize) ve(d.arraySize);
+                if (d.init) ve(d.init);
+            }
+            return;
+        case 'expr_stmt': if (s.expr) ve(s.expr); return;
+        case 'if': ve(s.cond); visitStmt(s.then, onStmt, onExpr); if (s.else) visitStmt(s.else, onStmt, onExpr); return;
+        case 'for':
+            if (s.init) { if (s.init.kind === 'var_stmt') visitStmt(s.init, onStmt, onExpr); else ve(s.init); }
+            if (s.cond) ve(s.cond);
+            if (s.update) ve(s.update);
+            visitStmt(s.body, onStmt, onExpr);
+            return;
+        case 'while': case 'do_while': ve(s.cond); visitStmt(s.body, onStmt, onExpr); return;
+        case 'switch':
+            ve(s.expr);
+            for (const c of s.cases) {
+                if (c.test) ve(c.test);
+                for (const st of c.stmts) visitStmt(st, onStmt, onExpr);
+            }
+            return;
+        case 'return': if (s.value) ve(s.value); return;
+        case 'break': case 'continue': case 'discard': return;
+    }
+}
+
+export function mapExpr(e: Expr, fn: (node: Expr) => Expr): Expr {
+    switch (e.kind) {
+        case 'ident': case 'literal': return fn(e);
+        case 'paren': return fn({ kind: 'paren', expr: mapExpr(e.expr, fn) });
+        case 'unary': return fn({ ...e, operand: mapExpr(e.operand, fn) });
+        case 'binary': return fn({ ...e, left: mapExpr(e.left, fn), right: mapExpr(e.right, fn) });
+        case 'assign': return fn({ ...e, left: mapExpr(e.left, fn), right: mapExpr(e.right, fn) });
+        case 'ternary': return fn({ kind: 'ternary', cond: mapExpr(e.cond, fn), then: mapExpr(e.then, fn), else: mapExpr(e.else, fn) });
+        case 'call': return fn({
+            kind: 'call',
+            ...(e.receiver ? { receiver: mapExpr(e.receiver, fn) } : {}),
+            callee: e.callee,
+            calleeArraySize: e.calleeArraySize === undefined || e.calleeArraySize === 'unsized'
+                ? e.calleeArraySize
+                : mapExpr(e.calleeArraySize, fn),
+            args: e.args.map((a) => mapExpr(a, fn)),
+        });
+        case 'member': return fn({ kind: 'member', object: mapExpr(e.object, fn), property: e.property });
+        case 'index': return fn({ kind: 'index', object: mapExpr(e.object, fn), index: mapExpr(e.index, fn) });
+        case 'seq': return fn({ kind: 'seq', exprs: e.exprs.map((x) => mapExpr(x, fn)) });
+    }
+}
+
+export function mapStmtExprs(s: Stmt, fn: (node: Expr) => Expr): Stmt {
+    switch (s.kind) {
+        case 'block': return { kind: 'block', stmts: s.stmts.map((st) => mapStmtExprs(st, fn)) };
+        case 'var_stmt':
+            return {
+                ...s,
+                typeArraySize: s.typeArraySize ? mapExpr(s.typeArraySize, fn) : undefined,
+                declarators: s.declarators.map((d) => ({
+                    ...d,
+                    arraySize: d.arraySize ? mapExpr(d.arraySize, fn) : undefined,
+                    init: d.init ? mapExpr(d.init, fn) : undefined,
+                })),
+            };
+        case 'expr_stmt': return { kind: 'expr_stmt', expr: s.expr ? mapExpr(s.expr, fn) : null };
+        case 'if': return { kind: 'if', cond: mapExpr(s.cond, fn), then: mapStmtExprs(s.then, fn), else: s.else ? mapStmtExprs(s.else, fn) : undefined };
+        case 'for':
+            return {
+                kind: 'for',
+                init: s.init === null ? null : s.init.kind === 'var_stmt' ? (mapStmtExprs(s.init, fn) as Stmt & { kind: 'var_stmt' }) : mapExpr(s.init, fn),
+                cond: s.cond ? mapExpr(s.cond, fn) : null,
+                update: s.update ? mapExpr(s.update, fn) : null,
+                body: mapStmtExprs(s.body, fn),
+            };
+        case 'while': return { kind: 'while', cond: mapExpr(s.cond, fn), body: mapStmtExprs(s.body, fn) };
+        case 'do_while': return { kind: 'do_while', body: mapStmtExprs(s.body, fn), cond: mapExpr(s.cond, fn) };
+        case 'switch':
+            return {
+                kind: 'switch',
+                expr: mapExpr(s.expr, fn),
+                cases: s.cases.map((c) => ({ test: c.test ? mapExpr(c.test, fn) : null, stmts: c.stmts.map((st) => mapStmtExprs(st, fn)) })),
+            };
+        case 'return': return { kind: 'return', value: s.value ? mapExpr(s.value, fn) : null };
+        case 'break': case 'continue': case 'discard': return s;
     }
 }
 
@@ -512,7 +631,9 @@ export function exprEquals(a: Expr, b: Expr): boolean {
         case 'index': return exprEquals(a.object, (b as typeof a).object) && exprEquals(a.index, (b as typeof a).index);
         case 'call': {
             const bc = b as typeof a;
-            return a.callee === bc.callee && a.args.length === bc.args.length && a.args.every((arg, i) => exprEquals(arg, bc.args[i]));
+            const recvEq = (a.receiver === undefined && bc.receiver === undefined)
+                || (a.receiver !== undefined && bc.receiver !== undefined && exprEquals(a.receiver, bc.receiver));
+            return recvEq && a.callee === bc.callee && a.args.length === bc.args.length && a.args.every((arg, i) => exprEquals(arg, bc.args[i]));
         }
         default: return false;
     }
@@ -536,9 +657,11 @@ export function blockHasVarDecl(stmts: Stmt[]): boolean {
 export function negateCond(e: Expr): Expr {
     if (e.kind === 'paren') return negateCond(e.expr);
     if (e.kind === 'unary' && e.op === '!') return e.operand;
+    // Only == and != are IEEE-754 NaN-preserving under negation; ordering operators
+    // (<, <=, >, >=) must stay wrapped in !(...) so NaN guards cannot flip polarity.
     if (e.kind === 'binary') {
-        const flip: Record<string, string> = { '==': '!=', '!=': '==', '<': '>=', '<=': '>', '>': '<=', '>=': '<' };
-        if (e.op in flip) return { kind: 'binary', op: flip[e.op], left: e.left, right: e.right };
+        if (e.op === '==') return { kind: 'binary', op: '!=', left: e.left, right: e.right };
+        if (e.op === '!=') return { kind: 'binary', op: '==', left: e.left, right: e.right };
     }
     return { kind: 'unary', op: '!', operand: e.kind === 'ident' || e.kind === 'call' ? e : { kind: 'paren', expr: e }, prefix: true };
 }
@@ -564,9 +687,14 @@ const MAT_COL: Record<string, string> = {
     mat3: 'vec3', mat3x2: 'vec2', mat3x3: 'vec3', mat3x4: 'vec4',
     mat4: 'vec4', mat4x2: 'vec2', mat4x3: 'vec3', mat4x4: 'vec4',
 };
+const MAT_ROW: Record<string, string> = {
+    mat2: 'vec2', mat2x2: 'vec2', mat2x3: 'vec2', mat2x4: 'vec2',
+    mat3: 'vec3', mat3x2: 'vec3', mat3x3: 'vec3', mat3x4: 'vec3',
+    mat4: 'vec4', mat4x2: 'vec4', mat4x3: 'vec4', mat4x4: 'vec4',
+};
 const FLOAT_BUILTINS = new Set(['dot', 'length', 'distance', 'determinant', 'intBitsToFloat', 'uintBitsToFloat']);
 const BOOL_BUILTINS = new Set(['all', 'any', 'isnan', 'isinf']);
-const VEC4_BUILTINS = new Set(['texelFetch', 'texture', 'textureLod']);
+const SAMPLER_BUILTINS = new Set(['texelFetch', 'texture', 'textureLod']);
 const SAME_ARG0_BUILTINS = new Set([
     'abs', 'sign', 'floor', 'trunc', 'round', 'roundEven', 'ceil', 'fract', 'mod',
     'min', 'max', 'clamp', 'mix', 'step', 'smoothstep',
@@ -607,9 +735,13 @@ export function buildTypeEnv(program: GlslProgram): TypeEnv {
     for (const item of program.items) {
         if (item.kind === 'var') {
             const t = resolve(item.type);
-            for (const d of item.declarators) globals.set(d.name, t);
+            for (const d of item.declarators) {
+                const isArray = item.typeArraySize !== undefined || d.arraySize !== undefined;
+                globals.set(d.name, isArray ? `${t}[]` : t);
+            }
         } else if (item.kind === 'fn_def' || item.kind === 'fn_proto') {
-            const ret = resolve(item.returnType);
+            const retBase = resolve(item.returnType);
+            const ret = item.returnArraySize !== undefined ? `${retBase}[]` : retBase;
             if (!fnReturns.has(item.name)) fnReturns.set(item.name, ret);
             else if (fnReturns.get(item.name) !== ret) fnReturns.set(item.name, null);
             const mask = item.params.map((p) => p.qualifiers.includes('out') || p.qualifiers.includes('inout'));
@@ -669,9 +801,10 @@ export function inferExprType(e: Expr, scopes: Array<Map<string, string>>, env: 
             }
             const lt = inferExprType(e.left, scopes, env);
             const rt = inferExprType(e.right, scopes, env);
+            if (e.op === '*' && lt && lt in MAT_COL && rt && rt in VEC_BASES) return MAT_COL[lt];
+            if (e.op === '*' && lt && lt in VEC_BASES && rt && rt in MAT_ROW) return MAT_ROW[rt];
             if (lt && lt in VEC_BASES) return lt;
             if (rt && rt in VEC_BASES) return rt;
-            if (lt && lt in MAT_COL && rt && rt in VEC_BASES) return MAT_COL[lt];
             return lt ?? rt;
         }
         case 'assign':
@@ -684,7 +817,9 @@ export function inferExprType(e: Expr, scopes: Array<Map<string, string>>, env: 
             const st = env.structs.get(base);
             if (st) {
                 const f = st.fields.find((x) => x.name === e.property);
-                return f ? resolveType(env, f.type) : null;
+                if (!f) return null;
+                const ft = resolveType(env, f.type);
+                return f.arraySize !== undefined ? `${ft}[]` : ft;
             }
             const vecScalar = VEC_BASES[base];
             if (vecScalar && e.property.length >= 1 && e.property.length <= 4) {
@@ -695,18 +830,28 @@ export function inferExprType(e: Expr, scopes: Array<Map<string, string>>, env: 
         case 'index': {
             const base = inferExprType(e.object, scopes, env);
             if (!base) return null;
+            if (base.endsWith('[]')) return base.slice(0, -2);
             if (base in MAT_COL) return MAT_COL[base];
             if (base in VEC_BASES) return VEC_BASES[base];
             return base;
         }
         case 'call': {
+            if (e.receiver) {
+                return e.callee === 'length' ? 'int' : null;
+            }
             const canon = resolveType(env, e.callee);
+            if (e.calleeArraySize !== undefined) return `${canon}[]`;
             if (env.structs.has(canon)) return canon;
             if (SCALAR_TYPES.has(canon) || canon in VEC_BASES || canon in MAT_COL) return canon;
             if (env.fnReturns.has(e.callee)) return env.fnReturns.get(e.callee) ?? null;
             if (FLOAT_BUILTINS.has(canon)) return 'float';
             if (BOOL_BUILTINS.has(canon)) return 'bool';
-            if (VEC4_BUILTINS.has(canon)) return 'vec4';
+            if (SAMPLER_BUILTINS.has(canon)) {
+                const s0 = e.args.length > 0 ? inferExprType(e.args[0], scopes, env) : null;
+                if (s0?.startsWith('u')) return 'uvec4';
+                if (s0?.startsWith('i')) return 'ivec4';
+                return 'vec4';
+            }
             if (SAME_ARG0_BUILTINS.has(canon) && e.args.length > 0) {
                 return inferExprType(e.args[0], scopes, env);
             }
@@ -720,12 +865,18 @@ export function inferExprType(e: Expr, scopes: Array<Map<string, string>>, env: 
 export function fnInitScope(fn: FnDefNode, env: TypeEnv): Map<string, string> {
     const s = new Map<string, string>();
     for (const p of fn.params) {
-        if (p.name) s.set(p.name, resolveType(env, p.type));
+        if (p.name) {
+            const t = resolveType(env, p.type);
+            s.set(p.name, p.arraySize !== undefined ? `${t}[]` : t);
+        }
     }
     return s;
 }
 
 export function recordVarStmtInScope(s: Stmt & { kind: 'var_stmt' }, scope: Map<string, string>, env: TypeEnv): void {
     const t = resolveType(env, s.type);
-    for (const d of s.declarators) scope.set(d.name, t);
+    for (const d of s.declarators) {
+        const isArray = s.typeArraySize !== undefined || d.arraySize !== undefined;
+        scope.set(d.name, isArray ? `${t}[]` : t);
+    }
 }

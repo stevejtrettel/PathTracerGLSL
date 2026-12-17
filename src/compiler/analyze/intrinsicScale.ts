@@ -1,3 +1,4 @@
+import { AMBIENT_SPACES } from '../../components/ambient/index.js';
 import { PRIMITIVES } from '../../components/geometry/index.js';
 import type { PrimitiveObject } from '../types.js';
 
@@ -9,10 +10,7 @@ export interface ScaleLimit {
 }
 
 export function meshScaleLimit(ambient: string, extent: number): ScaleLimit {
-    // Half the gap from 1 to the next smaller float32 rounds back to 1.
-    return ambient === 'spherical'
-        ? { below: Math.PI / 2 / extent, reason: 'a mesh radius below pi/2' }
-        : { below: Math.atanh(1 - 2 ** -25) / extent, reason: 'a mesh radius below the float32 Klein boundary' };
+    return AMBIENT_SPACES[ambient].chartMesh!.scaleLimit(extent);
 }
 
 export function primitiveScaleLimit(ambient: string, { type, parameters: p }: Pick<PrimitiveObject, 'type' | 'parameters'>): ScaleLimit | undefined {

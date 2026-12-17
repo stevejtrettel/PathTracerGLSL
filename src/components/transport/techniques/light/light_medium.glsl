@@ -8,7 +8,7 @@ void light_sample_direct_medium(inout PathState s, int med_mat, Point p_evt, Dir
     // Phase EVAL, NO cosine (§2.2 — the cosine is a surface Jacobian).
     MediumProperties m_evt = scene_medium_properties(med_mat, p_evt, s.ray.wl);
     LightSample ls = lighting_sample(light_query_medium(p_evt), random2(), s.ray.wl);
-    if (ls.pdf <= 0.0) return;
+    if (!(ls.pdf > 0.0) || spectrum_is_black(ls.radiance)) return;
     GeodesicSegment segment = ambient_medium_segment(make_ray(p_evt, ls.wi, s.ray.wl), ls.distance);
     Spectrum vis = shadow_transmittance(segment, shadow_crossings_left(s));
     if (spectrum_is_black(vis)) return;

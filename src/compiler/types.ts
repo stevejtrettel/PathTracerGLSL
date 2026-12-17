@@ -214,15 +214,6 @@ export interface PackedPlacements {
 // components/intersection/instancing/instancing.ts — components import compiler TYPES
 // only (purity), and everyone imports components.
 
-/** RESERVED (future custom-geometry door): a user-authored per-object body filling
- *  the same compiled surface (sdf_object_i / analytic arm). Not in ObjectDescription
- *  yet — the target doc's §1.3 sketches the contract it must declare. */
-export interface CustomSDF {
-    type: 'custom';
-    glsl: string;
-    imports?: string[];
-}
-
 /** Axis-angle rotation (radians). The axis need not be unit; zero axis is rejected.
  *  The angle may be `{param}`-driven (stage 4) — the slider-friendly driven rotation. */
 export interface AxisAngle {

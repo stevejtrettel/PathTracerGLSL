@@ -227,6 +227,8 @@ export interface TernaryExpr {
 
 export interface CallExpr {
     kind: 'call';
+    /** Receiver expression for GLSL ES 3.00 method calls like `arr.length()`. */
+    receiver?: Expr;
     callee: string;
     calleeArraySize?: Expr | 'unsized';
     args: Expr[];

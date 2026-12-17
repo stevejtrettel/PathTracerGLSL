@@ -110,7 +110,7 @@ function walkRequires(f: Flags, p: ProgramDescription): string[] {
     // where the rule is emitted, so seam-unused stays honest.
     if (f.rr && f.weightedAbsorption) req.push('medium_survival');
     if (f.nulls) req.push('is_null_interface');
-    if (f.trackEtaScale) req.push('ior_of');
+    if (f.transmission && f.trackEtaScale) req.push('ior_of');
     if (f.dispersion) req.push('surface_uses_dispersion');
     // The generated light-query constructor's runtime arm (fable-rough-dielectric §3.3).
     if (f.twoSided) req.push('material_two_sided');
@@ -317,127 +317,143 @@ function walk(p: ProgramDescription, f: Flags): ShaderBlock {
         `Radiance transport_trace(${traceParams(p)}) {`,
         ...aovs.map((name) => `    aov_${name} = vec3(0.0);   // stays 0 unless the path reaches a surface before any event`),
         '    PathState s = path_state_init(ray);',
+        ...(f.deflecting ? ['    bool grin_handoff = false;'] : []),
         `    for (int bounce = 0; bounce <= ${N}; bounce++) {`,
         '        Hit hit;',
+        ...walkSegmentAdvance(f, N),
+        '        int mat = material_of(hit.region_owner);   // §4.1: the boundary OWNER\'s BSDF shades',
+        ...walkNullInterface(f),
+        ...walkSurfaceEmission(f, N, aovs),
+        ...walkSurfaceContinue(f),
+        '    }',
+        '    return s.radiance;',
+        '}',
     ];
+    return { origin: 'generated:transport/walk', source: lines.join('\n') };
+}
 
-    if (f.media) {
+/** Stage 1: intersect the next boundary and, in media scenes, advance through the current medium. */
+function walkSegmentAdvance(f: Flags, maxBounces: number): string[] {
+    if (!f.media) {
+        return ['        if (!scene_intersect(s.ray, hit)) { kernel_score_miss(s); break; }'];
+    }
+    const lines = [
+        '        bool boundary = scene_intersect(s.ray, hit);',
+        '',
+        '        // The volumetric component\'s call site (§2): one segment, ending at the',
+        '        // boundary or far clip; entering/exiting is the interface machinery below.',
+        f.uniformAmbientOnly
+            ? '        int med_mat = material_of(-1);'
+            : '        int med_mat = material_of(s.current_medium);',
+        f.deflecting
+            ? '        if (grin_handoff) { grin_handoff = false; } else if (material_has_medium(med_mat)) {'
+            : '        if (material_has_medium(med_mat)) {',
+    ];
+    if (f.equiangular) {
         lines.push(
-            '        bool boundary = scene_intersect(s.ray, hit);',
+            '            // Per-SEGMENT direct light (equiangular placement, segment-start throughput) —',
+            '            // independent of the transmittance sample below; replaces the at-vertex site.',
+            '            // It places a scattering event on this segment, so it is part of the budget.',
+            `            if (bounce < ${maxBounces}) equiangular_sample_direct(s, med_mat, boundary ? hit.t : MAX_DIST);`,
+        );
+    }
+    lines.push(
+        '            MediumSample ms = medium_sample(med_mat, s.ray, boundary ? hit.t : MAX_DIST, random2());',
+    );
+    if (f.mediumEmission) {
+        lines.push(
+            '            // Inline source term (impl-plan-medium-emission; the §3 partition rule):',
+            '            // ms.radiance is weighted relative to SEGMENT-START throughput — add before',
+            '            // the segment weight multiplies in.',
+            '            s.radiance += s.throughput * ms.radiance;',
+        );
+    }
+    lines.push('            s.throughput *= ms.weight;');
+    if (f.deflecting) {
+        lines.push(...walkGrinHandoff(f, maxBounces));
+    }
+    if (f.scattering) {
+        lines.push(...walkMediumScatter(f, maxBounces));
+    }
+    lines.push(
+        '        }',
+        '        if (!boundary) { kernel_score_miss(s); break; }',
+        ...(f.uniformAmbientOnly ? [] : [
             '',
-            '        // The volumetric component\'s call site (§2): one segment, ending at the',
-            '        // boundary or far clip; entering/exiting is the interface machinery below.',
-            f.uniformAmbientOnly
-                ? '        int med_mat = material_of(-1);'
-                : '        int med_mat = material_of(s.current_medium);',
-            '        if (material_has_medium(med_mat)) {',
-        );
-        if (f.equiangular) {
-            lines.push(
-                '            // Per-SEGMENT direct light (equiangular placement, segment-start throughput) —',
-                '            // independent of the transmittance sample below; replaces the at-vertex site.',
-                '            // It places a scattering event on this segment, so it is part of the budget.',
-                `            if (bounce < ${N}) equiangular_sample_direct(s, med_mat, boundary ? hit.t : MAX_DIST);`,
-            );
-        }
-        lines.push(
-            '            MediumSample ms = medium_sample(med_mat, s.ray, boundary ? hit.t : MAX_DIST, random2());',
-        );
-        if (f.mediumEmission) {
-            lines.push(
-                '            // Inline source term (impl-plan-medium-emission; the §3 partition rule):',
-                '            // ms.radiance is weighted relative to SEGMENT-START throughput — add before',
-                '            // the segment weight multiplies in.',
-                '            s.radiance += s.throughput * ms.radiance;',
-            );
-        }
-        lines.push('            s.throughput *= ms.weight;');
-        if (f.deflecting) {
-            lines.push(
-                '            if (ms.deflected) {',
-                '                // ---- GRIN HANDOFF (impl-plan-grin-interface) ---- the ODE walker carried the',
-                '                // ray along the bent path to just INSIDE the wall; spawn the continuation and',
-                '                // let the NEXT iteration\'s surface hit own the crossing — the wall\'s material',
-                '                // (\'none\' pass-through or dielectric Fresnel/TIR with the local n) fires there,',
-                '                // so current_medium is deliberately UNCHANGED here. THE GLASS RULE: the bend is',
-                '                // a deterministic DELTA event — record it so a subsequent emitter hit scores at',
-                '                // full weight (NEE cannot sample bent connections; its shadow rays see the',
-                '                // region as opaque — the transmittance twin of this line). The traversal is',
-                '                // ONE event of the bounce budget however long it was: the walker ends long',
-                '                // and trapped traversals (a Maxwell fisheye orbit) by its own unbiased',
-                '                // roulette and returns only at the wall. Re-entries after TIR at a dielectric',
-                '                // wall (whispering-gallery loops) are new traversals, each one event.',
-                `                if (bounce == ${N}) break;   // the bend is an event: over budget`,
-                '                kernel_record(s, 1.0, light_query_medium(ms.exit_p), true);',
-            );
-            if (f.trackEtaScale) {
-                lines.push('                s.eta_scale *= ms.eta_scale;   // interior L/n² compression (§7.2)');
-            }
-            lines.push(
-                '                s.ray = make_ray(ms.exit_p, ms.exit_dir, s.ray.wl);',
-                '                continue;',
-                '            }',
-            );
-        }
-        if (f.scattering) {
-            lines.push(
-                '            if (ms.scattered) {',
-                '                // ---- MEDIUM EVENT ---- The event ray comes FROM THE ARM (impl-plan-grin-media:',
-                '                // a bent event is not recomputable from (origin, dir, t), so every scattering',
-                '                // arm reports position + incident direction on exit_p/exit_dir).',
-                `                if (bounce == ${N}) break;   // a scattering event: over budget`,
-                '                Point p_evt = ms.exit_p;',
-                '                Direction wo_med = -ms.exit_dir;',
-            );
-            if (f.nee && !f.equiangular) lines.push('                light_sample_direct_medium(s, med_mat, p_evt, wo_med);');
-            lines.push('                kernel_sample_phase(s, med_mat, p_evt, wo_med);');
-            // The INTERIOR rule (docs/fable-subsurface.md §6). The survival probability is asked
-            // of the MEDIUM at the event point — not read off ms.weight, which carries the
-            // channel-MIS ratio and (under GRIN) an eta^2 factor alongside the albedo.
-            if (f.rr && f.weightedAbsorption) {
-                lines.push('                if (!roulette_interior(s, bounce, medium_survival(med_mat, p_evt, s.ray.wl))) break;');
-            }
-            lines.push(
-                '                continue;   // medium events COUNT toward the bounce budget (§7.2)',
-                '            }',
-            );
-        }
-        lines.push(
-            '        }',
-            '        if (!boundary) { kernel_score_miss(s); break; }',
-            ...(f.uniformAmbientOnly ? [] : [
-                '',
-                '        // §4.4 self-heal: a missed boundary event mistracks one segment and repairs here.',
-                '        if (hit.region_from != s.current_medium) s.current_medium = hit.region_from;',
-            ]),
-        );
-    } else {
-        lines.push('        if (!scene_intersect(s.ray, hit)) { kernel_score_miss(s); break; }');
-    }
+            '        // §4.4 self-heal: a missed boundary event mistracks one segment and repairs here.',
+            '        if (hit.region_from != s.current_medium) s.current_medium = hit.region_from;',
+        ]),
+    );
+    return lines;
+}
 
-    lines.push('        int mat = material_of(hit.region_owner);   // §4.1: the boundary OWNER\'s BSDF shades');
-    if (f.nulls) {
-        lines.push(
-            '        // §3.6 null interface: not an optical event — pass through, no bounce consumed.',
-            '        // A crossing past measurement.maxNullCrossings leaves the measured set: the path ends.',
-            '        if (is_null_interface(mat)) {',
-            '            s.current_medium = hit.region_to;',
-            '            s.ray = ray_spawn(hit, ray_tangent_at(s.ray, hit.p));',
-            '            s.null_crossings++;',
-            '            if (s.null_crossings > MAX_NULL_CROSSINGS) break;',
-            '            bounce--;',
-            '            continue;',
-            '        }',
-        );
+/** Stage 1a: GRIN wall-exit handoff — park ray inside the boundary and skip medium_sample on the next hop. */
+function walkGrinHandoff(f: Flags, maxBounces: number): string[] {
+    return [
+        '            if (ms.deflected) {',
+        '                // GRIN handoff: the ODE walker integrated the full arc to the wall',
+        '                // and parked exit_p just inside it so the next iteration\'s',
+        '                // scene_intersect locates the boundary hit. Setting grin_handoff',
+        '                // skips medium_sample on that micro-hop so the pullback band is',
+        '                // never double-attenuated or double-scattered, while the wall',
+        '                // material owns the interface. The deflection is a delta event',
+        '                // counting as one bounce toward the budget.',
+        `                if (bounce == ${maxBounces}) break;   // the bend is an event: over budget`,
+        '                kernel_record(s, 1.0, light_query_medium(ms.exit_p), true);',
+        ...(f.trackEtaScale ? ['                s.eta_scale *= ms.eta_scale;   // interior L/n² compression'] : []),
+        '                grin_handoff = true;',
+        '                s.ray = make_ray(ms.exit_p, ms.exit_dir, s.ray.wl);',
+        '                continue;',
+        '            }',
+    ];
+}
+
+/** Stage 1b: volumetric scattering vertex — direct lighting, phase sampling, and interior RR. */
+function walkMediumScatter(f: Flags, maxBounces: number): string[] {
+    const lines = [
+        '            if (ms.scattered) {',
+        '                // Medium scatter event: every scattering arm reports the event',
+        '                // position and arriving tangent on exit_p/exit_dir.',
+        `                if (bounce == ${maxBounces}) break;   // a scattering event: over budget`,
+        '                Point p_evt = ms.exit_p;',
+        '                Direction wo_med = -ms.exit_dir;',
+    ];
+    if (f.deflecting && f.trackEtaScale) {
+        lines.push('                s.eta_scale *= ms.eta_scale;   // GRIN interior L/n² compression up to scatter');
     }
+    if (f.nee && !f.equiangular) lines.push('                light_sample_direct_medium(s, med_mat, p_evt, wo_med);');
+    lines.push('                kernel_sample_phase(s, med_mat, p_evt, wo_med);');
+    if (f.rr && f.weightedAbsorption) {
+        lines.push('                if (!roulette_interior(s, bounce, medium_survival(med_mat, p_evt, s.ray.wl))) break;');
+    }
+    lines.push(
+        '                continue;   // medium events COUNT toward the bounce budget (§7.2)',
+        '            }',
+    );
+    return lines;
+}
+
+/** Stage 2: pass through null medium-container interfaces without consuming a bounce. */
+function walkNullInterface(f: Flags): string[] {
+    if (!f.nulls) return [];
+    return [
+        '        // §3.6 null interface: not an optical event — pass through, no bounce consumed.',
+        '        // A crossing past measurement.maxNullCrossings leaves the measured set: the path ends.',
+        '        if (is_null_interface(mat)) {',
+        '            s.current_medium = hit.region_to;',
+        '            s.ray = ray_spawn(hit, ray_tangent_at(s.ray, hit.p));',
+        '            s.null_crossings++;',
+        '            if (s.null_crossings > MAX_NULL_CROSSINGS) break;',
+        '            bounce--;',
+        '            continue;',
+        '        }',
+    ];
+}
+
+/** Stage 3: capture first-hit AOVs, score surface emission, check termination & bounce budget. */
+function walkSurfaceEmission(f: Flags, maxBounces: number, aovs: string[]): string[] {
     if (aovs.length > 0) {
-        // THE AOV CAPTURE (components/aov README). bounce == 0 here means the first non-null
-        // surface, reached with no scattering event or GRIN traversal before it (nulls keep
-        // bounce at 0; events `continue` with bounce ≥ 1). s.throughput is then exactly the
-        // product of the medium arms' weights, each an unbiased transmittance estimate, so the
-        // averaged AOV is its surface value times the camera-ray transmittance; a path a medium
-        // ended arrives with throughput 0. Before the budget break, so maxBounces 0 has AOVs too.
-        lines.push(
+        return [
             '        MaterialProperties props = scene_material_properties(mat, hit.localP, hit.p, hit.uv, hit.element, hit.wl);',
             '        Direction wo = -ray_tangent_at(s.ray, hit.p);',
             '        if (bounce == 0) {',
@@ -446,17 +462,21 @@ function walk(p: ProgramDescription, f: Flags): ShaderBlock {
             '',
             '        kernel_score_emitter_hit(s, hit, wo);   // settle last bounce\'s deferred estimate',
             ...(f.terminatesOnHit ? ['        if (material_terminates(mat)) break;   // pure emitter/absorber: no scatter, skip NEE & continuation'] : []),
-            `        if (bounce == ${N}) break;   // budget reached: emission is the last term counted`,
-        );
-    } else {
-        lines.push(
-            '        Direction wo = -ray_tangent_at(s.ray, hit.p);',
-            '        kernel_score_emitter_hit(s, hit, wo);   // settle last bounce\'s deferred estimate',
-            ...(f.terminatesOnHit ? ['        if (material_terminates(mat)) break;   // pure emitter/absorber: no scatter, skip NEE & continuation'] : []),
-            `        if (bounce == ${N}) break;   // budget reached: emission is the last term counted`,
-            '        MaterialProperties props = scene_material_properties(mat, hit.localP, hit.p, hit.uv, hit.element, hit.wl);',
-        );
+            `        if (bounce == ${maxBounces}) break;   // budget reached: emission is the last term counted`,
+        ];
     }
+    return [
+        '        Direction wo = -ray_tangent_at(s.ray, hit.p);',
+        '        kernel_score_emitter_hit(s, hit, wo);   // settle last bounce\'s deferred estimate',
+        ...(f.terminatesOnHit ? ['        if (material_terminates(mat)) break;   // pure emitter/absorber: no scatter, skip NEE & continuation'] : []),
+        `        if (bounce == ${maxBounces}) break;   // budget reached: emission is the last term counted`,
+        '        MaterialProperties props = scene_material_properties(mat, hit.localP, hit.p, hit.uv, hit.element, hit.wl);',
+    ];
+}
+
+/** Stage 4: dispersion collapse, surface NEE, BSDF continuation, medium/eta update, RR, ray spawn. */
+function walkSurfaceContinue(f: Flags): string[] {
+    const lines: string[] = [];
     if (f.dispersion) lines.push('        if (surface_uses_dispersion(mat, hit.region_from, hit.region_to)) collapse_wavelengths(s);');
     if (f.nee) lines.push('        light_sample_direct(s, hit, mat, wo, props);        // NEE: sample + score locally');
     lines.push(
@@ -464,9 +484,9 @@ function walk(p: ProgramDescription, f: Flags): ShaderBlock {
         '        if (!kernel_sample_continuation(s, hit, mat, wo, props, bs)) break;',
     );
     if (f.media && !f.uniformAmbientOnly) lines.push('        if ((bs.flags & LOBE_TRANSMISSION) != 0u) s.current_medium = hit.region_to;   // §4.4 tracking');
-    if (f.trackEtaScale) {
+    if (f.transmission && f.trackEtaScale) {
         lines.push(
-            '        // Accumulate the η² compression this crossing added (§7.2).',
+            '        // Accumulate the η² compression this crossing added.',
             '        if ((bs.flags & LOBE_TRANSMISSION) != 0u) {',
             '            float r = ior_of(hit.region_to, hit.p, hit.wl) / ior_of(hit.region_from, hit.p, hit.wl);',
             '            s.eta_scale *= r * r;',
@@ -474,13 +494,8 @@ function walk(p: ProgramDescription, f: Flags): ShaderBlock {
         );
     }
     if (f.rr) lines.push('        if (!roulette(s, bounce)) break;');
-    lines.push(
-        '        s.ray = ray_spawn(hit, bs.wi);   // escape wi\'s side along the geodesic',
-        '    }',
-        '    return s.radiance;',
-        '}',
-    );
-    return { origin: 'generated:transport/walk', source: lines.join('\n') };
+    lines.push('        s.ray = ray_spawn(hit, bs.wi);   // escape wi\'s side along the geodesic');
+    return lines;
 }
 
 /** Only future contributions lose their companion lanes. Camera PDFs and accumulated
