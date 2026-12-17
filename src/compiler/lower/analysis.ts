@@ -113,68 +113,22 @@ export function collectWrittenIdentsInStmt(
         else if (e.kind === 'member' || e.kind === 'index') collectLhs(e.object);
         else if (e.kind === 'paren') collectLhs(e.expr);
     };
-    const walkExpr = (e: Expr): void => {
-        switch (e.kind) {
-            case 'ident': case 'literal': return;
-            case 'paren': walkExpr(e.expr); return;
-            case 'unary':
-                if (e.op === '++' || e.op === '--') collectLhs(e.operand);
-                walkExpr(e.operand);
-                return;
-            case 'binary': walkExpr(e.left); walkExpr(e.right); return;
-            case 'assign':
-                collectLhs(e.left);
-                walkExpr(e.left);
-                walkExpr(e.right);
-                return;
-            case 'ternary': walkExpr(e.cond); walkExpr(e.then); walkExpr(e.else); return;
-            case 'member': walkExpr(e.object); return;
-            case 'index': walkExpr(e.object); walkExpr(e.index); return;
-            case 'seq': e.exprs.forEach(walkExpr); return;
-            case 'call': {
-                if (e.receiver) walkExpr(e.receiver);
-                const outs = e.receiver ? undefined : fnOutParams.get(e.callee);
-                e.args.forEach((a, i) => {
-                    if (outs?.has(i)) collectLhs(a);
-                    walkExpr(a);
-                });
-                return;
+    visitStmt(
+        stmt,
+        (s) => {
+            if (s.kind === 'var_stmt' && declarations) {
+                for (const d of s.declarators) declarations.set(d.name, (declarations.get(d.name) ?? 0) + 1);
             }
-        }
-    };
-    const walkStmt = (s: Stmt): void => {
-        switch (s.kind) {
-            case 'block': s.stmts.forEach(walkStmt); return;
-            case 'var_stmt':
-                for (const d of s.declarators) {
-                    if (declarations) declarations.set(d.name, (declarations.get(d.name) ?? 0) + 1);
-                    if (d.init) walkExpr(d.init);
-                }
-                return;
-            case 'expr_stmt': if (s.expr) walkExpr(s.expr); return;
-            case 'if': walkExpr(s.cond); walkStmt(s.then); if (s.else) walkStmt(s.else); return;
-            case 'for':
-                if (s.init) {
-                    if (s.init.kind === 'var_stmt') walkStmt(s.init);
-                    else walkExpr(s.init);
-                }
-                if (s.cond) walkExpr(s.cond);
-                if (s.update) walkExpr(s.update);
-                walkStmt(s.body);
-                return;
-            case 'while': case 'do_while': walkExpr(s.cond); walkStmt(s.body); return;
-            case 'switch':
-                walkExpr(s.expr);
-                for (const c of s.cases) {
-                    if (c.test) walkExpr(c.test);
-                    c.stmts.forEach(walkStmt);
-                }
-                return;
-            case 'return': if (s.value) walkExpr(s.value); return;
-            case 'break': case 'continue': case 'discard': return;
-        }
-    };
-    walkStmt(stmt);
+        },
+        (e) => {
+            if (e.kind === 'unary' && (e.op === '++' || e.op === '--')) collectLhs(e.operand);
+            else if (e.kind === 'assign') collectLhs(e.left);
+            else if (e.kind === 'call' && !e.receiver) {
+                const outs = fnOutParams.get(e.callee);
+                if (outs) e.args.forEach((a, i) => { if (outs.has(i)) collectLhs(a); });
+            }
+        },
+    );
 }
 
 // A Set collects names. The shading linker also reads arities and field accesses
@@ -185,65 +139,26 @@ interface CallSink {
 }
 
 export function collectCallsInExpr(e: Expr, out: CallSink): void {
-    switch (e.kind) {
-        case 'call':
-            if (e.receiver) collectCallsInExpr(e.receiver, out);
-            else out.add(e.callee, e.args.length);
-            for (const a of e.args) collectCallsInExpr(a, out);
-            break;
-        case 'unary': collectCallsInExpr(e.operand, out); break;
-        case 'binary': collectCallsInExpr(e.left, out); collectCallsInExpr(e.right, out); break;
-        case 'assign': collectCallsInExpr(e.left, out); collectCallsInExpr(e.right, out); break;
-        case 'ternary': collectCallsInExpr(e.cond, out); collectCallsInExpr(e.then, out); collectCallsInExpr(e.else, out); break;
-        case 'member': out.member?.(e.property); collectCallsInExpr(e.object, out); break;
-        case 'index': collectCallsInExpr(e.object, out); collectCallsInExpr(e.index, out); break;
-        case 'paren': collectCallsInExpr(e.expr, out); break;
-        case 'seq': for (const x of e.exprs) collectCallsInExpr(x, out); break;
-        case 'ident': case 'literal': break;
-    }
+    visitExpr(e, (node) => {
+        if (node.kind === 'call' && !node.receiver) out.add(node.callee, node.args.length);
+        else if (node.kind === 'member') out.member?.(node.property);
+    });
 }
 
 export function collectCallsInStmt(s: Stmt, out: CallSink): void {
-    switch (s.kind) {
-        case 'block': for (const x of s.stmts) collectCallsInStmt(x, out); break;
-        case 'var_stmt': for (const d of s.declarators) if (d.init) collectCallsInExpr(d.init, out); break;
-        case 'expr_stmt': if (s.expr) collectCallsInExpr(s.expr, out); break;
-        case 'if':
-            collectCallsInExpr(s.cond, out);
-            collectCallsInStmt(s.then, out);
-            if (s.else) collectCallsInStmt(s.else, out);
-            break;
-        case 'for':
-            if (s.init) {
-                if (s.init.kind === 'var_stmt') collectCallsInStmt(s.init, out);
-                else collectCallsInExpr(s.init, out);
-            }
-            if (s.cond) collectCallsInExpr(s.cond, out);
-            if (s.update) collectCallsInExpr(s.update, out);
-            collectCallsInStmt(s.body, out);
-            break;
-        case 'while': case 'do_while':
-            collectCallsInExpr(s.cond, out);
-            collectCallsInStmt(s.body, out);
-            break;
-        case 'switch':
-            collectCallsInExpr(s.expr, out);
-            for (const c of s.cases) for (const st of c.stmts) collectCallsInStmt(st, out);
-            break;
-        case 'return': if (s.value) collectCallsInExpr(s.value, out); break;
-        case 'break': case 'continue': case 'discard': break;
-    }
+    visitStmt(s, () => {}, (node) => {
+        if (node.kind === 'call' && !node.receiver) out.add(node.callee, node.args.length);
+        else if (node.kind === 'member') out.member?.(node.property);
+    });
 }
 
 function containsDiscard(s: Stmt): boolean {
-    switch (s.kind) {
-        case 'discard': return true;
-        case 'block': return s.stmts.some(containsDiscard);
-        case 'if': return containsDiscard(s.then) || (s.else !== undefined && containsDiscard(s.else));
-        case 'for': case 'while': case 'do_while': return containsDiscard(s.body);
-        case 'switch': return s.cases.some((c) => c.stmts.some(containsDiscard));
-        default: return false;
-    }
+    let found = false;
+    visitStmt(s, (st) => {
+        if (found) return false;
+        if (st.kind === 'discard') { found = true; return false; }
+    });
+    return found;
 }
 
 /** A side-effect-free call may still depend on mutable state. Loop motion
@@ -337,57 +252,14 @@ export function globalDependencies(program: GlslProgram, mutable: Set<string>, o
 }
 
 export function cloneStmt(s: Stmt): Stmt {
-    switch (s.kind) {
-        case 'block': return { kind: 'block', stmts: s.stmts.map(cloneStmt) };
-        case 'var_stmt':
-            return { ...s, declarators: s.declarators.map((d) => ({ ...d, init: d.init ? cloneExpr(d.init) : undefined })) };
-        case 'expr_stmt': return { kind: 'expr_stmt', expr: s.expr ? cloneExpr(s.expr) : null };
-        case 'if': return { kind: 'if', cond: cloneExpr(s.cond), then: cloneStmt(s.then), else: s.else ? cloneStmt(s.else) : undefined };
-        case 'for':
-            return {
-                kind: 'for',
-                init: s.init === null ? null : s.init.kind === 'var_stmt' ? (cloneStmt(s.init) as Stmt & { kind: 'var_stmt' }) : cloneExpr(s.init),
-                cond: s.cond ? cloneExpr(s.cond) : null,
-                update: s.update ? cloneExpr(s.update) : null,
-                body: cloneStmt(s.body),
-            };
-        case 'while': return { kind: 'while', cond: cloneExpr(s.cond), body: cloneStmt(s.body) };
-        case 'do_while': return { kind: 'do_while', body: cloneStmt(s.body), cond: cloneExpr(s.cond) };
-        case 'switch':
-            return {
-                kind: 'switch',
-                expr: cloneExpr(s.expr),
-                cases: s.cases.map((c) => ({ test: c.test ? cloneExpr(c.test) : null, stmts: c.stmts.map(cloneStmt) })),
-            };
-        case 'return': return { kind: 'return', value: s.value ? cloneExpr(s.value) : null };
-        case 'break': case 'continue': case 'discard': return { ...s };
-    }
+    return mapStmtExprs(s, (x) => (x.kind === 'ident' || x.kind === 'literal' ? { ...x } : x));
 }
 
-
 export function collectIdentsInExpr(e: Expr, out: Set<string>): void {
-    switch (e.kind) {
-        case 'ident': out.add(e.name); break;
-        case 'literal': break;
-        case 'paren': collectIdentsInExpr(e.expr, out); break;
-        case 'unary': collectIdentsInExpr(e.operand, out); break;
-        case 'binary': collectIdentsInExpr(e.left, out); collectIdentsInExpr(e.right, out); break;
-        case 'assign': collectIdentsInExpr(e.left, out); collectIdentsInExpr(e.right, out); break;
-        case 'ternary':
-            collectIdentsInExpr(e.cond, out);
-            collectIdentsInExpr(e.then, out);
-            collectIdentsInExpr(e.else, out);
-            break;
-        case 'call':
-            if (e.receiver) collectIdentsInExpr(e.receiver, out);
-            else out.add(e.callee);
-            if (e.calleeArraySize && e.calleeArraySize !== 'unsized') collectIdentsInExpr(e.calleeArraySize, out);
-            for (const a of e.args) collectIdentsInExpr(a, out);
-            break;
-        case 'member': collectIdentsInExpr(e.object, out); break;
-        case 'index': collectIdentsInExpr(e.object, out); collectIdentsInExpr(e.index, out); break;
-        case 'seq': for (const x of e.exprs) collectIdentsInExpr(x, out); break;
-    }
+    visitExpr(e, (node) => {
+        if (node.kind === 'ident') out.add(node.name);
+        else if (node.kind === 'call' && !node.receiver) out.add(node.callee);
+    });
 }
 
 export function visitExpr(e: Expr, fn: (node: Expr) => boolean | void): void {
@@ -498,50 +370,209 @@ export function mapStmtExprs(s: Stmt, fn: (node: Expr) => Expr): Stmt {
                 cases: s.cases.map((c) => ({ test: c.test ? mapExpr(c.test, fn) : null, stmts: c.stmts.map((st) => mapStmtExprs(st, fn)) })),
             };
         case 'return': return { kind: 'return', value: s.value ? mapExpr(s.value, fn) : null };
+        case 'break': case 'continue': case 'discard': return { ...s };
+    }
+}
+
+/** Walk a statement tree maintaining a lexical type-scope stack. */
+export function visitScopedStmt(
+    s: Stmt,
+    scopes: Array<Map<string, string>>,
+    env: TypeEnv,
+    onExpr: (e: Expr, scopes: Array<Map<string, string>>) => void,
+    onStmt?: (s: Stmt, scopes: Array<Map<string, string>>) => boolean | void,
+): void {
+    if (onStmt?.(s, scopes) === false) return;
+    switch (s.kind) {
+        case 'block':
+            scopes.push(new Map());
+            for (const st of s.stmts) visitScopedStmt(st, scopes, env, onExpr, onStmt);
+            scopes.pop();
+            return;
+        case 'var_stmt':
+            for (const d of s.declarators) if (d.init) onExpr(d.init, scopes);
+            recordVarStmtInScope(s, scopes[scopes.length - 1], env);
+            return;
+        case 'expr_stmt': if (s.expr) onExpr(s.expr, scopes); return;
+        case 'if':
+            onExpr(s.cond, scopes);
+            visitScopedStmt(s.then, scopes, env, onExpr, onStmt);
+            if (s.else) visitScopedStmt(s.else, scopes, env, onExpr, onStmt);
+            return;
+        case 'for':
+            scopes.push(new Map());
+            if (s.init) {
+                if (s.init.kind === 'var_stmt') visitScopedStmt(s.init, scopes, env, onExpr, onStmt);
+                else onExpr(s.init, scopes);
+            }
+            if (s.cond) onExpr(s.cond, scopes);
+            if (s.update) onExpr(s.update, scopes);
+            visitScopedStmt(s.body, scopes, env, onExpr, onStmt);
+            scopes.pop();
+            return;
+        case 'while':
+        case 'do_while':
+            onExpr(s.cond, scopes);
+            visitScopedStmt(s.body, scopes, env, onExpr, onStmt);
+            return;
+        case 'switch':
+            onExpr(s.expr, scopes);
+            for (const c of s.cases) {
+                if (c.test) onExpr(c.test, scopes);
+                for (const st of c.stmts) visitScopedStmt(st, scopes, env, onExpr, onStmt);
+            }
+            return;
+        case 'return': if (s.value) onExpr(s.value, scopes); return;
+        case 'break': case 'continue': case 'discard': return;
+    }
+}
+
+/** Rewrite expressions across a statement tree while maintaining lexical type scopes.
+ *  If `onStmt` returns a `Stmt`, that replacement is used without default recursion. */
+export function mapScopedStmt(
+    s: Stmt,
+    scopes: Array<Map<string, string>>,
+    env: TypeEnv,
+    rwExpr: (e: Expr, scopes: Array<Map<string, string>>) => Expr,
+    onStmt?: (s: Stmt, scopes: Array<Map<string, string>>) => Stmt | undefined,
+): Stmt {
+    const custom = onStmt?.(s, scopes);
+    if (custom !== undefined) return custom;
+    switch (s.kind) {
+        case 'block': {
+            scopes.push(new Map());
+            const stmts = s.stmts.map((st) => mapScopedStmt(st, scopes, env, rwExpr, onStmt));
+            scopes.pop();
+            return { kind: 'block', stmts };
+        }
+        case 'var_stmt': {
+            const out: Stmt & { kind: 'var_stmt' } = {
+                ...s,
+                ...(s.typeArraySize ? { typeArraySize: rwExpr(s.typeArraySize, scopes) } : {}),
+                declarators: s.declarators.map((d) => ({
+                    ...d,
+                    ...(d.arraySize ? { arraySize: rwExpr(d.arraySize, scopes) } : {}),
+                    init: d.init ? rwExpr(d.init, scopes) : undefined,
+                })),
+            };
+            recordVarStmtInScope(out, scopes[scopes.length - 1], env);
+            return out;
+        }
+        case 'expr_stmt': return { kind: 'expr_stmt', expr: s.expr ? rwExpr(s.expr, scopes) : null };
+        case 'if': return {
+            kind: 'if',
+            cond: rwExpr(s.cond, scopes),
+            then: mapScopedStmt(s.then, scopes, env, rwExpr, onStmt),
+            else: s.else ? mapScopedStmt(s.else, scopes, env, rwExpr, onStmt) : undefined,
+        };
+        case 'for': {
+            scopes.push(new Map());
+            const init = s.init === null ? null
+                : s.init.kind === 'var_stmt'
+                    ? (mapScopedStmt(s.init, scopes, env, rwExpr, onStmt) as Stmt & { kind: 'var_stmt' })
+                    : rwExpr(s.init, scopes);
+            const cond = s.cond ? rwExpr(s.cond, scopes) : null;
+            const update = s.update ? rwExpr(s.update, scopes) : null;
+            const body = mapScopedStmt(s.body, scopes, env, rwExpr, onStmt);
+            scopes.pop();
+            return { kind: 'for', init, cond, update, body };
+        }
+        case 'while': return { kind: 'while', cond: rwExpr(s.cond, scopes), body: mapScopedStmt(s.body, scopes, env, rwExpr, onStmt) };
+        case 'do_while': return { kind: 'do_while', body: mapScopedStmt(s.body, scopes, env, rwExpr, onStmt), cond: rwExpr(s.cond, scopes) };
+        case 'switch':
+            return {
+                kind: 'switch',
+                expr: rwExpr(s.expr, scopes),
+                cases: s.cases.map((c) => ({
+                    test: c.test ? rwExpr(c.test, scopes) : null,
+                    stmts: c.stmts.map((st) => mapScopedStmt(st, scopes, env, rwExpr, onStmt)),
+                })),
+            };
+        case 'return': return { kind: 'return', value: s.value ? rwExpr(s.value, scopes) : null };
+        case 'break': case 'continue': case 'discard': return s;
+    }
+}
+
+/** Like `mapScopedStmt`, but allows `onStmt` to return `null` to delete a statement. */
+export function filterMapScopedStmt(
+    s: Stmt,
+    scopes: Array<Map<string, string>>,
+    env: TypeEnv,
+    rwExpr: (e: Expr, scopes: Array<Map<string, string>>) => Expr,
+    onStmt?: (s: Stmt, scopes: Array<Map<string, string>>) => Stmt | null | undefined,
+): Stmt | null {
+    const custom = onStmt?.(s, scopes);
+    if (custom !== undefined) return custom;
+    switch (s.kind) {
+        case 'block': {
+            scopes.push(new Map());
+            const stmts: Stmt[] = [];
+            for (const st of s.stmts) {
+                const r = filterMapScopedStmt(st, scopes, env, rwExpr, onStmt);
+                if (r !== null) stmts.push(r);
+            }
+            scopes.pop();
+            return { kind: 'block', stmts };
+        }
+        case 'var_stmt': {
+            const out: Stmt & { kind: 'var_stmt' } = {
+                ...s,
+                ...(s.typeArraySize ? { typeArraySize: rwExpr(s.typeArraySize, scopes) } : {}),
+                declarators: s.declarators.map((d) => ({
+                    ...d,
+                    ...(d.arraySize ? { arraySize: rwExpr(d.arraySize, scopes) } : {}),
+                    init: d.init ? rwExpr(d.init, scopes) : undefined,
+                })),
+            };
+            recordVarStmtInScope(out, scopes[scopes.length - 1], env);
+            return out;
+        }
+        case 'expr_stmt': return s.expr === null ? null : { kind: 'expr_stmt', expr: rwExpr(s.expr, scopes) };
+        case 'if': return {
+            kind: 'if',
+            cond: rwExpr(s.cond, scopes),
+            then: filterMapScopedStmt(s.then, scopes, env, rwExpr, onStmt) ?? { kind: 'block', stmts: [] },
+            else: s.else ? (filterMapScopedStmt(s.else, scopes, env, rwExpr, onStmt) ?? undefined) : undefined,
+        };
+        case 'for': {
+            scopes.push(new Map());
+            const init = s.init === null ? null
+                : s.init.kind === 'var_stmt'
+                    ? (filterMapScopedStmt(s.init, scopes, env, rwExpr, onStmt) as (Stmt & { kind: 'var_stmt' }) | null)
+                    : rwExpr(s.init, scopes);
+            const cond = s.cond ? rwExpr(s.cond, scopes) : null;
+            const update = s.update ? rwExpr(s.update, scopes) : null;
+            const body = filterMapScopedStmt(s.body, scopes, env, rwExpr, onStmt) ?? { kind: 'block', stmts: [] };
+            scopes.pop();
+            return { kind: 'for', init, cond, update, body };
+        }
+        case 'while': return { kind: 'while', cond: rwExpr(s.cond, scopes), body: filterMapScopedStmt(s.body, scopes, env, rwExpr, onStmt) ?? { kind: 'block', stmts: [] } };
+        case 'do_while': return { kind: 'do_while', body: filterMapScopedStmt(s.body, scopes, env, rwExpr, onStmt) ?? { kind: 'block', stmts: [] }, cond: rwExpr(s.cond, scopes) };
+        case 'switch':
+            return {
+                kind: 'switch',
+                expr: rwExpr(s.expr, scopes),
+                cases: s.cases.map((c) => ({
+                    test: c.test ? rwExpr(c.test, scopes) : null,
+                    stmts: c.stmts
+                        .map((st) => filterMapScopedStmt(st, scopes, env, rwExpr, onStmt))
+                        .filter((x): x is Stmt => x !== null),
+                })),
+            };
+        case 'return': return { kind: 'return', value: s.value ? rwExpr(s.value, scopes) : null };
         case 'break': case 'continue': case 'discard': return s;
     }
 }
 
 export function collectIdentsInStmt(s: Stmt, out: Set<string>): void {
-    switch (s.kind) {
-        case 'block': for (const x of s.stmts) collectIdentsInStmt(x, out); break;
-        case 'var_stmt':
-            out.add(s.type);
-            if (s.typeArraySize) collectIdentsInExpr(s.typeArraySize, out);
-            for (const d of s.declarators) {
-                if (d.arraySize) collectIdentsInExpr(d.arraySize, out);
-                if (d.init) collectIdentsInExpr(d.init, out);
-            }
-            break;
-        case 'expr_stmt': if (s.expr) collectIdentsInExpr(s.expr, out); break;
-        case 'if':
-            collectIdentsInExpr(s.cond, out);
-            collectIdentsInStmt(s.then, out);
-            if (s.else) collectIdentsInStmt(s.else, out);
-            break;
-        case 'for':
-            if (s.init) {
-                if (s.init.kind === 'var_stmt') collectIdentsInStmt(s.init, out);
-                else collectIdentsInExpr(s.init, out);
-            }
-            if (s.cond) collectIdentsInExpr(s.cond, out);
-            if (s.update) collectIdentsInExpr(s.update, out);
-            collectIdentsInStmt(s.body, out);
-            break;
-        case 'while': case 'do_while':
-            collectIdentsInExpr(s.cond, out);
-            collectIdentsInStmt(s.body, out);
-            break;
-        case 'switch':
-            collectIdentsInExpr(s.expr, out);
-            for (const c of s.cases) {
-                if (c.test) collectIdentsInExpr(c.test, out);
-                for (const st of c.stmts) collectIdentsInStmt(st, out);
-            }
-            break;
-        case 'return': if (s.value) collectIdentsInExpr(s.value, out); break;
-        case 'break': case 'continue': case 'discard': break;
-    }
+    visitStmt(
+        s,
+        (st) => { if (st.kind === 'var_stmt') out.add(st.type); },
+        (e) => {
+            if (e.kind === 'ident') out.add(e.name);
+            else if (e.kind === 'call' && !e.receiver) out.add(e.callee);
+        },
+    );
 }
 
 export function collectIdentsInTopLevel(item: TopLevel, out: Set<string>): void {

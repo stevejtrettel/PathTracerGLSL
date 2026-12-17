@@ -19,8 +19,11 @@ import {
     sameSyntax,
     isPureExpr,
     isSimpleAtom,
+    mapExpr,
+    mapStmtExprs,
     negateCond,
     PURE_BUILTINS,
+    visitExpr,
     visitStmt,
 } from './analysis.js';
 
@@ -153,31 +156,13 @@ function countIdentUses(e: Expr, name: string, inConditional = false): { count: 
 }
 
 function substExpr(e: Expr, subs: Map<string, Expr>): Expr {
-    switch (e.kind) {
-        case 'ident': {
-            const rep = subs.get(e.name);
-            return rep ? cloneExpr(rep) : e;
+    return mapExpr(e, (node) => {
+        if (node.kind === 'ident') {
+            const rep = subs.get(node.name);
+            return rep ? cloneExpr(rep) : node;
         }
-        case 'literal': return e;
-        case 'paren': return { kind: 'paren', expr: substExpr(e.expr, subs) };
-        case 'unary': return { ...e, operand: substExpr(e.operand, subs) };
-        case 'binary': return { ...e, left: substExpr(e.left, subs), right: substExpr(e.right, subs) };
-        case 'assign': return { ...e, left: substExpr(e.left, subs), right: substExpr(e.right, subs) };
-        case 'ternary': return {
-            kind: 'ternary',
-            cond: substExpr(e.cond, subs),
-            then: substExpr(e.then, subs),
-            else: substExpr(e.else, subs),
-        };
-        case 'call': return {
-            ...e,
-            ...(e.receiver ? { receiver: substExpr(e.receiver, subs) } : {}),
-            args: e.args.map((a) => substExpr(a, subs)),
-        };
-        case 'member': return { kind: 'member', object: substExpr(e.object, subs), property: e.property };
-        case 'index': return { kind: 'index', object: substExpr(e.object, subs), index: substExpr(e.index, subs) };
-        case 'seq': return { kind: 'seq', exprs: e.exprs.map((x) => substExpr(x, subs)) };
-    }
+        return node;
+    });
 }
 
 function isIdentityReturn(retExpr: Expr, params: FnDefNode['params']): boolean {
@@ -186,26 +171,9 @@ function isIdentityReturn(retExpr: Expr, params: FnDefNode['params']): boolean {
 }
 
 function collectIdentOrder(e: Expr, names: Set<string>, out: string[]): void {
-    switch (e.kind) {
-        case 'ident': if (names.has(e.name)) out.push(e.name); break;
-        case 'literal': break;
-        case 'paren': collectIdentOrder(e.expr, names, out); break;
-        case 'unary': collectIdentOrder(e.operand, names, out); break;
-        case 'binary': collectIdentOrder(e.left, names, out); collectIdentOrder(e.right, names, out); break;
-        case 'assign': collectIdentOrder(e.left, names, out); collectIdentOrder(e.right, names, out); break;
-        case 'ternary':
-            collectIdentOrder(e.cond, names, out);
-            collectIdentOrder(e.then, names, out);
-            collectIdentOrder(e.else, names, out);
-            break;
-        case 'call':
-            if (e.receiver) collectIdentOrder(e.receiver, names, out);
-            for (const a of e.args) collectIdentOrder(a, names, out);
-            break;
-        case 'member': collectIdentOrder(e.object, names, out); break;
-        case 'index': collectIdentOrder(e.object, names, out); collectIdentOrder(e.index, names, out); break;
-        case 'seq': for (const x of e.exprs) collectIdentOrder(x, names, out); break;
-    }
+    visitExpr(e, (node) => {
+        if (node.kind === 'ident' && names.has(node.name)) out.push(node.name);
+    });
 }
 
 /** True iff an impure operation inside `expr` evaluates before any parameter in `impureParams`. */
@@ -484,31 +452,13 @@ export function inlineTrivialWrappers(program: GlslProgram, cache?: AnalysisCach
 // ============================================================================
 
 function substStmt(s: Stmt, subs: Map<string, Expr>): Stmt {
-    switch (s.kind) {
-        case 'block': return { kind: 'block', stmts: s.stmts.map((x) => substStmt(x, subs)) };
-        case 'var_stmt':
-            return { ...s, declarators: s.declarators.map((d) => ({ ...d, init: d.init ? substExpr(d.init, subs) : undefined })) };
-        case 'expr_stmt': return { kind: 'expr_stmt', expr: s.expr ? substExpr(s.expr, subs) : null };
-        case 'if': return { kind: 'if', cond: substExpr(s.cond, subs), then: substStmt(s.then, subs), else: s.else ? substStmt(s.else, subs) : undefined };
-        case 'for':
-            return {
-                kind: 'for',
-                init: s.init === null ? null : s.init.kind === 'var_stmt' ? (substStmt(s.init, subs) as Stmt & { kind: 'var_stmt' }) : substExpr(s.init, subs),
-                cond: s.cond ? substExpr(s.cond, subs) : null,
-                update: s.update ? substExpr(s.update, subs) : null,
-                body: substStmt(s.body, subs),
-            };
-        case 'while': return { kind: 'while', cond: substExpr(s.cond, subs), body: substStmt(s.body, subs) };
-        case 'do_while': return { kind: 'do_while', body: substStmt(s.body, subs), cond: substExpr(s.cond, subs) };
-        case 'switch':
-            return {
-                kind: 'switch',
-                expr: substExpr(s.expr, subs),
-                cases: s.cases.map((c) => ({ test: c.test ? substExpr(c.test, subs) : null, stmts: c.stmts.map((x) => substStmt(x, subs)) })),
-            };
-        case 'return': return { kind: 'return', value: s.value ? substExpr(s.value, subs) : null };
-        case 'break': case 'continue': case 'discard': return s;
-    }
+    return mapStmtExprs(s, (node) => {
+        if (node.kind === 'ident') {
+            const rep = subs.get(node.name);
+            return rep ? cloneExpr(rep) : node;
+        }
+        return node;
+    });
 }
 
 

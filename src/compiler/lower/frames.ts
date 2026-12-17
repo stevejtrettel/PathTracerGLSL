@@ -15,8 +15,11 @@ import {
     fnInitScope,
     inferExprType,
     isSimpleAtom,
-    recordVarStmtInScope,
+    mapExpr,
+    mapScopedStmt,
     resolveType,
+    visitExpr,
+    visitScopedStmt,
 } from './analysis.js';
 
 // ============================================================================
@@ -197,58 +200,9 @@ export function lazyEuclideanFrame(program: GlslProgram, cache?: AnalysisCache):
                     }
                 }
             };
-            const checkStmt = (s: Stmt): void => {
-                if (!eligible) return;
-                switch (s.kind) {
-                    case 'block': {
-                        scopes.push(new Map());
-                        for (const st of s.stmts) checkStmt(st);
-                        scopes.pop();
-                        break;
-                    }
-                    case 'var_stmt':
-                        for (const d of s.declarators) if (d.init) checkExpr(d.init, false, false);
-                        recordVarStmtInScope(s, scopes[scopes.length - 1], env);
-                        break;
-                    case 'expr_stmt':
-                        if (s.expr) checkExpr(s.expr, false, false);
-                        break;
-                    case 'if':
-                        checkExpr(s.cond, false, false);
-                        checkStmt(s.then);
-                        if (s.else) checkStmt(s.else);
-                        break;
-                    case 'for':
-                        scopes.push(new Map());
-                        if (s.init) {
-                            if (s.init.kind === 'var_stmt') checkStmt(s.init);
-                            else checkExpr(s.init, false, false);
-                        }
-                        if (s.cond) checkExpr(s.cond, false, false);
-                        if (s.update) checkExpr(s.update, false, false);
-                        checkStmt(s.body);
-                        scopes.pop();
-                        break;
-                    case 'while':
-                    case 'do_while':
-                        checkExpr(s.cond, false, false);
-                        checkStmt(s.body);
-                        break;
-                    case 'switch':
-                        checkExpr(s.expr, false, false);
-                        for (const c of s.cases) {
-                            if (c.test) checkExpr(c.test, false, false);
-                            for (const st of c.stmts) checkStmt(st);
-                        }
-                        break;
-                    case 'return':
-                        if (s.value) checkExpr(s.value, false, false);
-                        break;
-                    case 'break': case 'continue': case 'discard':
-                        break;
-                }
-            };
-            for (const s of item.body) checkStmt(s);
+            for (const s of item.body) {
+                visitScopedStmt(s, scopes, env, (e) => checkExpr(e, false, false), () => (eligible ? undefined : false));
+            }
         }
     };
     checkAll();
@@ -264,121 +218,30 @@ export function lazyEuclideanFrame(program: GlslProgram, cache?: AnalysisCache):
         const isHitExpr = (x: Expr) => inferExprType(x, scopes, env) === 'Hit';
 
         // Step 1: rewrite writes `lhs.frame = ambient_frame(p, n)` and reads `lhs.frame.n -> lhs.n`.
-        const rewritePass1Expr = (e: Expr): Expr => {
-            switch (e.kind) {
-                case 'ident':
-                case 'literal':
-                    return e;
-                case 'paren':
-                    return { kind: 'paren', expr: rewritePass1Expr(e.expr) };
-                case 'unary':
-                    return { ...e, operand: rewritePass1Expr(e.operand) };
-                case 'binary':
-                    return { ...e, left: rewritePass1Expr(e.left), right: rewritePass1Expr(e.right) };
-                case 'assign': {
-                    if (e.op === '=' && e.left.kind === 'member' && e.left.property === 'frame'
-                        && isHitExpr(e.left.object)
-                        && e.right.kind === 'call' && e.right.callee === 'ambient_frame'
-                        && e.right.args.length === 2) {
-                        const lhsObj = rewritePass1Expr(e.left.object);
-                        const rawN = rewritePass1Expr(e.right.args[1]);
-                        // Normalize unless already a unit vector or a flip of hit.n / hit.ng.
-                        const rhsN = isKnownNormalized(rawN, isHitExpr)
-                            ? rawN
-                            : { kind: 'call' as const, callee: 'normalize', args: [rawN] };
-                        return {
-                            kind: 'assign',
-                            op: '=',
-                            left: { kind: 'member', object: lhsObj, property: 'n' },
-                            right: rhsN,
-                        };
-                    }
-                    return { ...e, left: rewritePass1Expr(e.left), right: rewritePass1Expr(e.right) };
-                }
-                case 'ternary':
-                    return {
-                        kind: 'ternary',
-                        cond: rewritePass1Expr(e.cond),
-                        then: rewritePass1Expr(e.then),
-                        else: rewritePass1Expr(e.else),
-                    };
-                case 'member': {
-                    if (e.property === 'n' && e.object.kind === 'member' && e.object.property === 'frame'
-                        && isHitExpr(e.object.object)) {
-                        return { kind: 'member', object: rewritePass1Expr(e.object.object), property: 'n' };
-                    }
-                    return { kind: 'member', object: rewritePass1Expr(e.object), property: e.property };
-                }
-                case 'index':
-                    return { kind: 'index', object: rewritePass1Expr(e.object), index: rewritePass1Expr(e.index) };
-                case 'seq':
-                    return { kind: 'seq', exprs: e.exprs.map(rewritePass1Expr) };
-                case 'call':
-                    return { ...e, args: e.args.map(rewritePass1Expr) };
+        const rewritePass1Expr = (e: Expr): Expr => mapExpr(e, (node) => {
+            if (node.kind === 'assign' && node.op === '=' && node.left.kind === 'member' && node.left.property === 'frame'
+                && isHitExpr(node.left.object)
+                && node.right.kind === 'call' && node.right.callee === 'ambient_frame'
+                && node.right.args.length === 2) {
+                const rawN = node.right.args[1];
+                // Normalize unless already a unit vector or a flip of hit.n / hit.ng.
+                const rhsN = isKnownNormalized(rawN, isHitExpr)
+                    ? rawN
+                    : { kind: 'call' as const, callee: 'normalize', args: [rawN] };
+                return {
+                    kind: 'assign',
+                    op: '=',
+                    left: { kind: 'member', object: node.left.object, property: 'n' },
+                    right: rhsN,
+                };
             }
-        };
-
-        const rewritePass1Stmt = (s: Stmt): Stmt => {
-            switch (s.kind) {
-                case 'block': {
-                    scopes.push(new Map());
-                    const stmts = s.stmts.map(rewritePass1Stmt);
-                    scopes.pop();
-                    return { kind: 'block', stmts };
-                }
-                case 'var_stmt': {
-                    const out: Stmt & { kind: 'var_stmt' } = {
-                        ...s,
-                        declarators: s.declarators.map((d) => ({
-                            ...d,
-                            init: d.init ? rewritePass1Expr(d.init) : undefined,
-                        })),
-                    };
-                    recordVarStmtInScope(out, scopes[scopes.length - 1], env);
-                    return out;
-                }
-                case 'expr_stmt':
-                    return { kind: 'expr_stmt', expr: s.expr ? rewritePass1Expr(s.expr) : null };
-                case 'if':
-                    return {
-                        kind: 'if',
-                        cond: rewritePass1Expr(s.cond),
-                        then: rewritePass1Stmt(s.then),
-                        else: s.else ? rewritePass1Stmt(s.else) : undefined,
-                    };
-                case 'for': {
-                    scopes.push(new Map());
-                    const init = s.init === null
-                        ? null
-                        : s.init.kind === 'var_stmt'
-                            ? (rewritePass1Stmt(s.init) as Stmt & { kind: 'var_stmt' })
-                            : rewritePass1Expr(s.init);
-                    const cond = s.cond ? rewritePass1Expr(s.cond) : null;
-                    const update = s.update ? rewritePass1Expr(s.update) : null;
-                    const body = rewritePass1Stmt(s.body);
-                    scopes.pop();
-                    return { kind: 'for', init, cond, update, body };
-                }
-                case 'while':
-                    return { kind: 'while', cond: rewritePass1Expr(s.cond), body: rewritePass1Stmt(s.body) };
-                case 'do_while':
-                    return { kind: 'do_while', body: rewritePass1Stmt(s.body), cond: rewritePass1Expr(s.cond) };
-                case 'switch':
-                    return {
-                        kind: 'switch',
-                        expr: rewritePass1Expr(s.expr),
-                        cases: s.cases.map((c) => ({
-                            test: c.test ? rewritePass1Expr(c.test) : null,
-                            stmts: c.stmts.map(rewritePass1Stmt),
-                        })),
-                    };
-                case 'return':
-                    return { kind: 'return', value: s.value ? rewritePass1Expr(s.value) : null };
-                case 'break': case 'continue': case 'discard':
-                    return s;
+            if (node.kind === 'member' && node.property === 'n' && node.object.kind === 'member'
+                && node.object.property === 'frame' && isHitExpr(node.object.object)) {
+                return { kind: 'member', object: node.object.object, property: 'n' };
             }
-        };
-        item.body = item.body.map(rewritePass1Stmt);
+            return node;
+        });
+        item.body = item.body.map((st) => mapScopedStmt(st, scopes, env, (e) => rewritePass1Expr(e)));
 
         // Step 2: count remaining whole `<hit>.frame` reads inside this function.
         // Hoist `Frame _frame = ambient_frame(hit.p, hit.n);` when a read-only Hit parameter
@@ -391,8 +254,8 @@ export function lazyEuclideanFrame(program: GlslProgram, cache?: AnalysisCache):
                     && !p.qualifiers.includes('out') && !p.qualifiers.includes('inout'))
                 .map((p) => p.name!),
         );
-        const isUnshadowedParam = (name: string, scopes: Array<Map<string, string>>): boolean => {
-            for (let i = 1; i < scopes.length; i++) if (scopes[i].has(name)) return false;
+        const isUnshadowedParam = (name: string, sc: Array<Map<string, string>>): boolean => {
+            for (let i = 1; i < sc.length; i++) if (sc[i].has(name)) return false;
             return true;
         };
         const rootIdentName = (e: Expr): string | null => {
@@ -403,73 +266,30 @@ export function lazyEuclideanFrame(program: GlslProgram, cache?: AnalysisCache):
             return root.kind === 'ident' ? root.name : null;
         };
         const scanScopes: Array<Map<string, string>> = [fnInitScope(item, env)];
-        const scanExpr = (e: Expr): void => {
-            switch (e.kind) {
-                case 'ident': case 'literal': break;
-                case 'paren': scanExpr(e.expr); break;
-                case 'unary': scanExpr(e.operand); break;
-                case 'binary': scanExpr(e.left); scanExpr(e.right); break;
-                case 'assign': {
-                    const name = rootIdentName(e.left);
-                    if (name && isUnshadowedParam(name, scanScopes)) mutatedParams.add(name);
-                    scanExpr(e.left);
-                    scanExpr(e.right);
-                    break;
-                }
-                case 'ternary': scanExpr(e.cond); scanExpr(e.then); scanExpr(e.else); break;
-                case 'member':
-                    if (e.property === 'frame' && inferExprType(e.object, scanScopes, env) === 'Hit') {
-                        if (e.object.kind === 'ident' && isUnshadowedParam(e.object.name, scanScopes)) {
-                            wholeReads.set(e.object.name, (wholeReads.get(e.object.name) ?? 0) + 1);
+        const scanExpr = (e: Expr, sc: Array<Map<string, string>>): void => {
+            visitExpr(e, (node) => {
+                if (node.kind === 'assign') {
+                    const name = rootIdentName(node.left);
+                    if (name && isUnshadowedParam(name, sc)) mutatedParams.add(name);
+                } else if (node.kind === 'member') {
+                    if (node.property === 'frame' && inferExprType(node.object, sc, env) === 'Hit'
+                        && node.object.kind === 'ident' && isUnshadowedParam(node.object.name, sc)) {
+                        wholeReads.set(node.object.name, (wholeReads.get(node.object.name) ?? 0) + 1);
+                    }
+                } else if (node.kind === 'call') {
+                    const mask = env.outParamMask.get(node.callee);
+                    if (mask) {
+                        for (let i = 0; i < node.args.length; i++) {
+                            if (mask[i]) {
+                                const name = rootIdentName(node.args[i]);
+                                if (name && isUnshadowedParam(name, sc)) mutatedParams.add(name);
+                            }
                         }
                     }
-                    scanExpr(e.object);
-                    break;
-                case 'index': scanExpr(e.object); scanExpr(e.index); break;
-                case 'seq': for (const x of e.exprs) scanExpr(x); break;
-                case 'call': {
-                    const mask = env.outParamMask.get(e.callee);
-                    for (let i = 0; i < e.args.length; i++) {
-                        if (mask?.[i]) {
-                            const name = rootIdentName(e.args[i]);
-                            if (name && isUnshadowedParam(name, scanScopes)) mutatedParams.add(name);
-                        }
-                        scanExpr(e.args[i]);
-                    }
-                    break;
                 }
-            }
+            });
         };
-        const scanStmt = (s: Stmt): void => {
-            switch (s.kind) {
-                case 'block': scanScopes.push(new Map()); for (const st of s.stmts) scanStmt(st); scanScopes.pop(); break;
-                case 'var_stmt':
-                    for (const d of s.declarators) if (d.init) scanExpr(d.init);
-                    recordVarStmtInScope(s, scanScopes[scanScopes.length - 1], env);
-                    break;
-                case 'expr_stmt': if (s.expr) scanExpr(s.expr); break;
-                case 'if': scanExpr(s.cond); scanStmt(s.then); if (s.else) scanStmt(s.else); break;
-                case 'for':
-                    scanScopes.push(new Map());
-                    if (s.init) { if (s.init.kind === 'var_stmt') scanStmt(s.init); else scanExpr(s.init); }
-                    if (s.cond) scanExpr(s.cond);
-                    if (s.update) scanExpr(s.update);
-                    scanStmt(s.body);
-                    scanScopes.pop();
-                    break;
-                case 'while': case 'do_while': scanExpr(s.cond); scanStmt(s.body); break;
-                case 'switch':
-                    scanExpr(s.expr);
-                    for (const c of s.cases) {
-                        if (c.test) scanExpr(c.test);
-                        for (const st of c.stmts) scanStmt(st);
-                    }
-                    break;
-                case 'return': if (s.value) scanExpr(s.value); break;
-                case 'break': case 'continue': case 'discard': break;
-            }
-        };
-        for (const s of item.body) scanStmt(s);
+        for (const s of item.body) visitScopedStmt(s, scanScopes, env, scanExpr);
 
         const hoisted = new Map<string, string>();
         const usedIdents = new Set<string>();
@@ -502,97 +322,23 @@ export function lazyEuclideanFrame(program: GlslProgram, cache?: AnalysisCache):
         }
 
         const rwScopes: Array<Map<string, string>> = [fnInitScope(item, env)];
-        const rewritePass2Expr = (e: Expr): Expr => {
-            switch (e.kind) {
-                case 'ident': case 'literal': return e;
-                case 'paren': return { kind: 'paren', expr: rewritePass2Expr(e.expr) };
-                case 'unary': return { ...e, operand: rewritePass2Expr(e.operand) };
-                case 'binary': return { ...e, left: rewritePass2Expr(e.left), right: rewritePass2Expr(e.right) };
-                case 'assign': return { ...e, left: rewritePass2Expr(e.left), right: rewritePass2Expr(e.right) };
-                case 'ternary':
-                    return {
-                        kind: 'ternary',
-                        cond: rewritePass2Expr(e.cond),
-                        then: rewritePass2Expr(e.then),
-                        else: rewritePass2Expr(e.else),
-                    };
-                case 'member':
-                    if (e.property === 'frame' && inferExprType(e.object, rwScopes, env) === 'Hit') {
-                        if (e.object.kind === 'ident' && hoisted.has(e.object.name) && isUnshadowedParam(e.object.name, rwScopes)) {
-                            return { kind: 'ident', name: hoisted.get(e.object.name)! };
-                        }
-                        const base = rewritePass2Expr(e.object);
-                        return {
-                            kind: 'call',
-                            callee: 'ambient_frame',
-                            args: [
-                                { kind: 'member', object: cloneExpr(base), property: 'p' },
-                                { kind: 'member', object: cloneExpr(base), property: 'n' },
-                            ],
-                        };
-                    }
-                    return { kind: 'member', object: rewritePass2Expr(e.object), property: e.property };
-                case 'index': return { kind: 'index', object: rewritePass2Expr(e.object), index: rewritePass2Expr(e.index) };
-                case 'seq': return { kind: 'seq', exprs: e.exprs.map(rewritePass2Expr) };
-                case 'call': return { ...e, args: e.args.map(rewritePass2Expr) };
+        const rewritePass2Expr = (e: Expr, sc: Array<Map<string, string>>): Expr => mapExpr(e, (node) => {
+            if (node.kind === 'member' && node.property === 'frame' && inferExprType(node.object, sc, env) === 'Hit') {
+                if (node.object.kind === 'ident' && hoisted.has(node.object.name) && isUnshadowedParam(node.object.name, sc)) {
+                    return { kind: 'ident', name: hoisted.get(node.object.name)! };
+                }
+                return {
+                    kind: 'call',
+                    callee: 'ambient_frame',
+                    args: [
+                        { kind: 'member', object: cloneExpr(node.object), property: 'p' },
+                        { kind: 'member', object: cloneExpr(node.object), property: 'n' },
+                    ],
+                };
             }
-        };
-        const rewritePass2Stmt = (s: Stmt): Stmt => {
-            switch (s.kind) {
-                case 'block': {
-                    rwScopes.push(new Map());
-                    const stmts = s.stmts.map(rewritePass2Stmt);
-                    rwScopes.pop();
-                    return { kind: 'block', stmts };
-                }
-                case 'var_stmt': {
-                    const out: Stmt & { kind: 'var_stmt' } = {
-                        ...s,
-                        declarators: s.declarators.map((d) => ({
-                            ...d,
-                            init: d.init ? rewritePass2Expr(d.init) : undefined,
-                        })),
-                    };
-                    recordVarStmtInScope(out, rwScopes[rwScopes.length - 1], env);
-                    return out;
-                }
-                case 'expr_stmt': return { kind: 'expr_stmt', expr: s.expr ? rewritePass2Expr(s.expr) : null };
-                case 'if':
-                    return {
-                        kind: 'if',
-                        cond: rewritePass2Expr(s.cond),
-                        then: rewritePass2Stmt(s.then),
-                        else: s.else ? rewritePass2Stmt(s.else) : undefined,
-                    };
-                case 'for': {
-                    rwScopes.push(new Map());
-                    const init = s.init === null
-                        ? null
-                        : s.init.kind === 'var_stmt'
-                            ? (rewritePass2Stmt(s.init) as Stmt & { kind: 'var_stmt' })
-                            : rewritePass2Expr(s.init);
-                    const cond = s.cond ? rewritePass2Expr(s.cond) : null;
-                    const update = s.update ? rewritePass2Expr(s.update) : null;
-                    const body = rewritePass2Stmt(s.body);
-                    rwScopes.pop();
-                    return { kind: 'for', init, cond, update, body };
-                }
-                case 'while': return { kind: 'while', cond: rewritePass2Expr(s.cond), body: rewritePass2Stmt(s.body) };
-                case 'do_while': return { kind: 'do_while', body: rewritePass2Stmt(s.body), cond: rewritePass2Expr(s.cond) };
-                case 'switch':
-                    return {
-                        kind: 'switch',
-                        expr: rewritePass2Expr(s.expr),
-                        cases: s.cases.map((c) => ({
-                            test: c.test ? rewritePass2Expr(c.test) : null,
-                            stmts: c.stmts.map(rewritePass2Stmt),
-                        })),
-                    };
-                case 'return': return { kind: 'return', value: s.value ? rewritePass2Expr(s.value) : null };
-                case 'break': case 'continue': case 'discard': return s;
-            }
-        };
-        item.body = [...hoistDecls, ...item.body.map(rewritePass2Stmt)];
+            return node;
+        });
+        item.body = [...hoistDecls, ...item.body.map((st) => mapScopedStmt(st, rwScopes, env, rewritePass2Expr))];
     }
 
     // Drop the redundant `normalize(n)` inside ambient_frame(p, n) only when every
@@ -605,58 +351,17 @@ export function lazyEuclideanFrame(program: GlslProgram, cache?: AnalysisCache):
         const isHit = (o: Expr) => inferExprType(o, callScopes, env) === 'Hit';
         const walkE = (e: Expr): void => {
             if (!allAfCallsUnit) return;
-            switch (e.kind) {
-                case 'ident': case 'literal': break;
-                case 'paren': walkE(e.expr); break;
-                case 'unary': walkE(e.operand); break;
-                case 'binary': walkE(e.left); walkE(e.right); break;
-                case 'assign': walkE(e.left); walkE(e.right); break;
-                case 'ternary': walkE(e.cond); walkE(e.then); walkE(e.else); break;
-                case 'member': walkE(e.object); break;
-                case 'index': walkE(e.object); walkE(e.index); break;
-                case 'seq': for (const x of e.exprs) walkE(x); break;
-                case 'call':
-                    if (e.callee === 'ambient_frame') {
-                        if (e.args.length !== 2 || !isKnownNormalized(e.args[1], isHit)) {
-                            allAfCallsUnit = false;
-                            return;
-                        }
+            visitExpr(e, (node) => {
+                if (!allAfCallsUnit) return false;
+                if (node.kind === 'call' && node.callee === 'ambient_frame') {
+                    if (node.args.length !== 2 || !isKnownNormalized(node.args[1], isHit)) {
+                        allAfCallsUnit = false;
+                        return false;
                     }
-                    for (const a of e.args) walkE(a);
-                    break;
-            }
+                }
+            });
         };
-        const walkS = (s: Stmt): void => {
-            if (!allAfCallsUnit) return;
-            switch (s.kind) {
-                case 'block': callScopes.push(new Map()); for (const st of s.stmts) walkS(st); callScopes.pop(); break;
-                case 'var_stmt':
-                    for (const d of s.declarators) if (d.init) walkE(d.init);
-                    recordVarStmtInScope(s, callScopes[callScopes.length - 1], env);
-                    break;
-                case 'expr_stmt': if (s.expr) walkE(s.expr); break;
-                case 'if': walkE(s.cond); walkS(s.then); if (s.else) walkS(s.else); break;
-                case 'for':
-                    callScopes.push(new Map());
-                    if (s.init) { if (s.init.kind === 'var_stmt') walkS(s.init); else walkE(s.init); }
-                    if (s.cond) walkE(s.cond);
-                    if (s.update) walkE(s.update);
-                    walkS(s.body);
-                    callScopes.pop();
-                    break;
-                case 'while': case 'do_while': walkE(s.cond); walkS(s.body); break;
-                case 'switch':
-                    walkE(s.expr);
-                    for (const c of s.cases) {
-                        if (c.test) walkE(c.test);
-                        for (const st of c.stmts) walkS(st);
-                    }
-                    break;
-                case 'return': if (s.value) walkE(s.value); break;
-                case 'break': case 'continue': case 'discard': break;
-            }
-        };
-        for (const s of item.body) walkS(s);
+        for (const s of item.body) visitScopedStmt(s, callScopes, env, walkE, () => (allAfCallsUnit ? undefined : false));
     }
 
     const afFn = afDefs[0];
@@ -776,49 +481,27 @@ export function eliminateRedundantHitNg(program: GlslProgram, cache?: AnalysisCa
         };
         const checkStmt = (s: Stmt): void => {
             if (!eligible) return;
-            switch (s.kind) {
-                case 'block':
-                    scopes.push(new Map());
-                    checkList(s.stmts);
-                    scopes.pop();
-                    break;
-                case 'var_stmt':
-                    for (const d of s.declarators) if (d.init) checkExprNoWrite(d.init, false);
-                    recordVarStmtInScope(s, scopes[scopes.length - 1], env);
-                    break;
-                case 'expr_stmt':
-                    if (s.expr) checkExprNoWrite(s.expr, false);
-                    break;
-                case 'if':
-                    checkExprNoWrite(s.cond, false);
-                    checkStmt(s.then);
-                    if (s.else) checkStmt(s.else);
-                    break;
-                case 'for':
-                    scopes.push(new Map());
-                    if (s.init) { if (s.init.kind === 'var_stmt') checkStmt(s.init); else checkExprNoWrite(s.init, false); }
-                    if (s.cond) checkExprNoWrite(s.cond, false);
-                    if (s.update) checkExprNoWrite(s.update, false);
-                    checkStmt(s.body);
-                    scopes.pop();
-                    break;
-                case 'while': case 'do_while':
-                    checkExprNoWrite(s.cond, false);
-                    checkStmt(s.body);
-                    break;
-                case 'switch':
-                    checkExprNoWrite(s.expr, false);
-                    for (const c of s.cases) {
-                        if (c.test) checkExprNoWrite(c.test, false);
-                        checkList(c.stmts);
+            visitScopedStmt(
+                s, scopes, env,
+                (e) => checkExprNoWrite(e, false),
+                (st, sc) => {
+                    if (!eligible) return false;
+                    if (st.kind === 'block') {
+                        sc.push(new Map());
+                        checkList(st.stmts);
+                        sc.pop();
+                        return false;
                     }
-                    break;
-                case 'return':
-                    if (s.value) checkExprNoWrite(s.value, false);
-                    break;
-                case 'break': case 'continue': case 'discard':
-                    break;
-            }
+                    if (st.kind === 'switch') {
+                        checkExprNoWrite(st.expr, false);
+                        for (const c of st.cases) {
+                            if (c.test) checkExprNoWrite(c.test, false);
+                            checkList(c.stmts);
+                        }
+                        return false;
+                    }
+                },
+            );
         };
         checkList(item.body);
     }
@@ -828,38 +511,19 @@ export function eliminateRedundantHitNg(program: GlslProgram, cache?: AnalysisCa
     for (const item of program.items) {
         if (item.kind !== 'fn_def') continue;
         const scopes: Array<Map<string, string>> = [fnInitScope(item, env)];
-        const rwExpr = (e: Expr): Expr => {
-            switch (e.kind) {
-                case 'ident': case 'literal': return e;
-                case 'paren': return { kind: 'paren', expr: rwExpr(e.expr) };
-                case 'unary': return { ...e, operand: rwExpr(e.operand) };
-                case 'binary': return { ...e, left: rwExpr(e.left), right: rwExpr(e.right) };
-                case 'assign': return { ...e, left: rwExpr(e.left), right: rwExpr(e.right) };
-                case 'ternary': return { kind: 'ternary', cond: rwExpr(e.cond), then: rwExpr(e.then), else: rwExpr(e.else) };
-                case 'member':
-                    if (e.property === 'ng' && inferExprType(e.object, scopes, env) === 'Hit') {
-                        return { kind: 'member', object: rwExpr(e.object), property: 'n' };
-                    }
-                    return { kind: 'member', object: rwExpr(e.object), property: e.property };
-                case 'index': return { kind: 'index', object: rwExpr(e.object), index: rwExpr(e.index) };
-                case 'seq': return { kind: 'seq', exprs: e.exprs.map(rwExpr) };
-                case 'call': return { ...e, args: e.args.map(rwExpr) };
+        const rwExpr = (e: Expr): Expr => mapExpr(e, (node) => {
+            if (node.kind === 'member' && node.property === 'ng' && inferExprType(node.object, scopes, env) === 'Hit') {
+                return { kind: 'member', object: node.object, property: 'n' };
             }
-        };
+            return node;
+        });
         const rwList = (stmts: Stmt[]): Stmt[] => {
             const out: Stmt[] = [];
             for (let i = 0; i < stmts.length; i++) {
                 const a = matchHitFieldAssign(stmts[i], scopes, env);
                 if (a && i + 1 < stmts.length) {
                     const b = matchHitFieldAssign(stmts[i + 1], scopes, env)!;
-                    if (a.field === 'n' && b.field === 'ng') {
-                        out.push({
-                            kind: 'expr_stmt',
-                            expr: { kind: 'assign', op: '=', left: { kind: 'member', object: rwExpr(a.base), property: 'n' }, right: rwExpr(a.rhs) },
-                        });
-                        i++;
-                        continue;
-                    } else if (a.field === 'ng' && b.field === 'n') {
+                    if ((a.field === 'n' && b.field === 'ng') || (a.field === 'ng' && b.field === 'n')) {
                         out.push({
                             kind: 'expr_stmt',
                             expr: { kind: 'assign', op: '=', left: { kind: 'member', object: rwExpr(a.base), property: 'n' }, right: rwExpr(a.rhs) },
@@ -872,49 +536,22 @@ export function eliminateRedundantHitNg(program: GlslProgram, cache?: AnalysisCa
             }
             return out;
         };
-        const rwStmt = (s: Stmt): Stmt => {
-            switch (s.kind) {
-                case 'block': {
-                    scopes.push(new Map());
-                    const stmts = rwList(s.stmts);
-                    scopes.pop();
-                    return { kind: 'block', stmts };
-                }
-                case 'var_stmt': {
-                    const out: Stmt & { kind: 'var_stmt' } = {
-                        ...s,
-                        declarators: s.declarators.map((d) => ({ ...d, init: d.init ? rwExpr(d.init) : undefined })),
-                    };
-                    recordVarStmtInScope(out, scopes[scopes.length - 1], env);
-                    return out;
-                }
-                case 'expr_stmt': return { kind: 'expr_stmt', expr: s.expr ? rwExpr(s.expr) : null };
-                case 'if': return { kind: 'if', cond: rwExpr(s.cond), then: rwStmt(s.then), else: s.else ? rwStmt(s.else) : undefined };
-                case 'for': {
-                    scopes.push(new Map());
-                    const init = s.init === null
-                        ? null
-                        : s.init.kind === 'var_stmt'
-                            ? (rwStmt(s.init) as Stmt & { kind: 'var_stmt' })
-                            : rwExpr(s.init);
-                    const cond = s.cond ? rwExpr(s.cond) : null;
-                    const update = s.update ? rwExpr(s.update) : null;
-                    const body = rwStmt(s.body);
-                    scopes.pop();
-                    return { kind: 'for', init, cond, update, body };
-                }
-                case 'while': return { kind: 'while', cond: rwExpr(s.cond), body: rwStmt(s.body) };
-                case 'do_while': return { kind: 'do_while', body: rwStmt(s.body), cond: rwExpr(s.cond) };
-                case 'switch':
-                    return {
-                        kind: 'switch',
-                        expr: rwExpr(s.expr),
-                        cases: s.cases.map((c) => ({ test: c.test ? rwExpr(c.test) : null, stmts: rwList(c.stmts) })),
-                    };
-                case 'return': return { kind: 'return', value: s.value ? rwExpr(s.value) : null };
-                case 'break': case 'continue': case 'discard': return s;
+        const rwStmt = (s: Stmt): Stmt => mapScopedStmt(s, scopes, env, (e) => rwExpr(e), (st, sc) => {
+            if (st.kind === 'block') {
+                sc.push(new Map());
+                const stmts = rwList(st.stmts);
+                sc.pop();
+                return { kind: 'block', stmts };
             }
-        };
+            if (st.kind === 'switch') {
+                return {
+                    kind: 'switch',
+                    expr: rwExpr(st.expr),
+                    cases: st.cases.map((c) => ({ test: c.test ? rwExpr(c.test) : null, stmts: rwList(c.stmts) })),
+                };
+            }
+            return undefined;
+        });
         item.body = rwList(item.body);
     }
 

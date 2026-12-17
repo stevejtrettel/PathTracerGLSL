@@ -24,8 +24,10 @@ import {
     inferExprType,
     isDroppableUnusedExpr,
     isPureExpr,
+    mapExpr,
+    mapScopedStmt,
+    mapStmtExprs,
     negateCond,
-    recordVarStmtInScope,
     resolveType,
     sameSyntax,
     visitStmt,
@@ -545,76 +547,20 @@ export function foldSpectrumIdentities(program: GlslProgram, cache?: AnalysisCac
     for (const item of program.items) {
         if (item.kind !== 'fn_def') continue;
         const scopes: Array<Map<string, string>> = [fnInitScope(item, env)];
-        const rwExpr = (e: Expr): Expr => {
-            switch (e.kind) {
-                case 'ident': case 'literal': return e;
-                case 'paren': return { kind: 'paren', expr: rwExpr(e.expr) };
-                case 'unary': return { ...e, operand: rwExpr(e.operand) };
-                case 'binary': {
-                    const l = rwExpr(e.left);
-                    const r = rwExpr(e.right);
-                    if (e.op === '*') {
-                        if (l.kind === 'ident' && l.name === 'SPECTRUM_ONE' && inferExprType(r, scopes, env) === specType) {
-                            changed = true;
-                            return r;
-                        }
-                        if (r.kind === 'ident' && r.name === 'SPECTRUM_ONE' && inferExprType(l, scopes, env) === specType) {
-                            changed = true;
-                            return l;
-                        }
-                    }
-                    return { kind: 'binary', op: e.op, left: l, right: r };
+        const rwExpr = (e: Expr, curScopes: Array<Map<string, string>>): Expr => mapExpr(e, (node) => {
+            if (node.kind === 'binary' && node.op === '*') {
+                if (node.left.kind === 'ident' && node.left.name === 'SPECTRUM_ONE' && inferExprType(node.right, curScopes, env) === specType) {
+                    changed = true;
+                    return node.right;
                 }
-                case 'assign': return { ...e, left: rwExpr(e.left), right: rwExpr(e.right) };
-                case 'ternary': return { kind: 'ternary', cond: rwExpr(e.cond), then: rwExpr(e.then), else: rwExpr(e.else) };
-                case 'member': return { kind: 'member', object: rwExpr(e.object), property: e.property };
-                case 'index': return { kind: 'index', object: rwExpr(e.object), index: rwExpr(e.index) };
-                case 'seq': return { kind: 'seq', exprs: e.exprs.map(rwExpr) };
-                case 'call': return { ...e, args: e.args.map(rwExpr) };
+                if (node.right.kind === 'ident' && node.right.name === 'SPECTRUM_ONE' && inferExprType(node.left, curScopes, env) === specType) {
+                    changed = true;
+                    return node.left;
+                }
             }
-        };
-        const rwStmt = (s: Stmt): Stmt => {
-            switch (s.kind) {
-                case 'block': {
-                    scopes.push(new Map());
-                    const stmts = s.stmts.map(rwStmt);
-                    scopes.pop();
-                    return { kind: 'block', stmts };
-                }
-                case 'var_stmt': {
-                    const out: Stmt & { kind: 'var_stmt' } = {
-                        ...s,
-                        declarators: s.declarators.map((d) => ({ ...d, init: d.init ? rwExpr(d.init) : undefined })),
-                    };
-                    recordVarStmtInScope(out, scopes[scopes.length - 1], env);
-                    return out;
-                }
-                case 'expr_stmt': return { kind: 'expr_stmt', expr: s.expr ? rwExpr(s.expr) : null };
-                case 'if': return { kind: 'if', cond: rwExpr(s.cond), then: rwStmt(s.then), else: s.else ? rwStmt(s.else) : undefined };
-                case 'for': {
-                    scopes.push(new Map());
-                    const init = s.init === null ? null
-                        : s.init.kind === 'var_stmt' ? (rwStmt(s.init) as Stmt & { kind: 'var_stmt' })
-                        : rwExpr(s.init);
-                    const cond = s.cond ? rwExpr(s.cond) : null;
-                    const update = s.update ? rwExpr(s.update) : null;
-                    const body = rwStmt(s.body);
-                    scopes.pop();
-                    return { kind: 'for', init, cond, update, body };
-                }
-                case 'while': return { kind: 'while', cond: rwExpr(s.cond), body: rwStmt(s.body) };
-                case 'do_while': return { kind: 'do_while', body: rwStmt(s.body), cond: rwExpr(s.cond) };
-                case 'switch':
-                    return {
-                        kind: 'switch',
-                        expr: rwExpr(s.expr),
-                        cases: s.cases.map((c) => ({ test: c.test ? rwExpr(c.test) : null, stmts: c.stmts.map(rwStmt) })),
-                    };
-                case 'return': return { kind: 'return', value: s.value ? rwExpr(s.value) : null };
-                case 'break': case 'continue': case 'discard': return s;
-            }
-        };
-        item.body = item.body.map(rwStmt);
+            return node;
+        });
+        item.body = item.body.map((st) => mapScopedStmt(st, scopes, env, rwExpr));
     }
     return changed;
 }
@@ -623,52 +569,8 @@ export function foldSpectrumIdentities(program: GlslProgram, cache?: AnalysisCac
 // Pass 6D: Hoist Loop-Invariant Pure User-Function Calls Out of `for` Loops
 // ============================================================================
 
-function replaceExprMatchesInStmt(stmt: Stmt, target: Expr, replacementName: string): void {
-    const rwExpr = (e: Expr): Expr => {
-        if (exprEquals(e, target)) return { kind: 'ident', name: replacementName };
-        switch (e.kind) {
-            case 'ident': case 'literal': return e;
-            case 'paren': return { kind: 'paren', expr: rwExpr(e.expr) };
-            case 'unary': return { ...e, operand: rwExpr(e.operand) };
-            case 'binary': return { ...e, left: rwExpr(e.left), right: rwExpr(e.right) };
-            case 'assign': return { ...e, left: e.left, right: rwExpr(e.right) };
-            case 'ternary': return { kind: 'ternary', cond: rwExpr(e.cond), then: rwExpr(e.then), else: rwExpr(e.else) };
-            case 'member': return { kind: 'member', object: rwExpr(e.object), property: e.property };
-            case 'index': return { kind: 'index', object: rwExpr(e.object), index: rwExpr(e.index) };
-            case 'seq': return { kind: 'seq', exprs: e.exprs.map(rwExpr) };
-            case 'call': return { ...e, args: e.args.map(rwExpr) };
-        }
-    };
-    const rwStmt = (s: Stmt): void => {
-        switch (s.kind) {
-            case 'block': s.stmts.forEach(rwStmt); return;
-            case 'var_stmt':
-                for (const d of s.declarators) if (d.init) d.init = rwExpr(d.init);
-                return;
-            case 'expr_stmt': if (s.expr) s.expr = rwExpr(s.expr); return;
-            case 'if': s.cond = rwExpr(s.cond); rwStmt(s.then); if (s.else) rwStmt(s.else); return;
-            case 'for':
-                if (s.init) {
-                    if (s.init.kind === 'var_stmt') rwStmt(s.init);
-                    else s.init = rwExpr(s.init);
-                }
-                if (s.cond) s.cond = rwExpr(s.cond);
-                if (s.update) s.update = rwExpr(s.update);
-                rwStmt(s.body);
-                return;
-            case 'while': case 'do_while': s.cond = rwExpr(s.cond); rwStmt(s.body); return;
-            case 'switch':
-                s.expr = rwExpr(s.expr);
-                for (const c of s.cases) {
-                    if (c.test) c.test = rwExpr(c.test);
-                    c.stmts.forEach(rwStmt);
-                }
-                return;
-            case 'return': if (s.value) s.value = rwExpr(s.value); return;
-            case 'break': case 'continue': case 'discard': return;
-        }
-    };
-    rwStmt(stmt);
+function replaceExprMatchesInStmt(stmt: Stmt, target: Expr, replacementName: string): Stmt {
+    return mapStmtExprs(stmt, (e) => (exprEquals(e, target) ? { kind: 'ident', name: replacementName } : e));
 }
 
 function evalConstIntExpr(e: Expr, defines: Map<string, number>): number | null {
@@ -837,11 +739,11 @@ export function hoistLoopInvariantPureCalls(program: GlslProgram, cache?: Analys
                     if (hoisted.length > 0) {
                         changed = true;
                         const keptBody = bodyStmts.filter(st => !hoisted.includes(st));
-                        const newFor: Stmt = { ...s, body: { kind: 'block', stmts: keptBody } };
+                        let newFor: Stmt = { ...s, body: { kind: 'block', stmts: keptBody } };
                         for (const h of hoisted) {
                             if (h.kind === 'var_stmt' && h.declarators[0].init) {
                                 fnOuterNames.add(h.declarators[0].name);
-                                replaceExprMatchesInStmt(newFor, h.declarators[0].init, h.declarators[0].name);
+                                newFor = replaceExprMatchesInStmt(newFor, h.declarators[0].init, h.declarators[0].name);
                             }
                             out.push(h);
                         }

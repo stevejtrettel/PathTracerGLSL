@@ -13,12 +13,19 @@ import {
     collectFnOutParams,
     collectIdentsInStmt,
     computePureFunctions,
+    filterMapScopedStmt,
     fnInitScope,
     inferExprType,
     isDroppableUnusedExpr,
     isPureExpr,
+    mapExpr,
+    mapScopedStmt,
+    mapStmtExprs,
     recordVarStmtInScope,
     resolveType,
+    visitExpr,
+    visitScopedStmt,
+    visitStmt,
 } from './analysis.js';
 
 // ============================================================================
@@ -140,53 +147,16 @@ export function narrowStructs(program: GlslProgram, cache?: AnalysisCache): bool
     }
 
     function analyzeStmt(s: Stmt, scopes: Array<Map<string, string>>): void {
-        switch (s.kind) {
-            case 'block':
-                scopes.push(new Map());
-                for (const st of s.stmts) analyzeStmt(st, scopes);
-                scopes.pop();
-                break;
-            case 'var_stmt':
-                for (const d of s.declarators) if (d.init) analyzeExpr(d.init, scopes, false);
-                recordVarStmtInScope(s, scopes[scopes.length - 1], env);
-                break;
-            case 'expr_stmt':
-                if (s.expr) analyzeExpr(s.expr, scopes, true);
-                break;
-            case 'if':
-                analyzeExpr(s.cond, scopes, false);
-                analyzeStmt(s.then, scopes);
-                if (s.else) analyzeStmt(s.else, scopes);
-                break;
-            case 'for':
-                scopes.push(new Map());
-                if (s.init) {
-                    if (s.init.kind === 'var_stmt') analyzeStmt(s.init, scopes);
-                    else analyzeExpr(s.init, scopes, false);
+        visitScopedStmt(
+            s, scopes, env,
+            (e, sc) => analyzeExpr(e, sc, false),
+            (st, sc) => {
+                if (st.kind === 'expr_stmt') {
+                    if (st.expr) analyzeExpr(st.expr, sc, true);
+                    return false;
                 }
-                if (s.cond) analyzeExpr(s.cond, scopes, false);
-                if (s.update) analyzeExpr(s.update, scopes, false);
-                analyzeStmt(s.body, scopes);
-                scopes.pop();
-                break;
-            case 'while':
-            case 'do_while':
-                analyzeExpr(s.cond, scopes, false);
-                analyzeStmt(s.body, scopes);
-                break;
-            case 'switch':
-                analyzeExpr(s.expr, scopes, false);
-                for (const c of s.cases) {
-                    if (c.test) analyzeExpr(c.test, scopes, false);
-                    for (const st of c.stmts) analyzeStmt(st, scopes);
-                }
-                break;
-            case 'return':
-                if (s.value) analyzeExpr(s.value, scopes, false);
-                break;
-            case 'break': case 'continue': case 'discard':
-                break;
-        }
+            },
+        );
     }
 
     // 1. Check for completely dead (phantom) structs (0 live fields) like Wavelengths in RGB mode.
@@ -226,26 +196,11 @@ export function narrowStructs(program: GlslProgram, cache?: AnalysisCache): bool
     }
 
     // Rewrite constructor calls and delete dead field assignments.
-    const rwExpr = (e: Expr): Expr => {
-        switch (e.kind) {
-            case 'ident': case 'literal': return e;
-            case 'paren': return { kind: 'paren', expr: rwExpr(e.expr) };
-            case 'unary': return { ...e, operand: rwExpr(e.operand) };
-            case 'binary': return { ...e, left: rwExpr(e.left), right: rwExpr(e.right) };
-            case 'assign': return { ...e, left: rwExpr(e.left), right: rwExpr(e.right) };
-            case 'ternary': return { kind: 'ternary', cond: rwExpr(e.cond), then: rwExpr(e.then), else: rwExpr(e.else) };
-            case 'member': return { kind: 'member', object: rwExpr(e.object), property: e.property };
-            case 'index': return { kind: 'index', object: rwExpr(e.object), index: rwExpr(e.index) };
-            case 'seq': return { kind: 'seq', exprs: e.exprs.map(rwExpr) };
-            case 'call': {
-                const receiver = e.receiver ? rwExpr(e.receiver) : undefined;
-                const args = e.args.map(rwExpr);
-                const kept = !receiver && e.calleeArraySize === undefined ? keptIndices.get(e.callee) : undefined;
-                if (kept) return { ...e, args: kept.map((idx) => args[idx]) };
-                return { ...e, ...(receiver ? { receiver } : {}), args };
-            }
-        }
-    };
+    const rwExpr = (e: Expr): Expr => mapExpr(e, (node) => {
+        if (node.kind !== 'call' || node.receiver || node.calleeArraySize !== undefined) return node;
+        const kept = keptIndices.get(node.callee);
+        return kept ? { ...node, args: kept.map((idx) => node.args[idx]) } : node;
+    });
 
     for (const item of program.items) {
         if (item.kind === 'var') {
@@ -254,78 +209,15 @@ export function narrowStructs(program: GlslProgram, cache?: AnalysisCache): bool
         }
         if (item.kind !== 'fn_def') continue;
         const scopes: Array<Map<string, string>> = [fnInitScope(item, env)];
-        const rwStmt = (s: Stmt): Stmt | null => {
-            switch (s.kind) {
-                case 'block': {
-                    scopes.push(new Map());
-                    const out: Stmt[] = [];
-                    for (const st of s.stmts) {
-                        const r = rwStmt(st);
-                        if (r !== null) out.push(r);
-                    }
-                    scopes.pop();
-                    return { kind: 'block', stmts: out };
-                }
-                case 'var_stmt': {
-                    const out: Stmt & { kind: 'var_stmt' } = {
-                        ...s,
-                        declarators: s.declarators.map((d) => ({ ...d, init: d.init ? rwExpr(d.init) : undefined })),
-                    };
-                    recordVarStmtInScope(out, scopes[scopes.length - 1], env);
-                    return out;
-                }
-                case 'expr_stmt': {
-                    if (s.expr === null) return null;
-                    if (s.expr.kind === 'assign' && s.expr.op === '=' && s.expr.left.kind === 'member') {
-                        const baseT = inferExprType(s.expr.left.object, scopes, env);
-                        if (baseT && deadFieldSet.get(baseT)?.has(s.expr.left.property)) {
-                            return null;
-                        }
-                    }
-                    return { kind: 'expr_stmt', expr: rwExpr(s.expr) };
-                }
-                case 'if':
-                    return {
-                        kind: 'if',
-                        cond: rwExpr(s.cond),
-                        then: rwStmt(s.then) ?? { kind: 'block', stmts: [] },
-                        else: s.else ? (rwStmt(s.else) ?? undefined) : undefined,
-                    };
-                case 'for': {
-                    scopes.push(new Map());
-                    const init = s.init === null
-                        ? null
-                        : s.init.kind === 'var_stmt'
-                            ? (rwStmt(s.init) as Stmt & { kind: 'var_stmt' })
-                            : rwExpr(s.init);
-                    const cond = s.cond ? rwExpr(s.cond) : null;
-                    const update = s.update ? rwExpr(s.update) : null;
-                    const body = rwStmt(s.body) ?? { kind: 'block', stmts: [] };
-                    scopes.pop();
-                    return { kind: 'for', init, cond, update, body };
-                }
-                case 'while':
-                    return { kind: 'while', cond: rwExpr(s.cond), body: rwStmt(s.body) ?? { kind: 'block', stmts: [] } };
-                case 'do_while':
-                    return { kind: 'do_while', body: rwStmt(s.body) ?? { kind: 'block', stmts: [] }, cond: rwExpr(s.cond) };
-                case 'switch':
-                    return {
-                        kind: 'switch',
-                        expr: rwExpr(s.expr),
-                        cases: s.cases.map((c) => ({
-                            test: c.test ? rwExpr(c.test) : null,
-                            stmts: c.stmts.map(rwStmt).filter((x): x is Stmt => x !== null),
-                        })),
-                    };
-                case 'return':
-                    return { kind: 'return', value: s.value ? rwExpr(s.value) : null };
-                case 'break': case 'continue': case 'discard':
-                    return s;
-            }
-        };
         const next: Stmt[] = [];
         for (const s of item.body) {
-            const r = rwStmt(s);
+            const r = filterMapScopedStmt(s, scopes, env, (e) => rwExpr(e), (st, sc) => {
+                if (st.kind === 'expr_stmt' && st.expr?.kind === 'assign' && st.expr.op === '=' && st.expr.left.kind === 'member') {
+                    const baseT = inferExprType(st.expr.left.object, sc, env);
+                    if (baseT && deadFieldSet.get(baseT)?.has(st.expr.left.property)) return null;
+                }
+                return undefined;
+            });
             if (r !== null) next.push(r);
         }
         item.body = next;
@@ -383,79 +275,41 @@ function canEliminatePhantomStruct(
     for (const item of program.items) {
         if (item.kind !== 'fn_def') continue;
         const scopes: Array<Map<string, string>> = [fnInitScope(item, env)];
-        const checkExpr = (e: Expr): void => {
+        const checkExpr = (e: Expr, sc: Array<Map<string, string>>): void => {
             if (!ok) return;
-            switch (e.kind) {
-                case 'ident': case 'literal': break;
-                case 'paren': checkExpr(e.expr); break;
-                case 'unary': checkExpr(e.operand); break;
-                case 'binary': checkExpr(e.left); checkExpr(e.right); break;
-                case 'assign':
-                    if (inferExprType(e.left, scopes, env) === name
-                        && !isDroppableUnusedExpr(e.right, pureFns, structNames)) {
+            visitExpr(e, (node) => {
+                if (!ok) return false;
+                if (node.kind === 'assign') {
+                    if (inferExprType(node.left, sc, env) === name
+                        && !isDroppableUnusedExpr(node.right, pureFns, structNames)) {
                         ok = false;
-                        return;
+                        return false;
                     }
-                    checkExpr(e.left);
-                    checkExpr(e.right);
-                    break;
-                case 'ternary': checkExpr(e.cond); checkExpr(e.then); checkExpr(e.else); break;
-                case 'member': checkExpr(e.object); break;
-                case 'index': checkExpr(e.object); checkExpr(e.index); break;
-                case 'seq': for (const x of e.exprs) checkExpr(x); break;
-                case 'call': {
-                    const mask = fnParamIsPhantom.get(e.callee);
+                } else if (node.kind === 'call') {
+                    const mask = fnParamIsPhantom.get(node.callee);
                     if (mask) {
-                        if (mask.length !== e.args.length) { ok = false; return; }
-                        for (let i = 0; i < e.args.length; i++) {
-                            if (mask[i] && !isDroppableUnusedExpr(e.args[i], pureFns, structNames)) {
+                        if (mask.length !== node.args.length) { ok = false; return false; }
+                        for (let i = 0; i < node.args.length; i++) {
+                            if (mask[i] && !isDroppableUnusedExpr(node.args[i], pureFns, structNames)) {
                                 ok = false;
-                                return;
+                                return false;
                             }
                         }
                     }
-                    for (const a of e.args) checkExpr(a);
-                    break;
                 }
-            }
+            });
         };
-        const checkStmt = (s: Stmt): void => {
-            if (!ok) return;
-            switch (s.kind) {
-                case 'block': scopes.push(new Map()); for (const st of s.stmts) checkStmt(st); scopes.pop(); break;
-                case 'var_stmt':
-                    if (resolveType(env, s.type) === name) {
-                        if (s.typeArraySize || s.declarators.some((d) => d.arraySize !== undefined)) { ok = false; return; }
-                        for (const d of s.declarators) {
-                            if (d.init && !isDroppableUnusedExpr(d.init, pureFns, structNames)) { ok = false; return; }
-                        }
+        for (const s of item.body) {
+            visitScopedStmt(s, scopes, env, checkExpr, (st) => {
+                if (!ok) return false;
+                if (st.kind === 'var_stmt' && resolveType(env, st.type) === name) {
+                    if (st.typeArraySize || st.declarators.some((d) => d.arraySize !== undefined)) { ok = false; return false; }
+                    for (const d of st.declarators) {
+                        if (d.init && !isDroppableUnusedExpr(d.init, pureFns, structNames)) { ok = false; return false; }
                     }
-                    for (const d of s.declarators) if (d.init) checkExpr(d.init);
-                    recordVarStmtInScope(s, scopes[scopes.length - 1], env);
-                    break;
-                case 'expr_stmt': if (s.expr) checkExpr(s.expr); break;
-                case 'if': checkExpr(s.cond); checkStmt(s.then); if (s.else) checkStmt(s.else); break;
-                case 'for':
-                    scopes.push(new Map());
-                    if (s.init) { if (s.init.kind === 'var_stmt') checkStmt(s.init); else checkExpr(s.init); }
-                    if (s.cond) checkExpr(s.cond);
-                    if (s.update) checkExpr(s.update);
-                    checkStmt(s.body);
-                    scopes.pop();
-                    break;
-                case 'while': case 'do_while': checkExpr(s.cond); checkStmt(s.body); break;
-                case 'switch':
-                    checkExpr(s.expr);
-                    for (const c of s.cases) {
-                        if (c.test) checkExpr(c.test);
-                        for (const st of c.stmts) checkStmt(st);
-                    }
-                    break;
-                case 'return': if (s.value) checkExpr(s.value); break;
-                case 'break': case 'continue': case 'discard': break;
-            }
-        };
-        for (const s of item.body) checkStmt(s);
+                }
+            });
+        }
     }
     return ok;
 }
@@ -490,109 +344,44 @@ function eliminatePhantomStructs(program: GlslProgram, env: TypeEnv, phantoms: S
     }
 
     // Rewrite expressions & statements before dropping declarations (so types still resolve).
-    const rwExpr = (e: Expr): Expr => {
-        switch (e.kind) {
-            case 'ident': case 'literal': return e;
-            case 'paren': return { kind: 'paren', expr: rwExpr(e.expr) };
-            case 'unary': return { ...e, operand: rwExpr(e.operand) };
-            case 'binary': return { ...e, left: rwExpr(e.left), right: rwExpr(e.right) };
-            case 'assign': return { ...e, left: rwExpr(e.left), right: rwExpr(e.right) };
-            case 'ternary': return { kind: 'ternary', cond: rwExpr(e.cond), then: rwExpr(e.then), else: rwExpr(e.else) };
-            case 'member': return { kind: 'member', object: rwExpr(e.object), property: e.property };
-            case 'index': return { kind: 'index', object: rwExpr(e.object), index: rwExpr(e.index) };
-            case 'seq': return { kind: 'seq', exprs: e.exprs.map(rwExpr) };
-            case 'call': {
-                const args = e.args.map(rwExpr);
-                const sk = structKept.get(e.callee);
-                if (sk) {
-                    const nextArgs = sk.length === 0
-                        ? [{ kind: 'literal' as const, litKind: 'float' as const, raw: '0.0' }]
-                        : sk.map((i) => args[i]);
-                    return { ...e, args: nextArgs };
-                }
-                const fk = fnKept.get(e.callee);
-                if (fk) return { ...e, args: fk.map((i) => args[i]) };
-                return { ...e, args };
-            }
+    const rwExpr = (e: Expr): Expr => mapExpr(e, (node) => {
+        if (node.kind !== 'call') return node;
+        const sk = structKept.get(node.callee);
+        if (sk) {
+            const nextArgs = sk.length === 0
+                ? [{ kind: 'literal' as const, litKind: 'float' as const, raw: '0.0' }]
+                : sk.map((i) => node.args[i]);
+            return { ...node, args: nextArgs };
         }
-    };
+        const fk = fnKept.get(node.callee);
+        return fk ? { ...node, args: fk.map((i) => node.args[i]) } : node;
+    });
 
     for (const item of program.items) {
         if (item.kind !== 'fn_def' || isPhantom(item.returnType)) continue;
         const scopes: Array<Map<string, string>> = [fnInitScope(item, env)];
-        const rwStmt = (s: Stmt): Stmt | null => {
-            switch (s.kind) {
-                case 'block': {
-                    scopes.push(new Map());
-                    const out: Stmt[] = [];
-                    for (const st of s.stmts) {
-                        const r = rwStmt(st);
-                        if (r !== null) out.push(r);
-                    }
-                    scopes.pop();
-                    return { kind: 'block', stmts: out };
-                }
-                case 'var_stmt': {
-                    recordVarStmtInScope(s, scopes[scopes.length - 1], env);
-                    if (isPhantom(s.type)) return null;
-                    return {
-                        ...s,
-                        declarators: s.declarators.map((d) => ({ ...d, init: d.init ? rwExpr(d.init) : undefined })),
-                    };
-                }
-                case 'expr_stmt': {
-                    if (s.expr === null) return null;
-                    if (s.expr.kind === 'assign' && s.expr.op === '=') {
-                        const lt = inferExprType(s.expr.left, scopes, env);
-                        if (lt && phantoms.has(lt)) return null;
-                        if (s.expr.left.kind === 'member') {
-                            const bt = inferExprType(s.expr.left.object, scopes, env);
-                            if (bt && phantomFields.get(bt)?.has(s.expr.left.property)) return null;
-                        }
-                    } else {
-                        const et = inferExprType(s.expr, scopes, env);
-                        if (et && phantoms.has(et)) return null;
-                    }
-                    return { kind: 'expr_stmt', expr: rwExpr(s.expr) };
-                }
-                case 'if':
-                    return {
-                        kind: 'if',
-                        cond: rwExpr(s.cond),
-                        then: rwStmt(s.then) ?? { kind: 'block', stmts: [] },
-                        else: s.else ? (rwStmt(s.else) ?? undefined) : undefined,
-                    };
-                case 'for': {
-                    scopes.push(new Map());
-                    const init = s.init === null
-                        ? null
-                        : s.init.kind === 'var_stmt'
-                            ? (rwStmt(s.init) as Stmt & { kind: 'var_stmt' } | null)
-                            : rwExpr(s.init);
-                    const cond = s.cond ? rwExpr(s.cond) : null;
-                    const update = s.update ? rwExpr(s.update) : null;
-                    const body = rwStmt(s.body) ?? { kind: 'block', stmts: [] };
-                    scopes.pop();
-                    return { kind: 'for', init, cond, update, body };
-                }
-                case 'while': return { kind: 'while', cond: rwExpr(s.cond), body: rwStmt(s.body) ?? { kind: 'block', stmts: [] } };
-                case 'do_while': return { kind: 'do_while', body: rwStmt(s.body) ?? { kind: 'block', stmts: [] }, cond: rwExpr(s.cond) };
-                case 'switch':
-                    return {
-                        kind: 'switch',
-                        expr: rwExpr(s.expr),
-                        cases: s.cases.map((c) => ({
-                            test: c.test ? rwExpr(c.test) : null,
-                            stmts: c.stmts.map(rwStmt).filter((x): x is Stmt => x !== null),
-                        })),
-                    };
-                case 'return': return { kind: 'return', value: s.value ? rwExpr(s.value) : null };
-                case 'break': case 'continue': case 'discard': return s;
-            }
-        };
         const next: Stmt[] = [];
         for (const s of item.body) {
-            const r = rwStmt(s);
+            const r = filterMapScopedStmt(s, scopes, env, (e) => rwExpr(e), (st, sc) => {
+                if (st.kind === 'var_stmt' && isPhantom(st.type)) {
+                    recordVarStmtInScope(st, sc[sc.length - 1], env);
+                    return null;
+                }
+                if (st.kind === 'expr_stmt' && st.expr !== null) {
+                    if (st.expr.kind === 'assign' && st.expr.op === '=') {
+                        const lt = inferExprType(st.expr.left, sc, env);
+                        if (lt && phantoms.has(lt)) return null;
+                        if (st.expr.left.kind === 'member') {
+                            const bt = inferExprType(st.expr.left.object, sc, env);
+                            if (bt && phantomFields.get(bt)?.has(st.expr.left.property)) return null;
+                        }
+                    } else {
+                        const et = inferExprType(st.expr, sc, env);
+                        if (et && phantoms.has(et)) return null;
+                    }
+                }
+                return undefined;
+            });
             if (r !== null) next.push(r);
         }
         item.body = next;
@@ -661,120 +450,40 @@ export function pruneDeadParams(program: GlslProgram, cache?: AnalysisCache): bo
     if (candidates.size === 0) return false;
 
     // Validate every call site: keep any parameter whose call-site argument is non-droppable.
-    const checkExpr = (e: Expr): void => {
-        switch (e.kind) {
-            case 'ident': case 'literal': break;
-            case 'paren': checkExpr(e.expr); break;
-            case 'unary': checkExpr(e.operand); break;
-            case 'binary': checkExpr(e.left); checkExpr(e.right); break;
-            case 'assign': checkExpr(e.left); checkExpr(e.right); break;
-            case 'ternary': checkExpr(e.cond); checkExpr(e.then); checkExpr(e.else); break;
-            case 'member': checkExpr(e.object); break;
-            case 'index': checkExpr(e.object); checkExpr(e.index); break;
-            case 'seq': for (const x of e.exprs) checkExpr(x); break;
-            case 'call': {
-                const cand = candidates.get(e.callee);
-                if (cand) {
-                    if (e.args.length !== cand.paramCount) {
-                        candidates.delete(e.callee);
-                    } else {
-                        for (const idx of [...cand.dead]) {
-                            if (!isDroppableUnusedExpr(e.args[idx], pureFns, structNames)) {
-                                cand.dead.delete(idx);
-                            }
-                        }
-                        if (cand.dead.size === 0) candidates.delete(e.callee);
-                    }
+    const onCall = (e: Expr): void => {
+        if (e.kind !== 'call') return;
+        const cand = candidates.get(e.callee);
+        if (!cand) return;
+        if (e.args.length !== cand.paramCount) {
+            candidates.delete(e.callee);
+        } else {
+            for (const idx of [...cand.dead]) {
+                if (!isDroppableUnusedExpr(e.args[idx], pureFns, structNames)) {
+                    cand.dead.delete(idx);
                 }
-                for (const a of e.args) checkExpr(a);
-                break;
             }
-        }
-    };
-    const checkStmt = (s: Stmt): void => {
-        switch (s.kind) {
-            case 'block': for (const st of s.stmts) checkStmt(st); break;
-            case 'var_stmt': for (const d of s.declarators) if (d.init) checkExpr(d.init); break;
-            case 'expr_stmt': if (s.expr) checkExpr(s.expr); break;
-            case 'if': checkExpr(s.cond); checkStmt(s.then); if (s.else) checkStmt(s.else); break;
-            case 'for':
-                if (s.init) { if (s.init.kind === 'var_stmt') checkStmt(s.init); else checkExpr(s.init); }
-                if (s.cond) checkExpr(s.cond);
-                if (s.update) checkExpr(s.update);
-                checkStmt(s.body);
-                break;
-            case 'while': case 'do_while': checkExpr(s.cond); checkStmt(s.body); break;
-            case 'switch':
-                checkExpr(s.expr);
-                for (const c of s.cases) {
-                    if (c.test) checkExpr(c.test);
-                    for (const st of c.stmts) checkStmt(st);
-                }
-                break;
-            case 'return': if (s.value) checkExpr(s.value); break;
-            case 'break': case 'continue': case 'discard': break;
+            if (cand.dead.size === 0) candidates.delete(e.callee);
         }
     };
     for (const item of program.items) {
         if (item.kind === 'var') {
-            for (const d of item.declarators) if (d.init) checkExpr(d.init);
+            for (const d of item.declarators) if (d.init) visitExpr(d.init, onCall);
         } else if (item.kind === 'fn_def') {
-            for (const s of item.body) checkStmt(s);
+            for (const s of item.body) visitStmt(s, () => {}, onCall);
         }
     }
     if (candidates.size === 0) return false;
 
     // Rewrite function definitions, prototypes, and all call sites.
-    const rwExpr = (e: Expr): Expr => {
-        switch (e.kind) {
-            case 'ident': case 'literal': return e;
-            case 'paren': return { kind: 'paren', expr: rwExpr(e.expr) };
-            case 'unary': return { ...e, operand: rwExpr(e.operand) };
-            case 'binary': return { ...e, left: rwExpr(e.left), right: rwExpr(e.right) };
-            case 'assign': return { ...e, left: rwExpr(e.left), right: rwExpr(e.right) };
-            case 'ternary': return { kind: 'ternary', cond: rwExpr(e.cond), then: rwExpr(e.then), else: rwExpr(e.else) };
-            case 'member': return { kind: 'member', object: rwExpr(e.object), property: e.property };
-            case 'index': return { kind: 'index', object: rwExpr(e.object), index: rwExpr(e.index) };
-            case 'seq': return { kind: 'seq', exprs: e.exprs.map(rwExpr) };
-            case 'call': {
-                const args = e.args.map(rwExpr);
-                const cand = candidates.get(e.callee);
-                if (cand) return { ...e, args: args.filter((_, idx) => !cand.dead.has(idx)) };
-                return { ...e, args };
-            }
-        }
-    };
-    const rwStmt = (s: Stmt): Stmt => {
-        switch (s.kind) {
-            case 'block': return { kind: 'block', stmts: s.stmts.map(rwStmt) };
-            case 'var_stmt':
-                return { ...s, declarators: s.declarators.map((d) => ({ ...d, init: d.init ? rwExpr(d.init) : undefined })) };
-            case 'expr_stmt': return { kind: 'expr_stmt', expr: s.expr ? rwExpr(s.expr) : null };
-            case 'if': return { kind: 'if', cond: rwExpr(s.cond), then: rwStmt(s.then), else: s.else ? rwStmt(s.else) : undefined };
-            case 'for':
-                return {
-                    kind: 'for',
-                    init: s.init === null ? null : s.init.kind === 'var_stmt' ? (rwStmt(s.init) as Stmt & { kind: 'var_stmt' }) : rwExpr(s.init),
-                    cond: s.cond ? rwExpr(s.cond) : null,
-                    update: s.update ? rwExpr(s.update) : null,
-                    body: rwStmt(s.body),
-                };
-            case 'while': return { kind: 'while', cond: rwExpr(s.cond), body: rwStmt(s.body) };
-            case 'do_while': return { kind: 'do_while', body: rwStmt(s.body), cond: rwExpr(s.cond) };
-            case 'switch':
-                return {
-                    kind: 'switch',
-                    expr: rwExpr(s.expr),
-                    cases: s.cases.map((c) => ({ test: c.test ? rwExpr(c.test) : null, stmts: c.stmts.map(rwStmt) })),
-                };
-            case 'return': return { kind: 'return', value: s.value ? rwExpr(s.value) : null };
-            case 'break': case 'continue': case 'discard': return s;
-        }
+    const rwNode = (e: Expr): Expr => {
+        if (e.kind !== 'call') return e;
+        const cand = candidates.get(e.callee);
+        return cand ? { ...e, args: e.args.filter((_, idx) => !cand.dead.has(idx)) } : e;
     };
 
     for (const item of program.items) {
         if (item.kind === 'var') {
-            for (const d of item.declarators) if (d.init) d.init = rwExpr(d.init);
+            for (const d of item.declarators) if (d.init) d.init = mapExpr(d.init, rwNode);
         } else if (item.kind === 'fn_proto') {
             const cand = candidates.get(item.name);
             if (cand && item.params.length === cand.paramCount) {
@@ -783,7 +492,7 @@ export function pruneDeadParams(program: GlslProgram, cache?: AnalysisCache): bo
         } else if (item.kind === 'fn_def') {
             const cand = candidates.get(item.name);
             if (cand) item.params = item.params.filter((_, idx) => !cand.dead.has(idx));
-            item.body = item.body.map(rwStmt);
+            item.body = item.body.map((st) => mapStmtExprs(st, rwNode));
         }
     }
     return true;
@@ -904,52 +613,17 @@ export function unboxSingleFieldStructs(program: GlslProgram, cache?: AnalysisCa
         if (item.kind !== 'fn_def') continue;
         const scopes: Array<Map<string, string>> = [fnInitScope(item, env)];
         const rwExpr = makeRwExpr(scopes);
-        const rwStmt = (s: Stmt): Stmt => {
-            switch (s.kind) {
-                case 'block': {
-                    scopes.push(new Map());
-                    const stmts = s.stmts.map(rwStmt);
-                    scopes.pop();
-                    return { kind: 'block', stmts };
-                }
-                case 'var_stmt': {
-                    const out: Stmt & { kind: 'var_stmt' } = {
-                        ...s,
-                        type: mapType(s.type),
-                        declarators: s.declarators.map((d) => ({ ...d, init: d.init ? rwExpr(d.init) : undefined })),
-                    };
-                    // Record ORIGINAL type in scope so subsequent `.field` reads inside this function match!
-                    recordVarStmtInScope(s, scopes[scopes.length - 1], env);
-                    return out;
-                }
-                case 'expr_stmt': return { kind: 'expr_stmt', expr: s.expr ? rwExpr(s.expr) : null };
-                case 'if': return { kind: 'if', cond: rwExpr(s.cond), then: rwStmt(s.then), else: s.else ? rwStmt(s.else) : undefined };
-                case 'for': {
-                    scopes.push(new Map());
-                    const init = s.init === null
-                        ? null
-                        : s.init.kind === 'var_stmt'
-                            ? (rwStmt(s.init) as Stmt & { kind: 'var_stmt' })
-                            : rwExpr(s.init);
-                    const cond = s.cond ? rwExpr(s.cond) : null;
-                    const update = s.update ? rwExpr(s.update) : null;
-                    const body = rwStmt(s.body);
-                    scopes.pop();
-                    return { kind: 'for', init, cond, update, body };
-                }
-                case 'while': return { kind: 'while', cond: rwExpr(s.cond), body: rwStmt(s.body) };
-                case 'do_while': return { kind: 'do_while', body: rwStmt(s.body), cond: rwExpr(s.cond) };
-                case 'switch':
-                    return {
-                        kind: 'switch',
-                        expr: rwExpr(s.expr),
-                        cases: s.cases.map((c) => ({ test: c.test ? rwExpr(c.test) : null, stmts: c.stmts.map(rwStmt) })),
-                    };
-                case 'return': return { kind: 'return', value: s.value ? rwExpr(s.value) : null };
-                case 'break': case 'continue': case 'discard': return s;
-            }
-        };
-        item.body = item.body.map(rwStmt);
+        item.body = item.body.map((st) => mapScopedStmt(st, scopes, env, (e) => rwExpr(e), (s, sc) => {
+            if (s.kind !== 'var_stmt') return undefined;
+            const out: Stmt & { kind: 'var_stmt' } = {
+                ...s,
+                type: mapType(s.type),
+                declarators: s.declarators.map((d) => ({ ...d, init: d.init ? rwExpr(d.init) : undefined })),
+            };
+            // Record ORIGINAL type in scope so subsequent `.field` reads inside this function match!
+            recordVarStmtInScope(s, sc[sc.length - 1], env);
+            return out;
+        }));
     }
 
     // Rewrite top-level declarations and remove unboxed struct definitions.
@@ -1111,45 +785,18 @@ export function propagateConstantStructFields(program: GlslProgram, cache?: Anal
     };
 
     const scanStmt = (s: Stmt, scopes: Array<Map<string, string>>): void => {
-        switch (s.kind) {
-            case 'block':
-                scopes.push(new Map());
-                for (const st of s.stmts) scanStmt(st, scopes);
-                scopes.pop();
-                return;
-            case 'var_stmt': {
-                const rt = resolveType(env, s.type);
-                for (const d of s.declarators) {
-                    if (!d.init && env.structs.has(rt)) markAllVarying(rt);
-                    if (d.init) scanExpr(d.init, scopes);
+        visitScopedStmt(
+            s, scopes, env,
+            (e, sc) => scanExpr(e, sc),
+            (st) => {
+                if (st.kind === 'var_stmt') {
+                    const rt = resolveType(env, st.type);
+                    for (const d of st.declarators) {
+                        if (!d.init && env.structs.has(rt)) markAllVarying(rt);
+                    }
                 }
-                recordVarStmtInScope(s, scopes[scopes.length - 1], env);
-                return;
-            }
-            case 'expr_stmt': if (s.expr) scanExpr(s.expr, scopes); return;
-            case 'if': scanExpr(s.cond, scopes); scanStmt(s.then, scopes); if (s.else) scanStmt(s.else, scopes); return;
-            case 'for':
-                scopes.push(new Map());
-                if (s.init) {
-                    if (s.init.kind === 'var_stmt') scanStmt(s.init, scopes);
-                    else scanExpr(s.init, scopes);
-                }
-                if (s.cond) scanExpr(s.cond, scopes);
-                if (s.update) scanExpr(s.update, scopes);
-                scanStmt(s.body, scopes);
-                scopes.pop();
-                return;
-            case 'while': case 'do_while': scanExpr(s.cond, scopes); scanStmt(s.body, scopes); return;
-            case 'switch':
-                scanExpr(s.expr, scopes);
-                for (const c of s.cases) {
-                    if (c.test) scanExpr(c.test, scopes);
-                    for (const st of c.stmts) scanStmt(st, scopes);
-                }
-                return;
-            case 'return': if (s.value) scanExpr(s.value, scopes); return;
-            case 'break': case 'continue': case 'discard': return;
-        }
+            },
+        );
     };
 
     for (const item of program.items) {
@@ -1210,48 +857,7 @@ export function propagateConstantStructFields(program: GlslProgram, cache?: Anal
                 }
             }
         };
-        const rwStmt = (s: Stmt): Stmt => {
-            switch (s.kind) {
-                case 'block': {
-                    scopes.push(new Map());
-                    const stmts = s.stmts.map(rwStmt);
-                    scopes.pop();
-                    return { kind: 'block', stmts };
-                }
-                case 'var_stmt': {
-                    const out: Stmt & { kind: 'var_stmt' } = {
-                        ...s,
-                        declarators: s.declarators.map((d) => ({ ...d, init: d.init ? rwExpr(d.init) : undefined })),
-                    };
-                    recordVarStmtInScope(out, scopes[scopes.length - 1], env);
-                    return out;
-                }
-                case 'expr_stmt': return { kind: 'expr_stmt', expr: s.expr ? rwExpr(s.expr) : null };
-                case 'if': return { kind: 'if', cond: rwExpr(s.cond), then: rwStmt(s.then), else: s.else ? rwStmt(s.else) : undefined };
-                case 'for': {
-                    scopes.push(new Map());
-                    const init = s.init === null ? null
-                        : s.init.kind === 'var_stmt' ? (rwStmt(s.init) as Stmt & { kind: 'var_stmt' })
-                        : rwExpr(s.init);
-                    const cond = s.cond ? rwExpr(s.cond) : null;
-                    const update = s.update ? rwExpr(s.update) : null;
-                    const body = rwStmt(s.body);
-                    scopes.pop();
-                    return { kind: 'for', init, cond, update, body };
-                }
-                case 'while': return { kind: 'while', cond: rwExpr(s.cond), body: rwStmt(s.body) };
-                case 'do_while': return { kind: 'do_while', body: rwStmt(s.body), cond: rwExpr(s.cond) };
-                case 'switch':
-                    return {
-                        kind: 'switch',
-                        expr: rwExpr(s.expr),
-                        cases: s.cases.map((c) => ({ test: c.test ? rwExpr(c.test) : null, stmts: c.stmts.map(rwStmt) })),
-                    };
-                case 'return': return { kind: 'return', value: s.value ? rwExpr(s.value) : null };
-                case 'break': case 'continue': case 'discard': return s;
-            }
-        };
-        item.body = item.body.map(rwStmt);
+        item.body = item.body.map((st) => mapScopedStmt(st, scopes, env, (e) => rwExpr(e)));
     }
     return changed;
 }
