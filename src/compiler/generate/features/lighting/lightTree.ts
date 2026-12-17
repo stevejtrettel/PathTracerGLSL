@@ -60,12 +60,15 @@ function fieldExpr(f: number, vec3: boolean): string {
 
 /** One loader per present kind: `<Kind>Light <kind>_light_row(int li, Wavelengths wl)` — positional
  *  float reads in ctor order (rows then derived), mirroring packLightTable exactly
- *  (the ONE layout truth on both sides). */
+ *  (the ONE layout truth on both sides). When `emitGeomOnly` is true, non-delta kinds also
+ *  get `<kind>_light_geom_row(int li)` for `lighting_pdf`, skipping radiometric texels,
+ *  header reads, and spectral/blackbody emission evaluation. */
 export function generateLightRowLoaders(
     layout: LightTableLayout,
     slot: LightTreeSlotBaked,
     spectrumKinds: string[],
     color: 'rgb' | 'spectral',
+    emitGeomOnly = false,
 ): string {
     const lines: string[] = ['// Generated light-table row loaders (fable-light-bvh §4) — mirror packLightTable'];
     // Spectrum kinds this program evaluates that pack their own numbers into the row header.
@@ -94,6 +97,26 @@ export function generateLightRowLoaders(
         });
         lines.push(`    return ${lightStructName(kind)}(${args.join(', ')});`);
         lines.push('}');
+        if (emitGeomOnly && !d.delta) {
+            const neededTexels = new Set<number>();
+            let gf = 0;
+            const geomArgs = rows.map((r) => {
+                const len = r.vec3 ? 3 : 1;
+                const e = fieldExpr(gf, r.vec3);
+                if (r.role === undefined) {
+                    for (let k = 0; k < len; k++) neededTexels.add((gf + k) >> 2);
+                }
+                gf += len;
+                return r.role !== undefined ? 'SPECTRUM_ZERO' : e;
+            });
+            lines.push(`${lightStructName(kind)} ${kind}_light_geom_row(int li) {`);
+            lines.push(`    int rb = ${slot.tableBase} + li * ${slot.strideTexels} + 1;`);
+            for (const t of [...neededTexels].sort((a, b) => a - b)) {
+                lines.push(`    vec4 t${t} = texelFetch(u_data_records, data_texel1d(uint(rb + ${t})), 0);`);
+            }
+            lines.push(`    return ${lightStructName(kind)}(${geomArgs.join(', ')});`);
+            lines.push('}');
+        }
     }
     return lines.join('\n');
 }
@@ -252,12 +275,11 @@ export function generateLightingPdfBvh(
     slot: LightTreeSlotBaked,
     selectionLive: boolean,
     batchArms: BatchLightArm[],
-    color: 'rgb' | 'spectral',
 ): string {
     // Registry arms exist only for HITTABLE kinds present; delta kinds are never
     // queried, so the header check runs BEFORE the pmf walk (no wasted descent).
-    // Batch arms replay the instance's trail and recompute the sphere pdf from its
-    // placement record — the same row the sampler read.
+    // Geometry-only loaders skip radiometric texels, header reads, and spectral eval.
+    // Batch arms replay the instance's trail and read only the placement record (xyz, r).
     const stage0 = selectionLive ? ' * (1.0 - u_envSelectProb)' : '';
     const R = slot.registryCount;
     const lines: string[] = ['// Generated MIS pdf query (fable-light-bvh §3.3/§7) — the trail-replayed selection pmf'];
@@ -272,19 +294,18 @@ export function generateLightingPdfBvh(
                 // The mesh pdf is IDENTITY-FREE (area measure over the row's world total)
                 // — no rail bases needed; the emitting normal varies per hit, so the arm
                 // passes the emitter hit's geometric normal (as in the CDF regime).
-                lines.push(`        if (kind == ${code}) return light_tree_pmf(q, light_id)${stage0} * mesh_light_pdf(mesh_light_row(light_id, light_hit.wl), q.p, light_hit.p, light_hit.ng, wi);`);
+                lines.push(`        if (kind == ${code}) return light_tree_pmf(q, light_id)${stage0} * mesh_light_pdf(mesh_light_geom_row(light_id), q.p, light_hit.p, light_hit.ng, wi);`);
                 return;
             }
-            lines.push(`        if (kind == ${code}) return light_tree_pmf(q, light_id)${stage0} * ${kind}_light_pdf(${kind}_light_row(light_id, light_hit.wl), q.p, light_hit.p, wi);`);
+            lines.push(`        if (kind == ${code}) return light_tree_pmf(q, light_id)${stage0} * ${kind}_light_pdf(${kind}_light_geom_row(light_id), q.p, light_hit.p, wi);`);
         });
         lines.push('        return 0.0;');
         lines.push('    }');
     }
     for (const a of batchArms) {
         lines.push(`    if (light_id < ${a.base + a.count}) {   // batch (region ${a.region}) instances`);
-        const e = batchSphereExpr(a, `light_id - ${a.base}`, 'light_hit.wl', color);
-        lines.push(`        ${e.fetch}`);
-        lines.push(`        return light_tree_pmf(q, light_id)${stage0} * sphere_light_pdf(${e.ctor}, q.p, light_hit.p, wi);`);
+        lines.push(`        vec4 rec = texelFetch(u_data_records, data_texel1d(uint(${a.placementsBase} + (light_id - ${a.base}))), 0);`);
+        lines.push(`        return light_tree_pmf(q, light_id)${stage0} * sphere_light_pdf(SphereLight(rec.xyz, rec.w, SPECTRUM_ZERO), q.p, light_hit.p, wi);`);
         lines.push('    }');
     }
     lines.push('    return 0.0;');

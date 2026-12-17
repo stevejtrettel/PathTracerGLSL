@@ -169,7 +169,7 @@ export function contributeLighting(plan: RenderPlan, bag: DiagnosticBag): Featur
     if (bvh && layout !== null && plan.lightTree !== undefined) {
         blocks.push({ origin: 'components/accel/light_tree/light_tree.glsl', source: lightTreeGLSL });
         if (plan.lights.length > 0) {
-            blocks.push({ origin: 'generated:light-table-loaders', source: generateLightRowLoaders(layout, plan.lightTree, plan.program.spectrumKinds, plan.program.measurement.color) });
+            blocks.push({ origin: 'generated:light-table-loaders', source: generateLightRowLoaders(layout, plan.lightTree, plan.program.spectrumKinds, plan.program.measurement.color, plan.program.emitters.lightingPdf) });
         }
         blocks.push({ origin: 'generated:light-tree-walks', source: generateLightTreeWalks(plan.lightTree) });
     }
@@ -222,8 +222,8 @@ export function contributeLighting(plan: RenderPlan, bag: DiagnosticBag): Featur
             blocks.push({
                 origin: 'generated:lighting-pdf',
                 source: bvh && layout !== null && plan.lightTree !== undefined
-                    ? generateLightingPdfBvh(layout, plan.lightTree, plan.program.environmentSelectionLive, batchArms, plan.program.measurement.color)
-                    : generateLightingPdf(plan.lights, selectPdf, plan.program.environmentSelectionLive, driven),
+                    ? generateLightingPdfBvh(layout, plan.lightTree, plan.program.environmentSelectionLive, batchArms)
+                    : generateLightingPdf(plan.lights, selectPdf, plan.program.environmentSelectionLive, driven, plan.program.measurement.color),
             });
         }
     }
@@ -337,7 +337,7 @@ function lightRef(l: PlannedLight, wl: string): string {
     return `light_get_${l.id}(${wl})`;
 }
 
-function lightCtor(l: PlannedLight, color: 'rgb' | 'spectral'): string {
+function lightCtor(l: PlannedLight, color: 'rgb' | 'spectral', omitRadiance = false): string {
     const d = lightKind(l);
     const structName = d.kind[0].toUpperCase() + d.kind.slice(1) + 'Light';
     const args = d.params.map((row) => {
@@ -345,7 +345,7 @@ function lightCtor(l: PlannedLight, color: 'rgb' | 'spectral'): string {
         const fmt = (row.shape === 'number' ? formatFloat
             : Array.isArray(value) && value.length === 4 ? formatVec4 : formatVec3) as (x: never) => string;
         return row.role !== undefined
-            ? emitSpectrum(l.values[row.name] as ParamValue, row.role, { wl: 'wl', color })
+            ? (omitRadiance ? 'SPECTRUM_ZERO' : emitSpectrum(l.values[row.name] as ParamValue, row.role, { wl: 'wl', color }))
             : emitValue(l.values[row.name] as ParamValue, fmt);
     });
     const derived = (d.derivedCtorFields?.(resolveLightValues(l)) ?? [])
@@ -444,8 +444,8 @@ function generateLightSampling(lights: PlannedLight[], selectPdf: number[], envS
     return lines.join('\n');
 }
 
-function generateLightingPdf(lights: PlannedLight[], selectPdf: number[], selectionLive: boolean, driven: boolean): string {
-    const lines: string[] = ['// Generated MIS pdf query (§6.1) — must mirror lighting_sample exactly'];
+function generateLightingPdf(lights: PlannedLight[], selectPdf: number[], selectionLive: boolean, driven: boolean, color: 'rgb' | 'spectral'): string {
+    const lines: string[] = ['// Generated MIS pdf query (§6.1) — must mirror lighting_sample exactly (geometry only; skips emission eval)'];
     const stage0 = selectionLive ? ' * (1.0 - u_envSelectProb)' : '';
     const sel = selectionExprs(selectPdf, driven && lights.length > 1);
     lines.push('float lighting_pdf(LightQuery q, Direction wi, int light_id, Hit light_hit) {');
@@ -456,11 +456,12 @@ function generateLightingPdf(lights: PlannedLight[], selectPdf: number[], select
         if (d.delta) continue;
         const selBase = lights.length === 1 ? '1.0' : sel.selpdf(i);
         const select = selBase + stage0;
+        const geomLight = lightCtor(l, color, true);
         if (l.mesh !== undefined) {
-            lines.push(`    if (light_id == ${l.id}) return ${select} * mesh_light_pdf(${lightRef(l, 'light_hit.wl')}, q.p, light_hit.p, light_hit.ng, wi);`);
+            lines.push(`    if (light_id == ${l.id}) return ${select} * mesh_light_pdf(${geomLight}, q.p, light_hit.p, light_hit.ng, wi);`);
             continue;
         }
-        lines.push(`    if (light_id == ${l.id}) return ${select} * ${d.kind}_light_pdf(${lightRef(l, 'light_hit.wl')}, q.p, light_hit.p, wi);`);
+        lines.push(`    if (light_id == ${l.id}) return ${select} * ${d.kind}_light_pdf(${geomLight}, q.p, light_hit.p, wi);`);
     }
     lines.push('    return 0.0;');
     lines.push('}');
