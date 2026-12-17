@@ -26,7 +26,11 @@ fable-transport-glsl-target.md, owner-approved) — four kinds of parts:
 | `volume/`, `shadow/` | pick-one bodies | distance sampling (`medium_sample` seam) and shadow-query policies (`shadow_transmittance` seam) |
 
 `flags.ts` (root): the decisions, read ONCE from `ProgramDescription` — no part
-re-derives a decision.
+re-derives a decision. In particular, `deltaLights` gates `(ls.flags & LIGHT_DELTA)`
+checks in the combiner when delta emitters are present, and `deltaEvents`
+(`materials.deltaLobes || media.deflecting`) gates `PathState.prev_was_delta` /
+`LOBE_DELTA` tracking so delta-free scenes fold the check to `bounce == 0` and let
+lowering strip the unused flag fields.
 
 ## What a technique supplies
 

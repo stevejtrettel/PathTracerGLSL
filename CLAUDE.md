@@ -2,8 +2,8 @@
 
 A WebGL2 **research path tracer**: TypeScript (strict) and GLSL 300 es, built with Vite, no
 rendering frameworks. The owner is a mathematician. Long-term goals: volumetric media,
-swappable material and transport models, complex multi-material objects, and non-Euclidean
-spaces (H³, Nil, black-hole metrics). Correctness of the Monte Carlo estimators comes first.
+swappable material and transport models, complex multi-material objects, and constant-curvature
+spaces (E³, H³, S³). Correctness of the Monte Carlo estimators comes first.
 
 This file is orientation and rules. History is in [CHANGELOG.md](CHANGELOG.md); design
 rationale is in `docs/` (index: [docs/README.md](docs/README.md)).
@@ -42,8 +42,8 @@ upward.
   subsurface albedo inversion, camera poses.
 - **App** (`src/app/`) — the facade and managers: renderer switching, the render loop,
   production renders, parameters, events, UI. It also executes the compiler's scene-data
-  plan, packing the data textures (`app/sceneData.ts`, called from
-  `App._uploadSceneGeometry`).
+  plan, packing the data textures (`app/sceneData.ts`, uploaded via
+  `uploadSceneGeometry` in `app/environmentUpload.ts`).
 - **Engine** (`src/engine/`) — executes a `CompiledRenderer` blindly (programs,
   framebuffers, passes, uniforms, textures). It must not know about scenes, materials or
   algorithms. The compiler↔engine types are **locked** (docs/compiler-engine-contract.md).

@@ -17,7 +17,8 @@ The dependency graph is strictly acyclic:
 ```
 ast.ts
  ├── parser.ts       — Lexer + recursive-descent GLSL ES 3.00 parser (ShaderBlock[] -> GlslProgram)
- ├── analysis.ts     — Shared AST helpers (visit/map, cloning, structural equality, pure-fn analysis, TypeEnv)
+ ├── analysis.ts     — Shared AST helpers (visit/map/filterMap scoped walkers, cloning, structural
+ │    │                equality, pure-fn analysis, TypeEnv, AnalysisCache)
  │    ├── fold.ts    — Constant folding, SPECTRUM_ZERO/ONE identities, dead-branch/local pruning,
  │    │                decl/assign merging, pure-var sinking, loop-invariant pure-call hoisting
  │    ├── inline.ts  — Trivial wrapper inlining, builder collapse, fused shadow-ray length,
@@ -27,7 +28,8 @@ ast.ts
  │                     elimination, dead parameter / unused RNG arg elision, 1-field struct unboxing
  ├── comments.ts     — Post-lowering concise header, function-family, and transport-loop comments
  ├── printer.ts      — Pretty-printer with monotonic section banners and contiguous BlockMapping output
- └── index.ts        — Fixpoint driver (`lowerShaderBlocks`), AST sampler collector, & public exports
+ └── index.ts        — Fixpoint driver (`lowerShaderBlocks`) with `AnalysisCache` invalidation,
+                       AST sampler collector, & public exports
 ```
 
 ## Design Invariants
@@ -68,7 +70,10 @@ and [loweringPurity](../../../tests/compiler/loweringPurity.test.ts).
 ## Adding a Pass
 
 1. Put the pass in the appropriate module (`fold.ts`, `inline.ts`, `frames.ts`, or `structs.ts`),
-   reusing `analysis.ts` (`computePureFunctions`, `buildTypeEnv`, `inferExprType`, `exprEquals`).
-2. Return `true` iff the AST changed so the fixpoint loop in `index.ts` re-runs dependent passes.
+   reusing `analysis.ts` (`AnalysisCache`, `visitScopedStmt`, `mapScopedStmt`,
+   `filterMapScopedStmt`, `inferExprType`, `exprEquals`) rather than hand-rolling AST switches.
+2. Accept an optional `cache?: AnalysisCache` parameter (reading `cache?.typeEnv(program)` and
+   `cache?.pureFunctions(program)`) and return `true` iff the AST changed so `index.ts`
+   invalidates the cache and re-runs dependent passes.
 3. Add targeted invariants in `tests/compiler/` and verify WebGL2 compile+link across all
    witness and demo scenes.

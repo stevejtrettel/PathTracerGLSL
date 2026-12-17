@@ -146,8 +146,9 @@ branch anywhere).
 ## How the compiler consumes it
 
 `lighting.ts` owns everything cross-kind: the generated structs + one hoisted
-`const <Kind>Light light_<id>` per light (a single construction site read by the
-sampler dispatcher, the MIS pdf query, and the equiangular delta query), the
+`const <Kind>Light light_<id>` per light (for constant lights; spectral or parameter-driven
+radiometric rows are evaluated on demand in `lighting_sample` and omitted as `SPECTRUM_ZERO`
+in `lighting_pdf` so MIS density queries never evaluate emission spectra), the
 compile-time power/uniform selection CDF (+ `cdf_rescale` — never reuse the
 selection random, pitfall 4), the two-stage env wrapper, `light_of` (region → light
 id; identity lives on REGIONS), `lighting_pdf` (mis only — arms are one-line
@@ -160,9 +161,13 @@ geometry.
 `power`/`uniform` are the baked-CDF regime above; `bvh` makes every light
 TABLE-resident (`table.ts` is the row-layout truth; rows + bit trails ride the
 records channel, the tree rides nodes — `accel/light_tree` builds) and replaces the
-CDF with the generated pick/trail-pmf walk pair. Kinds opt into the tree via the
-`treeBounds` descriptor fact (mesh lights use its `'data'` form: the App supplies the box
-from the BLAS root); kinds without it (directional, beam) are Validator-rejected under 'bvh'.
+CDF with the generated pick/trail-pmf walk pair (`lighting/lightTree.ts`). For MIS
+density queries (`lighting_pdf`), `lightTree.ts` emits geometry-only
+`<kind>_light_geom_row(int li)` loaders (and direct geometry constructors for sphere
+batches) that skip radiance-only texels, emission headers, and spectral evaluation.
+Kinds opt into the tree via the `treeBounds` descriptor fact (mesh lights use its `'data'`
+form: the App supplies the box from the BLAS root); kinds without it (directional, beam)
+are Validator-rejected under 'bvh'.
 
 ## Invariants & witnesses
 

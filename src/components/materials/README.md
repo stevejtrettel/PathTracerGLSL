@@ -42,7 +42,9 @@ Conventions (pinned; see contracts §2/§3 and trace-loop-contract):
 
 **Descriptor** (`<id>.ts`): `id`, `glsl` (?raw), `properties` (the §3.4 schema — the
 fields this model READS; a field exists in `MaterialProperties` only because some
-present model declares it), `capabilities { nonDeltaLobes, transmission, emissive }`, and
+present model declares it), `capabilities { nonDeltaLobes, deltaLobes?, transmission, emissive }`
+(`deltaLobes: true` is required whenever `<id>.glsl` emits `LOBE_DELTA`, enforced by
+`tests/components/materialsContract.test.ts`), and
 `albedo` — the model's color for the albedo guide (components/aov): `{ row }`, one of its own
 Spectrum properties, or `{ fn }`, a function its own `.glsl` defines with the signature
 `Spectrum fn(Hit hit, MaterialProperties mp)`. Diffuse color for a diffuse model, reflectance
@@ -53,15 +55,16 @@ the compiler clamps it to [0, 1]. Required: a new model cannot forget it.
 
 ## How the compiler consumes it
 
-Planner: authored models filtered through this registry → `program.materials.models`.
+Planner: authored models filtered through this registry → `program.materials.models` (and
+`program.materials.deltaLobes` when any present model declares `capabilities.deltaLobes`).
 Generator: per-model GLSL included for models PRESENT; `generateInteractionDispatch`
 emits `interaction_surface_{sample,eval,pdf}` (routing continuing models to `<id>_*`) and
 `interaction_surface_emission` (resolving authored emission spectra directly without
 carrying an `emission` field on `MaterialProperties`), plus `material_albedo` from the
 albedo facts when AOVs or illustration shaders call it; the schema union builds
 `MaterialProperties` + the resolver arms; capabilities feed `material_has_nondelta_lobes`,
-`material_two_sided`, `material_terminates`, the ior table (transmission), and the
-emission gate (emissive ∧ authored value).
+`material_two_sided`, `material_terminates`, the ior table (transmission), the
+emission gate (emissive ∧ authored value), and transport's delta-event pruning.
 
 ## Invariants & witnesses
 
