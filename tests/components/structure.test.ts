@@ -30,6 +30,7 @@ const ALLOWED_ROOT_FILES = new Set([
     'importance.ts',                       // env shared part (importance-table math — E6: mirrors the charts' Jacobians)
     'charts.ts', 'charts.glsl',            // geometry shared chart composition and projections
     'similarity.ts',                       // geometry shared part (placement algebra — fable-transforms §2)
+    'registry.ts', 'sdfCodegen.ts', 'placementFold.ts', // geometry shared parts (registry, SDF codegen, placement fold)
     'custom.ts',                           // geometry shared part (defineSDF — scene-local fields, fable-sdf-contract §5.2)
     'boundCheck.ts',                       // geometry shared part (twin-sampled bound containment — the §3 gate's core)
     'basis.ts',                            // camera shared part (CPU-computed look-at frame → uniforms)

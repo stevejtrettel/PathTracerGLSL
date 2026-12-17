@@ -4,6 +4,37 @@ What was built, fixed, and measured, newest first. This is the project's history
 code works now, read [CLAUDE.md](CLAUDE.md), the docs it points to, and the code itself. When
 you finish a batch of work, add a dated entry here — not to CLAUDE.md.
 
+## 2026-12-17 — Compiler speed, lowerer deduplication, and module splits (zero shader diff)
+
+Improved compilation speed and source maintainability with zero byte-level change across all
+1,226 witness shaders:
+
+- **Lowerer analysis caching (`~15%` faster end-to-end witness compilation):**
+  - Added [`AnalysisCache`](src/compiler/lower/analysis.ts) to memoize `TypeEnv` and
+    `PureFunctions` across unchanged passes inside [`lower/index.ts`](src/compiler/lower/index.ts),
+    invalidating whenever any pass mutates the AST. Reused `fnOutParams` in
+    `inlineTransportSeams` and deferred `pureFunctions` past early exit in
+    `propagateConstantStructFields`.
+- **Shared AST traversal helpers (`-874` net LOC in `src/compiler/lower/`):**
+  - Added `visitScopedStmt`, `mapScopedStmt`, and `filterMapScopedStmt` in
+    [`analysis.ts`](src/compiler/lower/analysis.ts) and migrated duplicated `switch (e.kind)` /
+    `switch (s.kind)` walkers across [`analysis.ts`](src/compiler/lower/analysis.ts),
+    [`fold.ts`](src/compiler/lower/fold.ts), [`inline.ts`](src/compiler/lower/inline.ts),
+    [`frames.ts`](src/compiler/lower/frames.ts), and [`structs.ts`](src/compiler/lower/structs.ts).
+- **Focused module splits (public barrels preserved):**
+  - Split [`geometry/index.ts`](src/components/geometry/index.ts) into
+    [`registry.ts`](src/components/geometry/registry.ts),
+    [`sdfCodegen.ts`](src/components/geometry/sdfCodegen.ts), and
+    [`placementFold.ts`](src/components/geometry/placementFold.ts).
+  - Split [`compiler/types.ts`](src/compiler/types.ts) into
+    [`types/scene.ts`](src/compiler/types/scene.ts),
+    [`types/strategy.ts`](src/compiler/types/strategy.ts), and
+    [`types/compiled.ts`](src/compiler/types/compiled.ts).
+  - Extracted scene/environment upload & baking helpers into
+    [`environmentUpload.ts`](src/app/environmentUpload.ts) and render-stamp / file export /
+    session JSON helpers into [`exportHelpers.ts`](src/app/exportHelpers.ts) out of
+    [`App.ts`](src/app/App.ts).
+
 ## 2026-12-17 — GLSL efficiency: geometry-only `lighting_pdf` and dead clearance/delta-flag pruning
 
 Eliminated wasted GPU work and dead struct/flag boilerplate in generated path-tracing shaders:

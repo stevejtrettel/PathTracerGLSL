@@ -91,7 +91,8 @@ canonicalizes its normal so the planner can fold a similarity into its parameter
 See the [ambient contract](../ambient/README.md) for geometry-specific support.
 Traversal, including the marcher, lives in `components/intersection/`.
 `similarity.ts` is the shared placement algebra (fable-transforms §2). The registry
-lives in `index.ts` (`PRIMITIVES`).
+(`PRIMITIVES` in `registry.ts`), SDF/analytic call-site codegen (`sdfCodegen.ts`), and
+placement folding (`placementFold.ts`) are re-exported from `index.ts`.
 
 **The marched-only shapes** (Aug 2026, once "an SDF is a shape with a slow intersect"
 made a distance field an ordinary occupant): `torus/` (the first shape whose march bound

@@ -1,38 +1,39 @@
 // app/App.ts — Main orchestrator, facade over internal managers
 
-import { COLOR_MODELS, resolveWavelengthSampler } from '../components/color/index.js';
 import { BuiltinAssets } from './BuiltinAssets.js';
 import { Compiler } from '../compiler/Compiler.js';
-import { compileEnvironmentBake, envTableSize, DEFAULT_ENV_TABLE_SIZE } from '../compiler/EnvironmentBake.js';
-import { sceneResources, releaseUnusedTextures, type EnvironmentTable } from './sceneResources.js';
-import { measureEnvWeight } from '../components/env/importance.js';
-import { resampleEquirectToOctahedral } from '../components/env/octahedral/octahedral.js';
-import { ENV_EXTERN_NAMES } from '../components/env/index.js';
-import { packSceneData } from './sceneData.js';
-import type { PackedChannel } from '../components/data/pack.js';
-import { channelExtern, NODESQ_EXTERN, type DataChannel } from '../components/data/channels.js';
-import type { RenderStrategy, PictureFormat } from '../compiler/types.js';
-import { resolveMeasurement } from '../compiler/plan/measurement.js';
+import { sceneResources, releaseUnusedTextures } from './sceneResources.js';
+import {
+    MEASURED_ENV_PARAMS,
+    uploadSceneGeometry,
+    loadImageEnvironment,
+    bakeProceduralEnvironment,
+} from './environmentUpload.js';
+import {
+    buildRenderStamp as buildRenderStampRecord,
+    generateSessionFilename,
+    generateExportFilename,
+    downloadSessionJson,
+    promptSessionFileLoad,
+    saveCapturedPictures,
+} from './exportHelpers.js';
+import type { RenderStrategy, PictureFormat, ICompiler, CompiledRenderer, SceneDescription } from '../compiler/types.js';
 import { Engine } from '../engine/Engine.js';
 import { RenderCoordinator, type ProgressInfo } from './RenderCoordinator.js';
 import { ParameterStore } from './ParameterStore.js';
 import { EventBus } from './EventBus.js';
 import { RendererManager } from './RendererManager.js';
 import { AppLayout, type LayoutMode, type RegionName } from './layout/index.js';
-import type { ICompiler, CompiledRenderer, SceneDescription } from '../compiler/types.js';
-import type { SceneDataPlan } from '../compiler/sceneData.js';
-import type { AppConfig, StrategyPreset, CreateAppOptions, SessionData } from './types.js';
+import type { AppConfig, StrategyPreset, CreateAppOptions, SessionData, Extension } from './types.js';
 import { SESSION_VERSION } from './types.js';
-import type { Extension } from './types.js';
 import { AppEvents, shouldResetAccumulation } from './events.js';
-import { floatToRGBE, saveImageFile, type RenderStamp } from './utils/file-export.js';
+import type { RenderStamp } from './utils/file-export.js';
 import { snapshotSaves, validateSaves, type SaveRequest, type Captured } from './capture.js';
 import { SessionError } from '../errors/RenderErrors.js';
 import { ProductionOrchestrator, type ProductionOptions } from './ProductionOrchestrator.js';
 import { TiledRenderer, type TiledRenderConfig } from './TiledRenderer.js';
 import { ErrorOverlay } from './ui/ErrorOverlay.js';
-import { CompilationError } from '../errors/core/DiagnosticBag.js';
-import { DiagnosticBag } from '../errors/core/DiagnosticBag.js';
+import { CompilationError, DiagnosticBag } from '../errors/core/DiagnosticBag.js';
 
 export class App {
     private builtinAssets = new BuiltinAssets();
@@ -182,49 +183,18 @@ export class App {
         const resources = sceneResources(renderers, config.environmentHDR);
         await this.builtinAssets.upload(renderers, this.engine);
         const sceneData = this.rendererManager.getSceneData();
-        if (sceneData !== null) await this._uploadSceneGeometry(sceneData);
+        if (sceneData !== null) await uploadSceneGeometry(this.engine, sceneData);
         if (config.scene.environment?.type === 'procedural' && resources.tables.length > 0) {
             // Running the table bake temporarily selects its own renderer.
             const active = this.engine.getActiveRendererId();
             try {
-                this._bakeProceduralEnvironment(config.scene, resources.tables);
+                bakeProceduralEnvironment(this.engine, config.scene, resources.tables);
             } finally {
                 if (active !== null) this.engine.selectRenderer(active);
             }
         }
-        await this._loadImageEnvironment(config, resources);
+        await loadImageEnvironment(this.engine, config, resources);
         releaseUnusedTextures(this.engine.getTextureRegistry(), resources.textures);
-    }
-
-    /** A reflection may read the map without sampling it. Conversely, a
-     * sampler can depend on map luminance through a CPU-derived probability. */
-    private async _loadImageEnvironment(config: AppConfig, resources: ReturnType<typeof sceneResources>): Promise<void> {
-        const sceneEnv = config.scene.environment;
-        const hdrPath = config.environmentHDR ?? (sceneEnv?.type === 'image' ? sceneEnv.url : undefined);
-        if (!hdrPath || !resources.image) return;
-
-        const env = await this.engine.loadEnvironmentImage(hdrPath, ENV_EXTERN_NAMES.map);
-        this.engine.setParameter('env.size', [env.width, env.height]);
-        let totalWeight: number | undefined;
-        let octaRgb: Float32Array | undefined;
-        const octaN = DEFAULT_ENV_TABLE_SIZE[1];
-        for (const table of resources.tables) {
-            let { data, width, height } = env;
-            if (table.chart === 'octahedral') {
-                octaRgb ??= resampleEquirectToOctahedral(data, width, height, octaN);
-                data = octaRgb;
-                width = height = octaN;
-                this.engine.setParameter('env.sizeOct', [width, height]);
-            }
-            const result = this.engine.registerEnvironmentTable(data, width, height, table);
-            if (table.names.cond === ENV_EXTERN_NAMES.cond) totalWeight = result.totalWeight;
-        }
-        // Light selection measures the original map even if the only proposal
-        // is compensated or uses a different chart. Never substitute its mass.
-        if (resources.measureWeight) {
-            totalWeight ??= measureEnvWeight(env.data, env.width, env.height);
-            this.engine.setParameter('env.totalWeight', totalWeight);
-        }
     }
 
     /**
@@ -259,54 +229,6 @@ export class App {
             this.start();
         } else if (wasRendering && this.coordinator.isPaused()) {
             this.coordinator.resume();
-        }
-    }
-
-    /**
-     * Build and register the shared scene-data textures the loaded renderers were compiled
-     * against, by executing the compiler's scene-data plan. Must run before the first frame.
-     */
-    private async _uploadSceneGeometry(plan: SceneDataPlan): Promise<void> {
-        const packed = await packSceneData(plan);
-        if (packed === null) return;
-        for (const [c, channel] of Object.entries(packed.channels) as Array<[DataChannel, PackedChannel]>) {
-            this.engine.registerDataTexture(channelExtern(c), channel.data, channel.width, channel.height);
-        }
-        if (packed.nodesq !== null) {
-            this.engine.registerDataTextureU32(NODESQ_EXTERN, packed.nodesq.data, packed.nodesq.width, packed.nodesq.height);
-        }
-    }
-
-    /** Bake once per chart. Plain and compensated CDFs share the same radiance samples. */
-    private _bakeProceduralEnvironment(scene: SceneDescription, variants: EnvironmentTable[]): void {
-        const env = scene.environment as Extract<SceneDescription['environment'], { type: 'procedural' }>;
-        const charts = [...new Set(variants.map((v) => v.chart))];
-
-        for (const chart of charts) {
-            const bake = compileEnvironmentBake(scene, chart);
-            if (!bake) return;
-            const [w, h] = envTableSize(env, chart);
-
-            // Bulk loading also selects the bake renderer and enables renderFrame.
-            this.engine.loadRenderers([bake]);
-            try {
-                this.engine.renderFrame();
-                const rgba = this.engine.readExport('table') as Float32Array;
-                // RGBA readback → tightly-packed RGB for the CDF builder
-                const rgb = new Float32Array(w * h * 3);
-                for (let i = 0; i < w * h; i++) {
-                    rgb[3 * i] = rgba[4 * i];
-                    rgb[3 * i + 1] = rgba[4 * i + 1];
-                    rgb[3 * i + 2] = rgba[4 * i + 2];
-                }
-                for (const v of variants.filter((v) => v.chart === chart)) {
-                    const { totalWeight } = this.engine.registerEnvironmentTable(rgb, w, h, v);
-                    console.log(`Baked procedural environment [${v.chart}${v.compensation ? '+comp' : ''}]: ${w}×${h}, totalWeight ${totalWeight.toFixed(3)}`);
-                }
-                this.engine.setParameter(chart === 'octahedral' ? 'env.sizeOct' : 'env.size', [w, h]);
-            } finally {
-                this.engine.unloadRenderer(bake.id);
-            }
         }
     }
 
@@ -397,7 +319,7 @@ export class App {
         // Recorded only once the load succeeds: a context restore reloads config's map, so a
         // failed path recorded here would make every later restore fail.
         const config = { ...this.config, environmentHDR: path };
-        await this._loadImageEnvironment(config, sceneResources(this.rendererManager.getCompiledRenderers(), path));
+        await loadImageEnvironment(this.engine, config, sceneResources(this.rendererManager.getCompiledRenderers(), path));
         this.config = config;
         this.clearAccumulation();
     }
@@ -585,48 +507,17 @@ export class App {
 
     quickSave(): void {
         try {
-            const session = this.saveSession();
-            const filename = this._generateSessionFilename();
-
-            const json = JSON.stringify(session, null, 2);
-            const blob = new Blob([json], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = filename;
-            a.click();
-            URL.revokeObjectURL(url);
-
-            console.log(`Session saved: ${filename}`);
+            downloadSessionJson(this.saveSession(), generateSessionFilename());
         } catch (error) {
             throw new SessionError('Failed to quick save session', { error });
         }
     }
 
     loadSessionFromFile(): void {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = '.json';
-
-        input.onchange = async () => {
-            const file = input.files?.[0];
-            if (!file) return;
-
-            try {
-                const text = await file.text();
-                const session = JSON.parse(text);
-                this.restoreSession(session);
-                console.log(`Session loaded from: ${file.name}`);
-            } catch (error) {
-                if (error instanceof SessionError) throw error;
-                throw new SessionError('Failed to load session from file', {
-                    filename: file.name,
-                    error
-                });
-            }
-        };
-
-        input.click();
+        promptSessionFileLoad((session, filename) => {
+            this.restoreSession(session);
+            console.log(`Session loaded from: ${filename}`);
+        });
     }
 
     private _buildSessionState(): SessionData {
@@ -651,17 +542,6 @@ export class App {
         }
 
         return session;
-    }
-
-    private _generateSessionFilename(): string {
-        const now = new Date();
-        const year = now.getFullYear();
-        const month = String(now.getMonth() + 1).padStart(2, '0');
-        const day = String(now.getDate()).padStart(2, '0');
-        const hours = String(now.getHours()).padStart(2, '0');
-        const minutes = String(now.getMinutes()).padStart(2, '0');
-        const seconds = String(now.getSeconds()).padStart(2, '0');
-        return `session_${year}${month}${day}_${hours}${minutes}${seconds}.json`;
     }
 
     // -- Resize --
@@ -756,46 +636,30 @@ export class App {
         const save = snapshotSaves(requests);
         validateSaves(this.getPictureFormats(), save);
         const [width, height] = this.getCanvasSize();
+        const spp = this.coordinator.getSampleCount();
         const captured = save.map((request) => ({
             request,
             image: this.capture(request),
             stamp: this.buildRenderStamp(request.picture),
-            name: (save.length === 1 && filename) || this._generateExportFilename(request.picture, request.format),
+            name: (save.length === 1 && filename) || generateExportFilename(request.picture, request.format, spp),
         }));
-        for (const { request, image, stamp, name } of captured) {
-            const pixels = image.format === 'hdr' ? floatToRGBE(image.pixels, width, height) : image.pixels;
-            const rowBytes = width * 4;
-            await saveImageFile(image.format, width, height,
-                (y) => pixels.subarray((height - 1 - y) * rowBytes, (height - y) * rowBytes), name, stamp);
-            console.log(`Saved ${request.picture} (${request.format}): ${name}`);
-        }
+        await saveCapturedPictures(captured, width, height);
     }
 
     /** The reproducibility stamp embedded in every saved file of `picture` (and readable by
      *  tooling). A tiled render supplies the full image's resolution and spp: the canvas and
      *  the sample count describe only the last tile. */
     buildRenderStamp(picture: string, image?: { resolution: [number, number]; spp: number }): RenderStamp {
-        const [width, height] = image?.resolution ?? this.getCanvasSize();
-        const scene = this.rendererManager.getScene();
-        const strategy = this.rendererManager.getActiveStrategy();
-        return {
+        return buildRenderStampRecord({
             picture,
-            // Data scenes append the .inst provenance — the scene id alone does not
-            // determine a data-built image (fable-instance-clouds §7).
-            scene: scene == null ? 'unknown' : scene.provenance !== undefined ? `${scene.id} [${scene.provenance}]` : scene.id,
-            strategy: strategy == null ? null : {
-                ...strategy,
-                estimator: { ...strategy.estimator, wavelengths: resolveWavelengthSampler(COLOR_MODELS[strategy.measurement.color ?? 'rgb'], strategy.estimator.wavelengths) },
-            },
-            measurement: scene != null && strategy != null ? resolveMeasurement(scene, strategy) : null,
+            resolution: image?.resolution ?? this.getCanvasSize(),
+            spp: image?.spp ?? this.coordinator.getSampleCount(),
+            scene: this.rendererManager.getScene(),
+            strategy: this.rendererManager.getActiveStrategy(),
             // The values THIS image was rendered with (see imageParameters).
             parameters: this.imageParameters ?? this.parameterStore.serialize(),
-            spp: image?.spp ?? this.coordinator.getSampleCount(),
-            resolution: [width, height],
             resetSalt: this.engine.getResetSalt(),
-            git: typeof __GIT_HASH__ !== 'undefined' ? __GIT_HASH__ : 'unknown',
-            date: new Date().toISOString(),
-        };
+        });
     }
 
     /** Pin the RNG salt for reproducible renders; null unpins. See Engine.pinResetSalt. */
@@ -807,17 +671,6 @@ export class App {
 
     getActiveStrategy(): RenderStrategy | null {
         return this.rendererManager.getActiveStrategy();
-    }
-
-    private _generateExportFilename(prefix: string, extension: string): string {
-        const now = new Date();
-        const year = now.getFullYear();
-        const month = String(now.getMonth() + 1).padStart(2, '0');
-        const day = String(now.getDate()).padStart(2, '0');
-        const hours = String(now.getHours()).padStart(2, '0');
-        const minutes = String(now.getMinutes()).padStart(2, '0');
-        const spp = this.coordinator.getSampleCount();
-        return `${prefix}_${year}${month}${day}_${hours}${minutes}_${spp}spp.${extension}`;
     }
 
     // -- Extensions --
@@ -901,8 +754,3 @@ export class App {
         this.rendererManager.dispose();
     }
 }
-
-
-/** Parameters the App measures from the loaded environment and gives to the engine directly
- *  (_loadImageEnvironment, _bakeProceduralEnvironment). Never session state. */
-const MEASURED_ENV_PARAMS = ['env.size', 'env.sizeOct', 'env.totalWeight'] as const;
