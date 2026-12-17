@@ -6,6 +6,7 @@
 import type { Expr, ForStmt, GlslProgram, Stmt } from './ast.js';
 import { parseGlsl } from './parser.js';
 import {
+    type AnalysisCache,
     PURE_BUILTINS,
     blockHasVarDecl,
     boolLiteral,
@@ -104,8 +105,8 @@ function specializeReductions(program: GlslProgram): boolean {
     return changed;
 }
 
-export function foldConstants(program: GlslProgram): boolean {
-    const { pureFns, structNames } = computePureFunctions(program);
+export function foldConstants(program: GlslProgram, cache?: AnalysisCache): boolean {
+    const { pureFns, structNames } = cache ? cache.pureFunctions(program) : computePureFunctions(program);
     let changed = specializeReductions(program);
 
     const structFieldOrder = new Map<string, string[]>();
@@ -536,8 +537,8 @@ export function foldConstants(program: GlslProgram): boolean {
 // Pass 6C: Type-Aware SPECTRUM_ONE Identity Folding (`SPECTRUM_ONE * L -> L`)
 // ============================================================================
 
-export function foldSpectrumIdentities(program: GlslProgram): boolean {
-    const env = buildTypeEnv(program);
+export function foldSpectrumIdentities(program: GlslProgram, cache?: AnalysisCache): boolean {
+    const env = cache ? cache.typeEnv(program) : buildTypeEnv(program);
     const specType = resolveType(env, 'Spectrum');
     let changed = false;
 
@@ -740,8 +741,8 @@ function stmtContainsExprMatch(s: Stmt, target: Expr): boolean {
 
 /** Hoist loop-invariant pure user-function declarations (e.g. `Spectrum mp = scene_medium_properties(med, ray.wl);`
  *  inside GRIN ODE loops when spatial `p` was eliminated) above their enclosing `for` loop. */
-export function hoistLoopInvariantPureCalls(program: GlslProgram): boolean {
-    const { pureFns, structNames, mutableGlobals, fnOutParams } = computePureFunctions(program);
+export function hoistLoopInvariantPureCalls(program: GlslProgram, cache?: AnalysisCache): boolean {
+    const { pureFns, structNames, mutableGlobals, fnOutParams } = cache ? cache.pureFunctions(program) : computePureFunctions(program);
     const addGlobals = globalDependencies(program, mutableGlobals, fnOutParams);
     let changed = false;
 

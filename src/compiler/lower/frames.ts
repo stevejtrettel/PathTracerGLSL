@@ -5,6 +5,7 @@
 
 import type { Expr, FnDefNode, GlslProgram, Stmt } from './ast.js';
 import {
+    type AnalysisCache,
     type TypeEnv,
     buildTypeEnv,
     cloneExpr,
@@ -102,8 +103,8 @@ function isEuclideanAmbientFrame(fn: FnDefNode): boolean {
     return valid;
 }
 
-export function lazyEuclideanFrame(program: GlslProgram): boolean {
-    const env = buildTypeEnv(program);
+export function lazyEuclideanFrame(program: GlslProgram, cache?: AnalysisCache): boolean {
+    const env = cache ? cache.typeEnv(program) : buildTypeEnv(program);
     const hitStruct = env.structs.get('Hit');
     const frameStruct = env.structs.get('Frame');
     if (!hitStruct || !frameStruct) return false;
@@ -115,7 +116,7 @@ export function lazyEuclideanFrame(program: GlslProgram): boolean {
     const afDefs = program.items.filter((it): it is FnDefNode => it.kind === 'fn_def' && it.name === 'ambient_frame');
     if (afDefs.length !== 1 || !isEuclideanAmbientFrame(afDefs[0])) return false;
 
-    const { pureFns } = computePureFunctions(program);
+    const { pureFns } = cache ? cache.pureFunctions(program) : computePureFunctions(program);
     if (!pureFns.has('ambient_frame')) return false;
 
     // Validate all Hit / Frame usages across the entire program before rewriting.
@@ -701,8 +702,8 @@ function isSameField(e: Expr, base: Expr, field: 'n' | 'ng'): boolean {
     return e.kind === 'member' && e.property === field && exprEquals(e.object, base);
 }
 
-export function eliminateRedundantHitNg(program: GlslProgram): boolean {
-    const env = buildTypeEnv(program);
+export function eliminateRedundantHitNg(program: GlslProgram, cache?: AnalysisCache): boolean {
+    const env = cache ? cache.typeEnv(program) : buildTypeEnv(program);
     const hitStruct = env.structs.get('Hit');
     if (!hitStruct) return false;
     if (!hitStruct.fields.some((f) => f.name === 'n') || !hitStruct.fields.some((f) => f.name === 'ng')) {

@@ -759,6 +759,30 @@ export function buildTypeEnv(program: GlslProgram): TypeEnv {
     return { aliases, structs, globals, fnReturns, outParamMask, defineIdents };
 }
 
+export type PureFunctions = ReturnType<typeof computePureFunctions>;
+
+/** Lazily populated whole-program analyses shared across unchanged lowering passes.
+ *  Invalidated by the driver whenever a pass mutates the AST. */
+export class AnalysisCache {
+    private env: TypeEnv | null = null;
+    private pure: PureFunctions | null = null;
+
+    typeEnv(program: GlslProgram): TypeEnv {
+        if (this.env === null) this.env = buildTypeEnv(program);
+        return this.env;
+    }
+
+    pureFunctions(program: GlslProgram): PureFunctions {
+        if (this.pure === null) this.pure = computePureFunctions(program);
+        return this.pure;
+    }
+
+    invalidate(): void {
+        this.env = null;
+        this.pure = null;
+    }
+}
+
 export function resolveType(env: TypeEnv, t: string): string {
     let cur = t;
     for (let i = 0; i < 8; i++) {

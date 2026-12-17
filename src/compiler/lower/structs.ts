@@ -7,6 +7,7 @@
 
 import type { Expr, GlslProgram, Stmt } from './ast.js';
 import {
+    type AnalysisCache,
     type TypeEnv,
     buildTypeEnv,
     collectFnOutParams,
@@ -24,10 +25,10 @@ import {
 // Pass 5C: Type-Aware Dead Struct-Field & Phantom Empty-Struct Elimination
 // ============================================================================
 
-export function narrowStructs(program: GlslProgram): boolean {
-    const env = buildTypeEnv(program);
+export function narrowStructs(program: GlslProgram, cache?: AnalysisCache): boolean {
+    const env = cache ? cache.typeEnv(program) : buildTypeEnv(program);
     if (env.structs.size === 0) return false;
-    const { pureFns, structNames } = computePureFunctions(program);
+    const { pureFns, structNames } = cache ? cache.pureFunctions(program) : computePureFunctions(program);
 
     const liveFields = new Map<string, Set<string>>();
     for (const name of env.structs.keys()) liveFields.set(name, new Set());
@@ -633,9 +634,9 @@ function eliminatePhantomStructs(program: GlslProgram, env: TypeEnv, phantoms: S
 // Pass 5D: Dead Function Parameter & Unused Pure/RNG Argument Elision
 // ============================================================================
 
-export function pruneDeadParams(program: GlslProgram): boolean {
-    const env = buildTypeEnv(program);
-    const { pureFns, structNames } = computePureFunctions(program);
+export function pruneDeadParams(program: GlslProgram, cache?: AnalysisCache): boolean {
+    const env = cache ? cache.typeEnv(program) : buildTypeEnv(program);
+    const { pureFns, structNames } = cache ? cache.pureFunctions(program) : computePureFunctions(program);
 
     const defCounts = new Map<string, number>();
     for (const item of program.items) {
@@ -795,8 +796,8 @@ export function pruneDeadParams(program: GlslProgram): boolean {
 // Keep Wavelengths nominal in spectral mode so wavelength vectors remain distinct from colors.
 const KEEP_NOMINAL_STRUCTS = new Set(['Wavelengths']);
 
-export function unboxSingleFieldStructs(program: GlslProgram): boolean {
-    const env = buildTypeEnv(program);
+export function unboxSingleFieldStructs(program: GlslProgram, cache?: AnalysisCache): boolean {
+    const env = cache ? cache.typeEnv(program) : buildTypeEnv(program);
     const defCounts = new Map<string, number>();
     for (const item of program.items) {
         if (item.kind === 'fn_def') defCounts.set(item.name, (defCounts.get(item.name) ?? 0) + 1);
@@ -977,9 +978,8 @@ export function unboxSingleFieldStructs(program: GlslProgram): boolean {
 // Pass 6E: Constant Boolean Struct-Field Propagation (e.g. LightQuery.two_sided)
 // ============================================================================
 
-export function propagateConstantStructFields(program: GlslProgram): boolean {
-    const env = buildTypeEnv(program);
-    const { pureFns, structNames } = computePureFunctions(program);
+export function propagateConstantStructFields(program: GlslProgram, cache?: AnalysisCache): boolean {
+    const env = cache ? cache.typeEnv(program) : buildTypeEnv(program);
 
     // Track state of every `bool` field of every struct: 'unset' | 'true' | 'false' | 'varying'.
     type FieldState = 'unset' | 'true' | 'false' | 'varying';
@@ -992,6 +992,7 @@ export function propagateConstantStructFields(program: GlslProgram): boolean {
         if (m.size > 0) states.set(sName, m);
     }
     if (states.size === 0) return false;
+    const { pureFns, structNames } = cache ? cache.pureFunctions(program) : computePureFunctions(program);
 
     const markAllVarying = (sName: string, visited = new Set<string>()): void => {
         if (visited.has(sName)) return;

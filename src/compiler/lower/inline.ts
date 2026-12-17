@@ -4,13 +4,13 @@
 
 import type { CallExpr, Expr, FnDefNode, FnProtoNode, GlslProgram, Stmt } from './ast.js';
 import {
+    type AnalysisCache,
     blockHasVarDecl,
     boolLiteral,
     cloneExpr,
     cloneStmt,
     collectCallsInExpr,
     collectCallsInStmt,
-    collectFnOutParams,
     collectIdentsInExpr,
     collectIdentsInStmt,
     collectIdentsInTopLevel,
@@ -277,8 +277,8 @@ function isVoidNoop(fn: FnDefNode): boolean {
     return fn.body.length === 1 && fn.body[0].kind === 'return' && fn.body[0].value === null;
 }
 
-export function inlineTrivialWrappers(program: GlslProgram): boolean {
-    const { pureFns, structNames } = computePureFunctions(program);
+export function inlineTrivialWrappers(program: GlslProgram, cache?: AnalysisCache): boolean {
+    const { pureFns, structNames } = cache ? cache.pureFunctions(program) : computePureFunctions(program);
     const noopVoidFns = new Set<string>();
     const inlineFns = new Map<string, { fn: FnDefNode; retExpr: Expr; freeIdents: Set<string> }>();
 
@@ -720,9 +720,8 @@ function canSpliceSeamCall(
     return true;
 }
 
-export function inlineTransportSeams(program: GlslProgram): boolean {
-    const { pureFns, structNames } = computePureFunctions(program);
-    const fnOutParams = collectFnOutParams(program);
+export function inlineTransportSeams(program: GlslProgram, cache?: AnalysisCache): boolean {
+    const { pureFns, structNames, fnOutParams } = cache ? cache.pureFunctions(program) : computePureFunctions(program);
     const fns = new Map<string, FnDefNode>();
     const overloaded = new Set<string>();
     for (const item of program.items) {
